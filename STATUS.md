@@ -1,6 +1,9 @@
-# Worship Studio 0.11.1 – interne Testversion
+# Worship Studio 0.11.2 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.11.2
+Drag-and-drop im Ablaufplan: einzelne Positionen per Maus verschieben, Überschriften zusammen mit ihren Gruppen an gültige Gruppengrenzen ziehen. Einfügelinie, Drag-Griff, automatisches Scrollen am Rand, Escape oder Loslassen außerhalb der Liste bricht ab. Reihenfolge wird erst beim Ablegen gespeichert; Rückgängig bleibt verfügbar und Live-Zeilen behalten ihre Identität. Pfeile bleiben als alternative Bedienung erhalten. Regressionstest für Reihenfolge und Gruppengrenzen; tatsächliche Mausbedienung auf den Zielsystemen noch zu prüfen.
 
 ## Neu in 0.11.1
 Lokalen Liederordner dauerhaft in der Liedbibliothek verknüpfen, beim Start und beim Öffnen der Bibliothek automatisch rekursiv nach SNG-Dateien durchsuchen; manuell aktualisieren oder Verknüpfung lösen. Getrennter SQLite-Index, bei nicht erreichbarem Ordner bleibt der letzte erfolgreiche Index verfügbar. Interne Lieder haben bei gleichem Titel Vorrang; Ordnerdateien bleiben unverändert, Bearbeitungen werden intern gespeichert. Intel-Mac-Kamerabibliothek: PyObjC 11.1 statt 13.1 wegen fehlender Swift-CoreMedia-Bibliothek unter macOS 15 Intel; neuer Build muss Korrektur bestätigen.
