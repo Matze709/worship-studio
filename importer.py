@@ -108,7 +108,7 @@ def import_path(path, churchtools=None):
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('path'); args=p.parse_args(); print(json.dumps(import_path(args.path),ensure_ascii=False,indent=2))
 ,title,re.I):return True
-    if churchtools and props.get('Color','').strip().casefold() in ('clblue','16711680','$00ff0000'):return True
+    if churchtools and not props.get('FileName','').strip() and props.get('Color','').strip().casefold() in ('clblue','16711680','$00ff0000'):return True
     return False
 
 def missing_songs(rows):
