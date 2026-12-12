@@ -1,6 +1,9 @@
-# Worship Studio 0.10.2 – interne Testversion
+# Worship Studio 0.11 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.11
+Mehrzeiliger Texteditor mit optionalem Ablauftitel, Fett, Kursiv, Durchgestrichen und Schriftgröße pro markiertem Textbereich (ohne Markierung ganzer Text). Formatierung wird im Ablauf gespeichert und auf Kacheln, Vorschau und Ausgaben dargestellt. Lange Texte auf mehrere Programmpunkte verteilen. Rechtsklick zum erneuten Bearbeiten. Live-Kamera: native Geräteliste über DirectShow unter Windows und AVFoundation unter macOS, Aktualisierung ohne Kameraaufnahme, Auswahl nach Gerätenamen, erneute Geräteauflösung vor Ausgabe, RTSP optional. Kamera wird erst bei Live-Ausgabe geöffnet. OS-Berechtigungen und Belegung durch OBS können Nutzung verhindern. Plattformtests mit realer Hardware stehen aus.
 
 ## Neu in 0.10.2
 Versnummern werden direkt vor dem Bibeltext auf jeder Präsentationsfolie angezeigt, einschließlich Kacheln, Vorschau, Beamer, Stage und Zusatzausgabe. Bestehende Bibelübersetzungen und gespeicherte Referenzen werden unverändert weiterverwendet; keine Datenmigration oder erneuter XML-Import nötig. Regressionstests für Einzelvers, Versbereich, Kapitel und explizite Übersetzung ergänzt.

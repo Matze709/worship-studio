@@ -7,6 +7,7 @@ from workspace_style import rounded, ellipsis
 from tkinter import font as tkfont
 
 from editing_tools import section_color, contrast
+from rich_notes import render_rich
 
 def grid_metrics(width, target):
     cols=max(1,int((max(1,width)-12)/(target+12)))
@@ -138,6 +139,7 @@ class SlideBrowser(tk.Frame):
         row=self.app.rows[rowidx] if rowidx is not None else None
         bg,fg=self.app.colors()
         self.photo=None
+        self.rich_fonts=[]
         if row and row.get('kind')=='image':
             try:
                 from PIL import Image,ImageTk,ImageOps
@@ -154,6 +156,8 @@ class SlideBrowser(tk.Frame):
             rounded(c,x+6,y+6,x+tile-6,bottom,8,fill=bg,outline='',tags=tag)
             if self.photo is not None:
                 c.create_image(x+tile/2,(y+6+bottom)/2,image=self.photo,tags=tag)
+            elif row and row.get('kind')=='note' and row.get('rich_runs'):
+                self.rich_fonts.extend(render_rich(c,row['rich_runs'],x+10,y+9,max(1,tile-20),max(1,rh-54),fg,self.app.font.get(),max(.05,(tile-20)/960),tags=(tag,)))
             else:
                 sample=t[:260]+('…' if len(t)>260 else '')
                 item=None

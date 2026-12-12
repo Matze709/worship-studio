@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.10.2."""
+"""Independent presentation UI for Worship Studio 0.11."""
 import copy
 import math
 import shutil
@@ -10,6 +10,8 @@ from slide_browser import SlideBrowser
 from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
+from rich_notes import RichNoteTools, render_rich
+from camera_tools import CameraTools
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -58,10 +60,11 @@ class SlideSurface(tk.Canvas):
         self.mode='text'
         self.payload=('', '', '#000000','#ffffff','Arial',48,'song','')
         self.original=None
+        self.rich_runs=None
         self.photo=None
         self.bind('<Configure>',lambda e:self.draw())
-    def text_slide(self,head,body,bg,fg,family='Arial',size=48,kind='song',footer=''):
-        self.mode='text';self.payload=(head,body,bg,fg,family,size,kind,footer);self.original=None;self.draw()
+    def text_slide(self,head,body,bg,fg,family='Arial',size=48,kind='song',footer='',rich_runs=None):
+        self.mode='text';self.payload=(head,body,bg,fg,family,size,kind,footer);self.original=None;self.rich_runs=copy.deepcopy(rich_runs);self.draw()
     def clear(self,placeholder=''):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
@@ -96,6 +99,9 @@ class SlideSurface(tk.Canvas):
             bottom-=vh*.19
             self.create_line(x+pad,bottom+vh*.025,x+vw-pad,bottom+vh*.025,fill=fg)
             self.create_text(x+pad,bottom+vh*.05,anchor='nw',text=footer,fill=fg,font=(family,-foot_size),width=tw)
+        if kind=='note' and self.rich_runs:
+            self.render_fonts=render_rich(self,self.rich_runs,x+pad,top,tw,bottom-top,fg,family,factor)
+            return
         align='left' if kind=='bible_reference' else 'center'
         font=None
         item=None
@@ -109,14 +115,14 @@ class SlideSurface(tk.Canvas):
         # Keep the named font alive for the lifetime of the canvas item.
         self.render_font=font
 
-class StudioUI(EditingTools, DialogTools):
+class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.10.2')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.11')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -169,7 +175,7 @@ class StudioUI(EditingTools, DialogTools):
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.10.2  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.11  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -260,6 +266,8 @@ class StudioUI(EditingTools, DialogTools):
         row=self.rows[i]
         if row.get('song'):self.edit_existing(row)
         elif row.get('kind')=='song':self.assign_song(row)
+        elif row.get('kind')=='note':self.note_editor(row)
+        elif row.get('kind')=='camera':self.camera_dialog(row)
         elif row.get('kind')=='heading':self.heading_dialog(row)
         else:self.status.set('Wähle ein Lied oder eine Überschrift zum Bearbeiten')
 
@@ -317,7 +325,7 @@ class StudioUI(EditingTools, DialogTools):
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.10.2',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.11',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
