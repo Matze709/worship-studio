@@ -1,6 +1,9 @@
-# Worship Studio 0.12 – interne Testversion
+# Worship Studio 0.13 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.13
+Benutzerdefinierte Ausgabeprofile: anlegen, umbenennen, entfernen, physischen Bildschirm und Standardaktivierung zuordnen. Stabile interne IDs erhalten bestehende Ablaufzuordnungen und bisherige Beamer/Stage/Zusatz-Profile. Pro Position direkte Rechtsklick-Checkboxen bei bis zu vier Ausgaben, vollständiger scrollbarer Auswahldialog auch für mehr Ausgaben, Standard wiederherstellen. Rote umrandete Hinweise bei eingeschränkter Auswahl (auch keine Ausgabe), variable Zeilenhöhen mit Drag-and-drop. Live-Ausgabe ändert sich erst beim nächsten Senden; nicht gewählte Ausgaben folgen Schwarz/Beibehalten. Live-Monitor zeigt weiterhin die Beamer-Ausgabe bzw. erste Ausgabe ohne Beamer-Profil. Entfernte IDs werden nicht umgeleitet. Mac-Build-Korrektur: native UUID-Abfrage statt in PyObjC 11.1 nicht exportierter Quartz-Funktion; Fallback auf System-Display-ID. Tests ergänzt; reale Geräte, Darstellung und neue Builds müssen bestätigt werden.
 
 ## Neu in 0.12
 Zentrale Einstellungen statt Einrichten-Menü. Bildschirm-/Beamerauswahl über native Windows-Monitor-API bzw. macOS NSScreen; Name, Auflösung und Desktopposition, Aktualisieren, getrennte persistente Zuordnung für Beamer/Stage/Zusatz, manuelle Fensterposition als Alternative. Automatisches randloses Anzeigen auf zugeordnetem Display bei nächster Ausgabe; bei nicht verbundenem Ziel keine neue Live-Ausgabe auf einem anderen Bildschirm. Schutz vor doppelter Zuordnung und Warnung bei Hauptbildschirm. Kachelgrößen Klein (140), Mittel (200), Groß (300) als exklusiv auswählbare Checkboxen; Auswahl lokal gespeichert. Tests ergänzt. Hardware, DPI, Anordnung mehrerer Monitore und tatsächliche Darstellung müssen auf Zielsystemen geprüft werden.

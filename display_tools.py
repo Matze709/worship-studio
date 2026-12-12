@@ -2,6 +2,7 @@
 import sys
 import tkinter as tk
 from tkinter import ttk, messagebox as mb
+from output_profiles import validate_outputs, new_output, selected_outputs, output_names
 
 def windows_displays():
     import ctypes as c
@@ -33,10 +34,31 @@ def windows_displays():
     if not user.EnumDisplayMonitors(None,None,visit,0):raise OSError('Windows-Bildschirme konnten nicht ermittelt werden.')
     return result
 
+def mac_display_uuid(display):
+    # PyObjC 11.1 does not expose this symbol on all macOS runners.
+    # Call the native framework directly, retaining stable IDs when available.
+    import ctypes as c
+    cg=c.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+    cf=c.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+    cg.CGDisplayCreateUUIDFromDisplayID.argtypes=[c.c_uint32]
+    cg.CGDisplayCreateUUIDFromDisplayID.restype=c.c_void_p
+    cf.CFUUIDCreateString.argtypes=[c.c_void_p,c.c_void_p];cf.CFUUIDCreateString.restype=c.c_void_p
+    cf.CFStringGetCString.argtypes=[c.c_void_p,c.c_void_p,c.c_long,c.c_uint32];cf.CFStringGetCString.restype=c.c_bool
+    cf.CFRelease.argtypes=[c.c_void_p];cf.CFRelease.restype=None
+    uid=cg.CGDisplayCreateUUIDFromDisplayID(display)
+    if not uid:return str(display)
+    value=None
+    try:
+        value=cf.CFUUIDCreateString(None,uid)
+        buf=c.create_string_buffer(128)
+        if value and cf.CFStringGetCString(value,buf,len(buf),0x08000100):return buf.value.decode('utf-8')
+        return str(display)
+    finally:
+        if value:cf.CFRelease(value)
+        cf.CFRelease(uid)
+
 def mac_displays():
     from AppKit import NSScreen
-    from Quartz import CGDisplayCreateUUIDFromDisplayID
-    from CoreFoundation import CFUUIDCreateString
     screens=list(NSScreen.screens())
     if not screens:return []
     primary=screens[0].frame();top=primary.origin.y+primary.size.height
@@ -45,8 +67,7 @@ def mac_displays():
         frame=screen.frame()
         display=int(screen.deviceDescription()['NSScreenNumber'])
         try:
-            uid=CGDisplayCreateUUIDFromDisplayID(display)
-            identifier=str(CFUUIDCreateString(None,uid)) if uid is not None else str(display)
+            identifier=mac_display_uuid(display)
         except Exception:identifier=str(display)
         name=str(screen.localizedName()) if hasattr(screen,'localizedName') else 'Bildschirm '+str(i+1)
         result.append(dict(id='mac:'+identifier,name=name,x=round(frame.origin.x),y=round(top-frame.origin.y-frame.size.height),
@@ -115,66 +136,139 @@ class DisplayTools:
         ttk.Button(w,text='Schließen',style='Accent.TButton',command=w.destroy).pack(anchor='e',padx=20,pady=(0,12))
 
     def display_settings(self):
-        w=self.dialog_window('Bildschirme / Beamer','Ordne die Ausgaben den angeschlossenen Bildschirmen zu.',(900,690))
+        import copy
+        w=self.dialog_window('Bildschirme / Ausgaben','Ausgaben anlegen, benennen und angeschlossenen Bildschirmen zuordnen.',(940,680))
+        w.minsize(680,480)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        info=tk.StringVar(master=w);screens=[]
-        draft=dict(self.cfg.get('display_assignments',{}))
-        headers={n:tk.BooleanVar(master=w,value=v.get()) for n,v in self.headers.items()}
+        profiles=copy.deepcopy(self.output_profiles)
+        assignments=dict(self.cfg.get('display_assignments',{}))
+        headers={n:v.get() for n,v in self.headers.items()}
+        coords={n:v.get() for n,v in self.geometry.items()}
+        screens=[];screen_ids=[];current=[None];info=tk.StringVar(master=w)
         behavior=tk.StringVar(master=w,value=self.behavior.get())
-        coords={n:tk.StringVar(master=w,value=v.get()) for n,v in self.geometry.items()}
-        combos={};ids={}
         top=ttk.Frame(f);top.pack(fill='x')
-        ttk.Label(top,text='ANGESCHLOSSENE BILDSCHIRME',style='DialogSection.TLabel').pack(side='left')
-        ttk.Button(top,text='Aktualisieren',command=lambda:refresh()).pack(side='right')
+        ttk.Label(top,text='AUSGABEN VERWALTEN',style='DialogSection.TLabel').pack(side='left')
+        ttk.Button(top,text='Bildschirme aktualisieren',command=lambda:refresh_screens()).pack(side='right')
         ttk.Label(f,textvariable=info,style='DialogMuted.TLabel',wraplength=790,justify='left').pack(anchor='w',pady=(4,8))
-        for n in self.targets:
-            box=ttk.Frame(f,padding=(0,4));box.pack(fill='x')
-            ttk.Label(box,text=n,font=('TkDefaultFont',12,'bold')).pack(anchor='w')
-            combo=ttk.Combobox(box,state='readonly',width=58);combo.pack(fill='x',pady=3);combos[n]=combo
-            def change(e,n=n):
-                i=combos[n].current()
-                if i>=0:draft[n]=ids[n][i]
-            combo.bind('<<ComboboxSelected>>',change)
-            line=ttk.Frame(box);line.pack(fill='x')
-            ttk.Checkbutton(line,text='Überschriften',variable=headers[n]).pack(side='left')
-            ttk.Label(line,text='Manuelle Position:').pack(side='left',padx=(12,4))
-            ttk.Entry(line,textvariable=coords[n],width=22).pack(side='left')
-            ttk.Separator(f).pack(fill='x',pady=2)
-        def refresh():
+        body=ttk.Frame(f);body.pack(fill='both',expand=True)
+        left=ttk.Frame(body);left.pack(side='left',fill='both',padx=(0,12))
+        tree=ttk.Treeview(left,show='tree',selectmode='browse',height=10)
+        tree.column('#0',width=190,stretch=True)
+        tree.pack(fill='both',expand=True)
+        ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(6,3))
+        ttk.Button(left,text='Ausgabe entfernen',command=lambda:self.guarded(remove_output)).pack(fill='x')
+        right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
+        name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);heading=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w)
+        ttk.Label(right,text='ANZEIGENAME',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Entry(right,textvariable=name).pack(fill='x',pady=(4,12))
+        ttk.Label(right,text='ZUGEORDNETER BILDSCHIRM',style='DialogSection.TLabel').pack(anchor='w')
+        combo=ttk.Combobox(right,state='readonly');combo.pack(fill='x',pady=(4,8))
+        ttk.Checkbutton(right,text='Standardmäßig für neue Positionen verwenden',variable=default).pack(anchor='w',pady=4)
+        ttk.Checkbutton(right,text='Abschnittsüberschriften anzeigen',variable=heading).pack(anchor='w',pady=4)
+        ttk.Label(right,text='Manuelle Fensterposition (falls kein Bildschirm zugeordnet)',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=(10,3))
+        ttk.Entry(right,textvariable=geometry).pack(fill='x')
+        ttk.Label(right,text='Namen und Zuordnungen bleiben beim Neustart erhalten. Bestehende individuelle Ablaufzuordnungen behalten ihre IDs.',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=8)
+        def profile(identifier):
+            return next(p for p in profiles if p['id']==identifier)
+        def flush():
+            n=current[0]
+            if n is None:return
+            p=profile(n);p.update(name=name.get(),default=default.get())
+            headers[n]=heading.get();coords[n]=geometry.get()
+            i=combo.current()
+            if 0<=i<len(screen_ids):assignments[n]=screen_ids[i]
+            if tree.exists(n):tree.item(n,text=p['name'] or '(Unbenannt)')
+        def set_combo(n):
+            values=['Manuell / separates Fenster']+[display_label(s) for s in screens]
+            screen_ids[:]=['']+[s['id'] for s in screens]
+            selected=assignments.get(n,'')
+            if selected not in screen_ids:
+                screen_ids.append(selected);values.append('Nicht verbunden · gespeicherter Bildschirm')
+            combo.configure(values=values);combo.current(screen_ids.index(selected))
+        def load(n):
+            current[0]=n;p=profile(n)
+            name.set(p['name']);default.set(p['default']);heading.set(headers.get(n,False));geometry.set(coords.get(n,'960x540+0+0'));set_combo(n)
+        def choose(e=None):
+            sel=tree.selection()
+            if sel and sel[0]!=current[0]:
+                flush();load(sel[0])
+        def refresh_screens():
+            flush()
             try:
-                screens[:]=list_displays();info.set(f'{len(screens)} Bildschirm(e) erkannt. Auflösungen und Positionen entsprechen der Systemanzeige.')
-            except Exception as e:
-                screens.clear();info.set('Erkennung nicht verfügbar: '+str(e))
-            for n,combo in combos.items():
-                values=['Manuell / separates Fenster']+[display_label(s) for s in screens]
-                keys=['']+[s['id'] for s in screens]
-                selected=draft.get(n,'')
-                if selected not in keys:
-                    keys.append(selected);values.append('Nicht verbunden · gespeicherter Bildschirm')
-                ids[n]=keys;combo.configure(values=values);combo.current(keys.index(selected))
-        bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(8,0))
+                screens[:]=list_displays();info.set(f'{len(screens)} Bildschirm(e) erkannt.')
+            except Exception as e:screens.clear();info.set('Erkennung nicht verfügbar: '+str(e))
+            if current[0]:set_combo(current[0])
+        def add_output():
+            flush()
+            label=self.dialog_input('Ausgabe hinzufügen','Name der neuen Ausgabe',parent=w)
+            if not label:return
+            p=new_output(label);validate_outputs(profiles+[p]);profiles.append(p)
+            n=p['id'];tree.insert('','end',iid=n,text=p['name']);tree.selection_set(n);load(n)
+        def remove_output():
+            if len(profiles)<=1:raise ValueError('Mindestens eine Ausgabe muss vorhanden sein.')
+            n=current[0]
+            if n is None:return
+            if n in self.windows and self.windows[n][0].winfo_exists():raise ValueError('Bitte zuerst das Ausgabefenster schließen (Escape beendet Vollbild).')
+            flush()
+            if not mb.askyesno('Ausgabe entfernen',f'„{profile(n)["name"]}“ entfernen? Individuelle Ablaufzuordnungen zu dieser Ausgabe werden nicht auf andere Bildschirme umgeleitet.',parent=w):return
+            profiles.remove(profile(n));assignments.pop(n,None);headers.pop(n,None);coords.pop(n,None)
+            current[0]=None;tree.delete(n);n=profiles[0]['id'];tree.selection_set(n);load(n)
+        def save():
+            flush();clean=validate_outputs(profiles)
+            active_ids={p['id'] for p in clean}
+            for n,(window,_) in self.windows.items():
+                if n not in active_ids and window.winfo_exists():raise ValueError('Bitte zuerst nicht mehr benötigte Ausgabefenster schließen.')
+            mapped={n:assignments.get(n,'') for n in active_ids}
+            used=[v for v in mapped.values() if v]
+            if len(used)!=len(set(used)):raise ValueError('Bitte jeder Ausgabe einen eigenen Bildschirm zuordnen.')
+            if any(s['primary'] and s['id'] in used for s in screens):
+                if not mb.askyesno('Hauptbildschirm','Der Hauptbildschirm ist einer Ausgabe zugeordnet. Die Bedienoberfläche kann dadurch verdeckt werden. Fortfahren?',parent=w):return
+            self.cfg['display_assignments']=mapped
+            self.configure_outputs(clean,headers,coords)
+            self.behavior.set(behavior.get());self.prefs()
+            self.status.set('Ausgaben gespeichert · Live-Ausgabe unverändert');w.destroy()
+        for p in profiles:tree.insert('','end',iid=p['id'],text=p['name'])
+        tree.bind('<<TreeviewSelect>>',choose);tree.selection_set(profiles[0]['id']);load(profiles[0]['id']);refresh_screens()
+        bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(10,6))
         ttk.Label(bottom,text='Nicht gewählte Ausgaben').pack(side='left')
         ttk.Combobox(bottom,textvariable=behavior,values=['Schwarz','Beibehalten'],state='readonly',width=13).pack(side='left',padx=8)
-        ttk.Label(f,text='Zuordnungen gelten bei der nächsten Live-Ausgabe bzw. beim Öffnen eines Ausgabefensters. Escape beendet Vollbild.',style='DialogMuted.TLabel',wraplength=790).pack(anchor='w',pady=6)
         buttons=ttk.Frame(f);buttons.pack(fill='x')
-        def save():
-            selected=[v for v in draft.values() if v]
-            if len(set(selected))!=len(selected):raise ValueError('Bitte jeder Ausgabe einen eigenen Bildschirm zuordnen.')
-            if any(s['primary'] and s['id'] in selected for s in screens):
-                if not mb.askyesno('Hauptbildschirm','Der Hauptbildschirm ist einer Ausgabe zugeordnet. Die Bedienoberfläche kann dadurch verdeckt werden. Fortfahren?',parent=w):return
-            self.cfg['display_assignments']=dict(draft)
-            for n,v in headers.items():self.headers[n].set(v.get())
-            for n,v in coords.items():self.geometry[n].set(v.get())
-            self.behavior.set(behavior.get());self.prefs()
-            self.status.set('Bildschirmzuordnungen gespeichert · Live-Ausgabe unverändert')
-            w.destroy()
         def open_saved():
-            if draft!=self.cfg.get('display_assignments',{}):
-                mb.showinfo('Zuordnung speichern','Bitte die neue Zuordnung zuerst speichern.',parent=w);return
-            self.guarded(lambda:self.window(output.get()))
-        output=tk.StringVar(master=w,value='Beamer')
-        ttk.Combobox(buttons,textvariable=output,values=list(self.targets),state='readonly',width=9).pack(side='left')
-        ttk.Button(buttons,text='Ausgabefenster öffnen',command=open_saved).pack(side='left',padx=4)
+            n=current[0]
+            if n not in self.targets:raise ValueError('Bitte die neue Ausgabe zuerst speichern.')
+            self.window(n)
+        ttk.Button(buttons,text='Gespeicherte Ausgabe öffnen',command=lambda:self.guarded(open_saved)).pack(side='left')
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=4)
         ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
-        refresh()
+
+    def output_picker(self,row):
+        if not any(r is row for r in self.rows):return
+        w=self.dialog_window('Anzeige auf …',row.get('title',''),(560,520))
+        f=ttk.Frame(w,padding=18);f.pack(fill='both',expand=True)
+        profiles=list(self.output_profiles)
+        chosen=set(selected_outputs(row,profiles))
+        variables={p['id']:tk.BooleanVar(master=w,value=p['id'] in chosen) for p in profiles}
+        all_var=tk.BooleanVar(master=w,value=all(v.get() for v in variables.values()))
+        def update_all():all_var.set(all(v.get() for v in variables.values()))
+        def toggle_all():
+            for v in variables.values():v.set(all_var.get())
+        ttk.Checkbutton(f,text='Alle Ausgaben',variable=all_var,command=toggle_all).pack(anchor='w',pady=5)
+        ttk.Separator(f).pack(fill='x',pady=5)
+        holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
+        canvas=tk.Canvas(holder,bg=self.ui_palette['panel'],highlightthickness=0,height=200)
+        bar=ttk.Scrollbar(holder,command=canvas.yview);bar.pack(side='right',fill='y')
+        canvas.pack(side='left',fill='both',expand=True);canvas.configure(yscrollcommand=bar.set)
+        options=ttk.Frame(canvas);item=canvas.create_window(0,0,anchor='nw',window=options)
+        options.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width))
+        for p in profiles:
+            ttk.Checkbutton(options,text=p['name'],variable=variables[p['id']],command=update_all).pack(anchor='w',pady=4)
+        ttk.Label(f,text='Die laufende Ausgabe bleibt unverändert. Die Auswahl gilt ab der nächsten Live-Ausgabe.',style='DialogMuted.TLabel',wraplength=490).pack(anchor='w',pady=8)
+        buttons=ttk.Frame(f);buttons.pack(fill='x')
+        def save():
+            self.set_row_outputs(row,[n for n,v in variables.items() if v.get()]);w.destroy()
+        def defaults():
+            self.set_row_outputs(row,None);w.destroy()
+        ttk.Button(buttons,text='Standard verwenden',command=lambda:self.guarded(defaults)).pack(side='left')
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=4)
+        ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')

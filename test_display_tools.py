@@ -22,8 +22,8 @@ class DisplayTests(unittest.TestCase):
         import sys
         if sys.platform=='darwin':
             from AppKit import NSScreen
-            from Quartz import CGDisplayCreateUUIDFromDisplayID
-            from CoreFoundation import CFUUIDCreateString
+            from display_tools import mac_displays
             self.assertTrue(callable(NSScreen.screens))
-            self.assertTrue(callable(CGDisplayCreateUUIDFromDisplayID))
-            self.assertTrue(callable(CFUUIDCreateString))
+            screens=mac_displays()
+            self.assertIsInstance(screens,list)
+            self.assertTrue(all(s['id'].startswith('mac:') and s['width']>0 for s in screens))

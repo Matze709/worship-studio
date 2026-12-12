@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.12."""
+"""Independent presentation UI for Worship Studio 0.13."""
 import copy
 import math
 import shutil
@@ -11,6 +11,7 @@ from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
 from display_tools import DisplayTools
+from output_profiles import selected_outputs
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
 import tkinter as tk
@@ -25,7 +26,7 @@ IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 def slide_heading(kind, override, default):
     return kind=='bible_reference' or (kind=='song' and (override=='Ein' or (override=='Standard' and default)))
 
-def check_plan(rows, resolve_bible, key):
+def check_plan(rows, resolve_bible, key, profiles=None):
     """Report known blockers without modifying the plan or opening a device."""
     issues=[]
     for i,row in enumerate(rows):
@@ -44,7 +45,7 @@ def check_plan(rows, resolve_bible, key):
             elif kind=='countdown' and not 1<=int(row.get('seconds',0))<=86400: raise ValueError('Ungültige Timerdauer')
             elif kind=='media': raise ValueError('Medienformat noch nicht unterstützt')
             elif kind not in KINDS: raise ValueError('Unbekannter Programmpunkt')
-            if not row.get('outputs',('Beamer','Stage','Zusatz')): raise ValueError('Kein Ausgabebildschirm gewählt')
+            if not (selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
         except Exception as e:
             issues.append((i,str(e)))
     return issues
@@ -123,7 +124,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.12')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.13')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -176,7 +177,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.12  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.13  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -237,7 +238,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
         # Keep the actual output visually distinct from the operator workspace.
         monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(4,weight=1)
-        tk.Label(monitor,text='Live-Ausgabe',bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold')).grid(row=0,column=0,sticky='w',pady=(0,10))
+        self.live_monitor_title=tk.StringVar(value='Live · '+self.output_name(self.monitor_output))
+        tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=0,column=0,sticky='w',pady=(0,10))
         self.live=SlideSurface(monitor,preview=True,width=245,height=115);self.live.grid(row=1,column=0,sticky='nsew');self.live.clear()
         tk.Label(monitor,textvariable=self.live_name,bg=PANEL,fg=GREEN,anchor='w',wraplength=240,justify='left').grid(row=2,column=0,sticky='ew',pady=(7,12))
         tk.Label(monitor,text='VORSCHAU',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
@@ -245,7 +247,12 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         control=tk.Frame(monitor,bg=PANEL);control.grid(row=5,column=0,sticky='ew',pady=(10,0))
         tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
         opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x',pady=(4,3))
-        for n,v in self.targets.items():ttk.Checkbutton(opts,text=n,variable=v,command=self.route).pack(side='left')
+        self.output_summary=tk.StringVar(value='Position auswählen')
+        tk.Label(opts,textvariable=self.output_summary,bg=PANEL,fg=INK,wraplength=220,justify='left').pack(anchor='w')
+        def choose_outputs():
+            i=self.idx()
+            if i is not None:self.output_picker(self.rows[i])
+        Action(opts,'Anzeige auf …',choose_outputs,p,height=30).pack(anchor='w',pady=(4,0))
         for label,var,values in [('Überschrift',self.override,['Standard','Ein','Aus']),('Design',self.theme,list(self.theme_names)+['Eigenes'])]:
             line=tk.Frame(control,bg=PANEL);line.pack(fill='x',pady=(5,0))
             tk.Label(line,text=label,bg=PANEL,fg=MUTED).pack(side='left')
@@ -334,7 +341,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.12',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.13',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
@@ -428,7 +435,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
     def preflight(self):
         w=self.dialog_window('Ablaufprüfung','Prüfe fehlende Inhalte vor dem Gottesdienst.',(740,480))
-        issues=check_plan(self.rows,self.resolve_bible,self.section_key)
+        issues=check_plan(self.rows,self.resolve_bible,self.section_key,self.output_profiles)
         h=tk.Label(w,text=f'{len(issues)} Hinweise bei {len(self.rows)} Positionen',font=('TkDefaultFont',15,'bold'),bg=PANEL,fg=INK)
         h.pack(anchor='w',padx=14,pady=12)
         l=self.make_list(w,11)
@@ -451,7 +458,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             for name in active:
                 if name in self.windows and self.windows[name][0].winfo_exists():
                     self.windows[name][1].text_slide('',s,bg,fg,self.font.get(),92,'countdown')
-            if 'Beamer' in active and 'Beamer' in self.windows and self.windows['Beamer'][0].winfo_exists():self.live.text_slide('',s,bg,fg,self.font.get(),92,'countdown')
+            if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.text_slide('',s,bg,fg,self.font.get(),92,'countdown')
             if n>0:self.timer_job=self.r.after(200,tick)
         tick()
 

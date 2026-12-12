@@ -73,12 +73,12 @@ def popup(menu,event,widget):
 class EditingTools:
     def context_plan(self,event):
         if getattr(event,'type',None)!=tk.EventType.KeyPress:
-            i=int(self.list.canvas.canvasy(event.y)//self.list.row_height)
+            i=self.list.row_at(self.list.canvas.canvasy(event.y))
             if not self.list.choose(i):
                 self.list.selection_clear(0,'end');self.select()
         return self.context_selected(event,self.list.canvas)
 
-    def modern_menu(self,event,widget,items,title='Aktionen'):
+    def modern_menu(self,event,widget,items,title='Aktionen',output_row=None):
         """Palette-aware floating menu with keyboard navigation and outside dismissal."""
         previous=getattr(self,'context_window',None)
         if previous is not None and previous.winfo_exists():previous.destroy()
@@ -88,6 +88,24 @@ class EditingTools:
         w.configure(bg=p['edge'])
         frame=tk.Frame(w,bg=p['panel'],padx=7,pady=7);frame.pack(fill='both',expand=True,padx=1,pady=1)
         tk.Label(frame,text=title[:55],bg=p['panel'],fg=p['muted'],anchor='w',font=('TkDefaultFont',10,'bold'),padx=9,pady=7).pack(fill='x')
+        if output_row is not None and len(self.output_profiles)<=4:
+            # Compact direct checkboxes; larger configurations use the scrollable picker.
+            section=tk.Frame(frame,bg=p['panel'],padx=8,pady=2);section.pack(fill='x')
+            tk.Label(section,text='ANZEIGE AUF',bg=p['panel'],fg=p['muted'],font=('TkDefaultFont',8,'bold'),anchor='w').grid(row=0,column=0,columnspan=2,sticky='w')
+            chosen=set(self.row_outputs(output_row))
+            choices={profile['id']:tk.BooleanVar(master=w,value=profile['id'] in chosen) for profile in self.output_profiles}
+            all_choice=tk.BooleanVar(master=w,value=all(v.get() for v in choices.values()))
+            def persist():
+                self.guarded(lambda:self.set_row_outputs(output_row,[n for n,v in choices.items() if v.get()]))
+                all_choice.set(all(v.get() for v in choices.values()))
+            def all_changed():
+                for v in choices.values():v.set(all_choice.get())
+                persist()
+            ttk.Checkbutton(section,text='Alle Ausgaben',variable=all_choice,command=all_changed).grid(row=1,column=0,columnspan=2,sticky='w')
+            for j,profile in enumerate(self.output_profiles):
+                name=profile['name']
+                ttk.Checkbutton(section,text=name if len(name)<=24 else name[:23]+'…',variable=choices[profile['id']],command=persist).grid(row=2+j//2,column=j%2,sticky='w',padx=(0,8))
+            tk.Frame(frame,bg=p['edge'],height=1).pack(fill='x',padx=7,pady=3)
         rows=[];commands=[];current=[0];oldfocus=widget.focus_get()
         def close():
             if w.winfo_exists():
@@ -108,7 +126,7 @@ class EditingTools:
                 tk.Label(frame,text=group.upper(),bg=p['panel'],fg=p['muted'],font=('TkDefaultFont',8,'bold'),anchor='w',padx=9).pack(fill='x',pady=(3,1))
                 last=group
             i=len(rows);fg=p['red'] if group=='Entfernen' else p['ink']
-            l=tk.Label(frame,text=label,bg=p['panel'],fg=fg,anchor='w',padx=12,pady=8,cursor='hand2',font=('TkDefaultFont',10))
+            l=tk.Label(frame,text=label,bg=p['panel'],fg=fg,anchor='w',padx=12,pady=5,cursor='hand2',font=('TkDefaultFont',10))
             l.pack(fill='x');rows.append((l,fg));commands.append(fn)
             l.bind('<Enter>',lambda e,i=i:activate(i));l.bind('<ButtonRelease-1>',lambda e,i=i:run(i))
         if not rows:w.destroy();return 'break'
@@ -118,7 +136,7 @@ class EditingTools:
             if not (w.winfo_rootx()<=e.x_root<w.winfo_rootx()+w.winfo_width() and w.winfo_rooty()<=e.y_root<w.winfo_rooty()+w.winfo_height()):close();return 'break'
         w.bind('<ButtonPress-1>',outside);w.bind('<ButtonPress-3>',outside)
         w.bind('<Escape>',lambda e:close());w.bind('<Up>',lambda e:step(-1));w.bind('<Down>',lambda e:step(1))
-        w.bind('<Return>',lambda e:run(current[0]));w.bind('<space>',lambda e:run(current[0]))
+        w.bind('<Return>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]));w.bind('<space>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]))
         w.update_idletasks()
         x=getattr(event,'x_root',-1);y=getattr(event,'y_root',-1)
         if getattr(event,'type',None)==tk.EventType.KeyPress or x<0 or y<0:x=widget.winfo_rootx()+20;y=widget.winfo_rooty()+20
@@ -133,6 +151,7 @@ class EditingTools:
         i=self.idx();items=[]
         row=self.rows[i] if i is not None else None
         if row is not None:
+            items.append(('Ausgaben','Anzeige auf …',lambda:self.output_picker(row)))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
                 else:
@@ -155,7 +174,7 @@ class EditingTools:
         if row is not None:
             items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Position entfernen',self.remove)])
         if self.undo_rows is not None:items.append(('Verlauf','Rückgängig',self.undo))
-        return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf')
+        return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf',output_row=row)
 
     def missing_song_dialog(self,rows):
         w=self.dialog_window('Fehlende Lieddateien','Nicht automatisch zugeordnete Lieder können manuell ergänzt werden.',(690,460))
@@ -333,7 +352,7 @@ class EditingTools:
                 if not t:raise ValueError('Bitte Überschrift eingeben.')
                 if not 18<=n<=120:raise ValueError('Schriftgröße: 18–120.')
                 value=dict(original,kind='heading',title=t,heading_bg=bg.get(),heading_fg=fg.get(),project=project.get(),heading_size=n)
-                if row is None:value['outputs']=['Beamer']
+                # New headings inherit configured output defaults when projected.
                 self.undo_rows=copy.deepcopy(self.rows)
                 if row is not None:i=next(i for i,x in enumerate(self.rows) if x is row);self.rows[i]=value
                 else:
