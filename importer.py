@@ -46,7 +46,36 @@ def schedule(data, lookup):
 
 def basename(s): return PurePosixPath(s.replace('\\','/')).name.casefold()
 
-def import_path(path):
+def heading_key(title):
+    """Match exact labels ignoring capitalization and redundant whitespace."""
+    return ' '.join(title.split()).casefold()
+
+def churchtools_headings(entries):
+    """Convert non-song/Bible items and collapse duplicate headings in one block.
+
+    A song or Bible reference always starts a new block. Original metadata
+    of merged entries is retained for inspection; never merge songs or verses.
+    """
+    result=[];seen={}
+    for entry in entries:
+        if entry['kind'] in ('song','bible_reference'):
+            result.append(entry);seen.clear();continue
+        row=dict(entry)
+        title=row.get('title','').strip() or 'Unbenannter Programmpunkt'
+        key=heading_key(title)
+        if key in seen:
+            seen[key].setdefault('merged_properties',[]).append(row.get('properties',{}))
+            continue
+        row.update(kind='heading',title=title,project=False,outputs=[],
+                   heading_bg='#E7D1B9',heading_fg='#51352A',heading_size=56,
+                   imported_kind=entry['kind'])
+        row.pop('warning',None)
+        seen[key]=row;result.append(row)
+    return result
+
+def import_path(path, churchtools=None):
+    """Auto-detect ChurchTools Schedule.col; allow explicit override."""
+
     path=Path(path)
     if path.suffix.lower()=='.zip':
         with zipfile.ZipFile(path) as z:
@@ -57,11 +86,15 @@ def import_path(path):
             def lookup(name):
                 matches=[i for i in files if basename(i.filename)==basename(name)]
                 return z.read(matches[0]) if len(matches)==1 else None
-            return schedule(z.read(cols[0]),lookup)
+            rows=schedule(z.read(cols[0]),lookup)
+            ct=basename(cols[0].filename)=='schedule.col' if churchtools is None else churchtools
+            return churchtools_headings(rows) if ct else rows
     def lookup(name):
         matches=[p for p in path.parent.rglob('*') if p.is_file() and basename(p.name)==basename(name)]
         return matches[0].read_bytes() if len(matches)==1 else None
-    return schedule(path.read_bytes(),lookup)
+    rows=schedule(path.read_bytes(),lookup)
+    ct=path.name.casefold()=='schedule.col' if churchtools is None else churchtools
+    return churchtools_headings(rows) if ct else rows
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('path'); args=p.parse_args(); print(json.dumps(import_path(args.path),ensure_ascii=False,indent=2))
