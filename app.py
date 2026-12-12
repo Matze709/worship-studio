@@ -143,6 +143,7 @@ class App(StudioUI):
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
                     lines=x['text'].splitlines();self.slides.extend((x['label'],'\n'.join(lines[j:j+6])) for j in range(0,len(lines),6))
+            elif row['kind']=='song':raise ValueError(row.get('warning','Keine .sng-Lieddatei hinterlegt'))
             elif row['kind']=='heading':
                 if not row.get('project',False):
                     self.preview.clear('Nur Ablauf · keine Ausgabe');self.status.set('Überschrift – nur Ablauf');return
@@ -164,7 +165,8 @@ class App(StudioUI):
             self.slide_count.set(f'{len(self.slides)} Folien')
             if self.slides:self.parts.selection_set(0);self.status.set(row['title']);self.preview_slide()
             else:self.status.set('Keine präsentierbaren Folien')
-        except Exception as e:self.preview.clear('Nicht verfügbar');self.status.set(str(e))
+        except Exception as e:
+            self.slides=[];self.parts.delete(0,'end');self.slide_count.set('0 Folien');self.preview.clear('Nicht verfügbar');self.status.set(str(e))
     def colors(self):
         i=self.idx()
         if i is not None and self.rows[i].get('kind')=='heading':
