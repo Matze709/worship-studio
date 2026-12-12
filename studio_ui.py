@@ -229,12 +229,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         initial=self.cfg.get('tile_size','Mittel')
         self.tile_size=tk.StringVar(value=initial if initial in sizes else 'Mittel')
         self.tile_checks={name:tk.BooleanVar(value=name==self.tile_size.get()) for name in sizes}
-        def choose_size(name):
-            self.tile_size.set(name)
-            for key,check in self.tile_checks.items():check.set(key==name)
-            self.parts.set_size(sizes[name]);self.cfg['tile_size']=name;self.prefs()
+        self.tile_sizes=sizes
         for name,check in self.tile_checks.items():
-            ttk.Checkbutton(zoom,text=name,variable=check,command=lambda name=name:choose_size(name)).pack(side='left',padx=6)
+            ttk.Checkbutton(zoom,text=name,variable=check,command=lambda name=name:self.choose_tile_size(name)).pack(side='left',padx=6)
         self.parts.set_size(sizes[self.tile_size.get()])
         tk.Label(work,text='Ein Klick bereitet vor. Doppelklick sendet live.',bg=PANEL,fg=MUTED,anchor='w').pack(fill='x',pady=(8,0))
 
@@ -276,6 +273,12 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         elif row.get('kind')=='camera':self.camera_dialog(row)
         elif row.get('kind')=='heading':self.heading_dialog(row)
         else:self.status.set('Wähle ein Lied oder eine Überschrift zum Bearbeiten')
+
+    def choose_tile_size(self,name):
+        if name not in self.tile_sizes:return
+        self.tile_size.set(name)
+        for key,check in self.tile_checks.items():check.set(key==name)
+        self.parts.set_size(self.tile_sizes[name]);self.cfg['tile_size']=name;self.prefs()
 
     def switch_appearance(self):
         mode='dark' if self.appearance=='light' else 'light'
