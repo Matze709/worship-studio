@@ -1,10 +1,11 @@
-"""Worship Studio 0.6 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.7 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
+from editing_tools import safe_color, bind_context, popup
 
 HOME=Path.home()/'.worship-studio'
 BOOKS='1. Mose|2. Mose|3. Mose|4. Mose|5. Mose|Josua|Richter|Rut|1. Samuel|2. Samuel|1. Könige|2. Könige|1. Chronik|2. Chronik|Esra|Nehemia|Ester|Hiob|Psalm|Sprüche|Prediger|Hohelied|Jesaja|Jeremia|Klagelieder|Hesekiel|Daniel|Hosea|Joel|Amos|Obadja|Jona|Micha|Nahum|Habakuk|Zefanja|Haggai|Sacharja|Maleachi|Matthäus|Markus|Lukas|Johannes|Apostelgeschichte|Römer|1. Korinther|2. Korinther|Galater|Epheser|Philipper|Kolosser|1. Thessalonicher|2. Thessalonicher|1. Timotheus|2. Timotheus|Titus|Philemon|Hebräer|Jakobus|1. Petrus|2. Petrus|1. Johannes|2. Johannes|3. Johannes|Judas|Offenbarung'.split('|')
@@ -54,7 +55,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.6 – Testversion')
+        r.title('Worship Studio 0.7 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -71,7 +72,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -128,6 +129,10 @@ class App(StudioUI):
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
                     lines=x['text'].splitlines();self.slides.extend((x['label'],'\n'.join(lines[j:j+6])) for j in range(0,len(lines),6))
+            elif row['kind']=='heading':
+                if not row.get('project',False):
+                    self.preview.clear('Nur Ablauf · keine Ausgabe');self.status.set('Überschrift – nur Ablauf');return
+                self.slides=[('',row['title'])]
             elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
             elif row['kind']=='image':
@@ -146,7 +151,14 @@ class App(StudioUI):
             if self.slides:self.parts.selection_set(0);self.status.set(row['title']);self.preview_slide()
             else:self.status.set('Keine präsentierbaren Folien')
         except Exception as e:self.preview.clear('Nicht verfügbar');self.status.set(str(e))
-    def colors(self):return [self.bg.get(),self.fg.get()] if self.theme.get()=='Eigenes' else THEMES.get(self.theme.get(),THEMES['Dunkel'])
+    def colors(self):
+        i=self.idx()
+        if i is not None and self.rows[i].get('kind')=='heading':
+            row=self.rows[i];return [safe_color(row.get('heading_bg'),'#E7D1B9'),safe_color(row.get('heading_fg'),'#51352A')]
+        return [self.bg.get(),self.fg.get()] if self.theme.get()=='Eigenes' else THEMES.get(self.theme.get(),THEMES['Dunkel'])
+    def slide_size(self,row):
+        if row['kind']=='heading':return max(18,min(120,int(row.get('heading_size',56))))
+        return 92 if row['kind']=='countdown' else self.size.get()
     def preview_slide(self,e=None):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -155,7 +167,7 @@ class App(StudioUI):
             if row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
                 show=slide_heading(row['kind'],self.override.get(),self.headers['Beamer'].get())
-                self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'])
+                self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'])
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def window(self,n):
         if n not in self.windows or not self.windows[n][0].winfo_exists():
@@ -195,10 +207,10 @@ class App(StudioUI):
             if n=='Stage' and row['kind']=='song' and sel[0]+1<len(self.slides):
                 nh,nt=self.slides[sel[0]+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
             if image is not None:v.image_slide(image)
-            else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'],footer)
+            else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
             if n=='Beamer':
                 if image is not None:self.live.image_slide(image)
-                else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'])
+                else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'])
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
@@ -315,6 +327,16 @@ class App(StudioUI):
         def add():
             if l.curselection():
                 title,d=data[l.curselection()[0]];self.append({'title':title,'kind':'song','song':json.loads(d)});w.destroy()
+        def edit():
+            if l.curselection():self.edit_existing(library_song=json.loads(data[l.curselection()[0]][1]),on_saved=refresh)
+        def context(e):
+            if getattr(e,'type',None)!=tk.EventType.KeyPress and data:
+                i=l.nearest(e.y);l.selection_clear(0,'end');l.selection_set(i)
+            if not l.curselection():return 'break'
+            menu=tk.Menu(w,tearoff=False);menu.add_command(label='Lied bearbeiten …',command=edit);menu.add_command(label='Zum Ablauf hinzufügen',command=add)
+            return popup(menu,e,l)
+        bind_context(l,context)
+        ttk.Button(w,text='Lied bearbeiten',command=edit).pack()
         ttk.Button(w,text='SNG importieren',command=lambda:self.guarded(imp)).pack();ttk.Button(w,text='Zum Ablauf hinzufügen',command=add).pack();q.trace_add('write',refresh);refresh()
     def modules(self):
         w=tk.Toplevel(self.r);w.title('Bibelbibliothek')
