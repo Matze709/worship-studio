@@ -74,7 +74,8 @@ class EditingTools:
     def context_plan(self,event):
         if getattr(event,'type',None)!=tk.EventType.KeyPress:
             i=int(self.list.canvas.canvasy(event.y)//self.list.row_height)
-            if not self.list.choose(i):return 'break'
+            if not self.list.choose(i):
+                self.list.selection_clear(0,'end');self.select()
         return self.context_selected(event,self.list.canvas)
 
     def modern_menu(self,event,widget,items,title='Aktionen'):
@@ -125,7 +126,7 @@ class EditingTools:
         x=max(w.winfo_vrootx(),min(x,w.winfo_vrootx()+w.winfo_vrootwidth()-w.winfo_reqwidth()-6))
         y=max(w.winfo_vrooty(),min(y,w.winfo_vrooty()+w.winfo_vrootheight()-w.winfo_reqheight()-6))
         w.geometry(f'+{max(0,x)}+{max(0,y)}')
-        w.deiconify();w.lift();w.grab_set();w.focus_force();activate(0)
+        w.deiconify();w.lift();w.update_idletasks();w.grab_set();w.focus_force();activate(0)
         return 'break'
 
     def context_selected(self,event,widget=None):
