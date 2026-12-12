@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.9.3."""
+"""Independent presentation UI for Worship Studio 0.10."""
 import copy
 import math
 import shutil
@@ -9,6 +9,7 @@ from pathlib import Path
 from slide_browser import SlideBrowser
 from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
+from dialog_tools import DialogTools
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -108,14 +109,14 @@ class SlideSurface(tk.Canvas):
         # Keep the named font alive for the lifetime of the canvas item.
         self.render_font=font
 
-class StudioUI(EditingTools):
+class StudioUI(EditingTools, DialogTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.9.3')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.10')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -125,7 +126,7 @@ class StudioUI(EditingTools):
             default.configure(size=10)
         except tk.TclError:pass
         for opt,val in [('Listbox.background',WELL),('Listbox.foreground',INK),('Listbox.selectBackground',ACTIVE),
-                        ('Text.background',WELL),('Text.foreground',INK),('Text.insertBackground',INK),('Toplevel.background',PANEL)]:
+                        ('Text.background',WELL),('Text.foreground',INK),('Text.insertBackground',INK),('Text.selectBackground',ACTIVE),('Text.selectForeground','white'),('Text.relief','flat'),('Text.highlightThickness',1),('Text.highlightBackground',EDGE),('Text.highlightColor',ACCENT),('Listbox.selectForeground','white'),('Listbox.relief','flat'),('Listbox.highlightThickness',1),('Listbox.highlightBackground',EDGE),('Listbox.highlightColor',ACCENT),('Toplevel.background',PANEL)]:
             self.r.option_add('*'+opt,val)
         self.undo_rows=None;self.timer_job=None
         self.live_name=tk.StringVar(value='Keine Ausgabe')
@@ -137,6 +138,8 @@ class StudioUI(EditingTools):
         style.configure('.',background=PANEL,foreground=INK,font=('TkDefaultFont',10))
         style.configure('TFrame',background=PANEL)
         style.configure('TLabel',background=PANEL,foreground=INK)
+        style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',9,'bold'))
+        style.configure('DialogMuted.TLabel',background=PANEL,foreground=MUTED,font=('TkDefaultFont',10))
         style.configure('TButton',background=WELL,foreground=INK,bordercolor=EDGE,lightcolor=WELL,darkcolor=WELL,borderwidth=0,padding=(11,8),relief='flat')
         style.map('TButton',background=[('active',RAISED),('pressed',p['selected'])])
         style.configure('Accent.TButton',background=ACCENT,foreground='white',font=('TkDefaultFont',11,'bold'),padding=(14,9))
@@ -166,7 +169,7 @@ class StudioUI(EditingTools):
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.9.3  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.10  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -306,15 +309,15 @@ class StudioUI(EditingTools):
         self.cfg['custom_logo']=False;self.prefs();self.update_logo();self.status.set('Standardlogo aktiviert')
     def about(self):
         from PIL import Image,ImageTk
-        w=tk.Toplevel(self.r);w.title('Über Worship Studio');w.transient(self.r)
+        w=self.dialog_window('Über Worship Studio','Dein Gottesdienst. Ein Arbeitsbereich.')
         f=ttk.Frame(w,padding=18);f.pack(fill='both',expand=True)
         p,_=self.brand_paths()
         if p.is_file():
             with Image.open(p) as image:im=image.convert('RGB')
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
-            label=tk.Label(f,image=photo);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.9.3',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+            label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
+        ttk.Label(f,text='Worship Studio 0.10',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
@@ -353,14 +356,14 @@ class StudioUI(EditingTools):
         self.guarded(add)
     def media_library(self):
         from PIL import Image,ImageTk,ImageOps
-        w=tk.Toplevel(self.r);w.title('Medienbibliothek');w.geometry('780x580')
-        w.columnconfigure(0,weight=1);w.rowconfigure(2,weight=1)
-        tk.Label(w,text='Lokale Medienbibliothek',bg=PANEL,fg=INK,font=('TkDefaultFont',17,'bold')).grid(row=0,column=0,sticky='w',padx=14,pady=12)
-        top=ttk.Frame(w,padding=(14,0,14,10));top.grid(row=1,column=0,sticky='ew')
+        w=self.dialog_window('Medienbibliothek','Bilder suchen, importieren und dem ausgewählten Ablaufabschnitt hinzufügen.',(820,650))
+        content=ttk.Frame(w,padding=(0,12,0,0));content.pack(fill='both',expand=True)
+        content.columnconfigure(0,weight=1);content.rowconfigure(2,weight=1)
+        top=ttk.Frame(content,padding=(14,0,14,10));top.grid(row=1,column=0,sticky='ew')
         query=tk.StringVar()
         ttk.Label(top,text='Suchen').pack(side='left',padx=(0,8))
         ttk.Entry(top,textvariable=query).pack(side='left',fill='x',expand=True)
-        holder=ttk.Frame(w,padding=(14,0,14,10));holder.grid(row=2,column=0,sticky='nsew')
+        holder=ttk.Frame(content,padding=(14,0,14,10));holder.grid(row=2,column=0,sticky='nsew')
         canvas=tk.Canvas(holder,bg=WELL,highlightthickness=0)
         canvas.pack(side='left',fill='both',expand=True)
         scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y')
@@ -393,17 +396,21 @@ class StudioUI(EditingTools):
             paths=fd.askopenfilenames(parent=w,title='Bilder importieren',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
             for p in paths:self.import_image(p)
             refresh()
-        bottom=ttk.Frame(w,padding=(14,0,14,12));bottom.grid(row=3,column=0,sticky='ew')
+        bottom=ttk.Frame(content,padding=(14,0,14,12));bottom.grid(row=3,column=0,sticky='ew')
         ttk.Button(bottom,text='Bilder importieren',command=lambda:self.guarded(imp),style='Accent.TButton').pack(side='left')
         ttk.Label(bottom,text='Bild anklicken, um es zum Ablauf hinzuzufügen.').pack(side='right')
         query.trace_add('write',refresh);refresh()
 
     def add_countdown(self):
-        n=sd.askinteger('Countdown','Dauer in Minuten',initialvalue=5,minvalue=1,maxvalue=1440,parent=self.r)
+        def minutes(raw):
+            n=int(raw)
+            if not 1<=n<=1440:raise ValueError('Bitte 1 bis 1440 Minuten eingeben.')
+            return n
+        n=self.dialog_input('Countdown hinzufügen','Dauer in Minuten',initial='5',validate=minutes)
         if n is not None:self.append({'title':f'Countdown · {n} Min.','kind':'countdown','seconds':n*60})
 
     def preflight(self):
-        w=tk.Toplevel(self.r);w.title('Ablaufprüfung');w.geometry('640x420')
+        w=self.dialog_window('Ablaufprüfung','Prüfe fehlende Inhalte vor dem Gottesdienst.',(740,480))
         issues=check_plan(self.rows,self.resolve_bible,self.section_key)
         h=tk.Label(w,text=f'{len(issues)} Hinweise bei {len(self.rows)} Positionen',font=('TkDefaultFont',15,'bold'),bg=PANEL,fg=INK)
         h.pack(anchor='w',padx=14,pady=12)
@@ -415,7 +422,7 @@ class StudioUI(EditingTools):
                 i=issues[l.curselection()[0]][0];self.list.selection_clear(0,'end');self.list.selection_set(i);self.list.see(i);self.select();w.destroy()
         l.bind('<Double-Button-1>',jump)
         tk.Label(w,text='Kamera, Bildschirme und OBS müssen separat praktisch geprüft werden.',bg=PANEL,fg=MUTED,wraplength=580).pack(padx=10,pady=10)
-        ttk.Button(w,text='Position öffnen',command=jump).pack(pady=(0,10))
+        ttk.Button(w,text='Position öffnen',command=jump,style='Accent.TButton').pack(pady=(0,10))
 
     def stop_timer(self):
         if self.timer_job is not None:self.r.after_cancel(self.timer_job);self.timer_job=None
