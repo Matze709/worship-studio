@@ -1,6 +1,9 @@
-# Worship Studio 0.8 – interne Testversion
+# Worship Studio 0.9 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.9
+Fehlende oder ungültige SNG-Dateien bleiben Liedpositionen, rot markiert, mit Fehlerdialog beim Import und direkter Zuordnung per Rechtsklick. Song-Erkennung: SNG-Dateiendung, Arrangement-Titel oder bei ChurchTools fehlender Dateiname plus blauer Farbmarker aus dem bekannten Export. Nicht eindeutig gekennzeichnete Lieder können nicht sicher von sonstigen Positionen unterschieden werden. Keine stille Ersetzung aus der Bibliothek. Ablaufgruppen: Jede Überschrift umfasst die folgenden Einträge bis zur nächsten Überschrift; alle Kindpositionen eingerückt, neue Inhalte bei Auswahl einer Überschrift am Gruppenende, bei Auswahl eines Kindes dahinter. Verschieben einer Überschrift bewegt die Gruppe als Ganzes. Kontextmenü mit eigener hell/dunkel angepasster Gestaltung, Tastaturbedienung und Einfügeaktionen. Originaldateien, bestehende Daten und Branding bleiben unverändert. Tests ergänzt; Plattform-Build und visuelle Bedienung noch zu prüfen.
 
 ## Neu in 0.8
 ChurchTools-Ablauf: Bei Schedule.col (auch in ZIP) werden alle Positionen außer Liedern und Bibelstellen zu farbigen, nicht projizierten Überschriften. Exakt gleiche Überschriften (Groß-/Kleinschreibung und Leerraum ignoriert) werden innerhalb eines zusammenhängenden Blocks von Überschriften zusammengefasst; Lieder und Bibelstellen bilden Blockgrenzen und bleiben vollständig erhalten, auch bei fehlender Lieddatei. Ursprüngliche Eigenschaften zusammengefasster Einträge bleiben in merged_properties erhalten. Menüpunkte Import > ChurchTools und SongBeamer unverändert erlauben die explizite Wahl des Importmodus. JSON-Pläne bleiben unverändert. Bestehende Pläne werden nicht automatisch umgeschrieben.
