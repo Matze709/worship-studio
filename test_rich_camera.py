@@ -4,6 +4,11 @@ from rich_notes import normalize_runs
 from camera_tools import camera_source
 
 class RichCameraTests(unittest.TestCase):
+    def test_camera_library_available(self):
+        import sys
+        if sys.platform in ('win32','darwin'):
+            from cv2_enumerate_cameras import enumerate_cameras
+            self.assertTrue(callable(enumerate_cameras))
     def test_runs(self):
         runs=normalize_runs([{'text':'Hallo ','bold':True,'size':48},{'text':'Welt','bold':True,'size':48},{'text':'\nNächste Zeile','strike':True,'size':32}])
         self.assertEqual(len(runs),2)
