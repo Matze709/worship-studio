@@ -1,10 +1,11 @@
-"""Worship Studio 0.10.2 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.11 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry
+from camera_tools import camera_source
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
@@ -57,7 +58,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.10.2 – Testversion')
+        r.title('Worship Studio 0.11 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -165,6 +166,7 @@ class App(StudioUI):
                 self.slides=[('',format_timer(seconds))]
             elif row.get('warning'):raise ValueError(row['warning'])
             elif row['kind']=='media':raise ValueError('Dieses Medienformat ist noch nicht verfügbar.')
+            elif row['kind']=='note':self.slides=[('',row.get('body',row['title']))]
             else:self.slides=[('',row['title'])]
             for j,(h,t) in enumerate(self.slides):
                 self.parts.insert('end',f'{j+1:02d}  '+(h+' · ' if h else '')+t.replace('\n',' ')[:100])
@@ -189,7 +191,7 @@ class App(StudioUI):
             if row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
                 show=slide_heading(row['kind'],self.override.get(),self.headers['Beamer'].get())
-                self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'])
+                self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def window(self,n):
         if n not in self.windows or not self.windows[n][0].winfo_exists():
@@ -229,10 +231,10 @@ class App(StudioUI):
             if n=='Stage' and row['kind']=='song' and sel[0]+1<len(self.slides):
                 nh,nt=self.slides[sel[0]+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
             if image is not None:v.image_slide(image)
-            else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
+            else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer,rich_runs=row.get('rich_runs'))
             if n=='Beamer':
                 if image is not None:self.live.image_slide(image)
-                else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'])
+                else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
@@ -246,13 +248,11 @@ class App(StudioUI):
             if w.winfo_exists():v.clear()
         self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
     def note(self):
-        t=self.dialog_input('Text hinzufügen','Text oder Titel des Programmpunkts')
-        if t:self.append({'title':t,'kind':'note'})
+        self.note_editor()
     def add_bible(self):
         self.bible_browser(BOOKS)
     def add_camera(self):
-        t=self.dialog_input('Live-Kamera hinzufügen','Kamera-Index (0) oder RTSP-Adresse',initial='0')
-        if t:self.append({'title':'Live-Kamera','kind':'camera','device':int(t) if t.isdecimal() else t})
+        self.camera_dialog()
     def start_camera(self,d,active):
         import threading, queue
         stop=threading.Event();self.cam_stop=stop
@@ -268,7 +268,9 @@ class App(StudioUI):
             try:
                 import cv2
                 from PIL import Image
-                cap=cv2.VideoCapture(d)
+                source,backend=camera_source(d)
+                if stop.is_set():return
+                cap=cv2.VideoCapture(source,backend) if backend is not None else cv2.VideoCapture(source)
                 if not cap.isOpened():raise ValueError('Kamera nicht verfügbar (ggf. durch OBS belegt)')
                 while not stop.is_set():
                     ok,frame=cap.read()
