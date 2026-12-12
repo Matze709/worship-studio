@@ -1,6 +1,9 @@
-# Worship Studio 0.4 – interne Testversion
+# Worship Studio 0.5 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.5
+Eigener Studio-Arbeitsbereich: kompakte Werkzeugleiste, Ablauf links, zentraler Folienbrowser (Kacheln oder Liste, skalierbare Vorschau, Abschnittsfarben, Live-Markierung), rechts Live-Beamer und separate Vorschau. Einzelklick bereitet vor; Doppelklick sendet live. Lokale Bildbibliothek mit Suche, Vorschaubildern und Mehrfachimport. Inspiration: offizielle ProPresenter-Dokumentation (Bedienkonzepte, keine fremden Grafiken oder fremder Quellcode). Noch kein Video-/Audio-Browser oder umfassender Designeditor. Windows- und Mac-Builds müssen getestet werden.
 
 ## Neu in 0.4
 Eigenständige dunkel-violette Oberfläche mit Seitenleiste; echte getrennte Vorschau/Live-Ansicht (Beamer); skalierende Textdarstellung mit separater Überschrift; sieben Designvorlagen; zusätzlicher Stage-Hinweis auf nächsten Liedabschnitt; lokale Bilder; Countdown; Ablaufprüfung; neuer Ablauf und Rückgängig für letzte Entfernung; Volltextsuche in Liedbibliothek; keine automatische Überschreibung vorhandener importierter Lieder; Kameraerfassung im Hintergrund; eigenes Logo als PNG/JPG über die Oberfläche. Das im Chat gezeigte Originalbild liegt noch nicht als nutzbare Datei vor, daher nicht fest in den Installer eingebettet. Bestehende Benutzerdaten und AppId bleiben unverändert.

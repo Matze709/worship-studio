@@ -1,4 +1,4 @@
-"""Worship Studio 0.4 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.5 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -54,7 +54,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.4 – Testversion')
+        r.title('Worship Studio 0.5 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -113,7 +113,7 @@ class App(StudioUI):
     def route(self):
         i=self.idx()
         if i is not None:self.undo_rows=None;self.rows[i].update(outputs=[n for n,v in self.targets.items() if v.get()],heading=self.override.get(),theme=self.theme.get());self.autosave()
-        self.preview_slide()
+        self.preview_slide();self.parts.schedule()
     def select(self,e=None):
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
         if i is None:self.selection_title.set('Wähle einen Programmpunkt');return
@@ -165,7 +165,7 @@ class App(StudioUI):
             w.bind('<Escape>',lambda e:w.attributes('-fullscreen',False))
             def close():
                 w.destroy()
-                if n=='Beamer':self.live.clear();self.live_name.set('Keine Ausgabe')
+                if n=='Beamer':self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
             w.protocol('WM_DELETE_WINDOW',close);self.windows[n]=(w,view)
         return self.windows[n]
     def stop_camera(self):
@@ -187,7 +187,7 @@ class App(StudioUI):
         for n in OUTPUTS:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
-                if n=='Beamer' and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz')
+                if n=='Beamer' and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
             w,v=self.window(n);w.update_idletasks()
             show=slide_heading(row['kind'],self.override.get(),self.headers[n].get())
@@ -199,7 +199,7 @@ class App(StudioUI):
             if n=='Beamer':
                 if image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'])
-                self.live_name.set(row.get('title','Live'))
+                self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(active))
@@ -210,7 +210,7 @@ class App(StudioUI):
         self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
-        self.live.clear();self.live_name.set('Schwarz');self.status.set('Ausgaben schwarz')
+        self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
     def note(self):
         t=sd.askstring('Text','Programmpunkt / Text')
         if t:self.append({'title':t,'kind':'note'})
@@ -256,7 +256,7 @@ class App(StudioUI):
                 self.stop_camera()
                 for n in active:
                     if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
-                if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar')
+                if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar');self.parts.mark_live(None,None)
                 self.status.set(data);return
             if kind=='frame':
                 for n in active:

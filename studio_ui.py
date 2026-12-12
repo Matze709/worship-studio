@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.4."""
+"""Independent presentation UI for Worship Studio 0.5."""
 import copy
 import math
 import shutil
@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from slide_browser import SlideBrowser
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -106,10 +107,10 @@ class SlideSurface(tk.Canvas):
 
 class StudioUI:
     def build_ui(self):
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.4 – Testversion')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.5 – Testversion')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1440,max(900,sw-80))}x{min(900,max(640,sh-100))}')
-        self.r.minsize(1000,680)
+        self.r.minsize(1040,660)
         self.r.option_add('*Listbox.background',WELL)
         self.r.option_add('*Listbox.foreground',INK)
         self.r.option_add('*Text.background',WELL)
@@ -152,61 +153,76 @@ class StudioUI:
         brand=tk.Frame(head,bg=BG);brand.pack(side='left')
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',20,'bold')).pack(anchor='w')
         tk.Label(brand,text='Gottesdienst vorbereiten & präsentieren',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
-        tk.Label(head,text='0.4   /   TESTVERSION',bg=BG,fg=MUTED,font=('TkDefaultFont',10,'bold')).pack(side='right',padx=8)
+        tk.Label(head,text='0.5   /   TESTVERSION',bg=BG,fg=MUTED,font=('TkDefaultFont',10,'bold')).pack(side='right',padx=8)
         self.update_logo()
 
-        rail=tk.Frame(root,bg=PANEL,padx=10,pady=10);rail.grid(row=1,column=0,sticky='ns',padx=(0,12))
-        def group(title,actions):
-            tk.Label(rail,text=title,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold'),anchor='w').pack(fill='x',pady=(10,4))
-            for label,fn in actions:ttk.Button(rail,text=label,command=fn,style='Rail.TButton',width=19).pack(fill='x',pady=1)
-        ttk.Button(rail,text='Ablauf öffnen',command=self.open,style='Accent.TButton').pack(fill='x',pady=(0,3))
-        group('VORBEREITEN',[('Neuer Ablauf',self.new_plan),('Speichern',self.save),('Liedbibliothek',self.library),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild hinzufügen',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
-        group('EINRICHTEN',[('Bildschirme',self.settings),('Design',self.design),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
-        ttk.Button(rail,text='Ablauf prüfen',command=self.preflight).pack(side='bottom',fill='x',pady=(10,0))
+        # Compact top command strip. More space remains for actual slides.
+        toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=8);toolbar.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,10))
+        for label,fn in [('Öffnen',self.open),('Speichern',self.save),('Lieder',self.library),('Medien',self.media_library),('Bibelstelle',self.add_bible)]:
+            ttk.Button(toolbar,text=label,command=fn).pack(side='left',padx=(0,5))
+        def menu_button(label,items):
+            button=ttk.Menubutton(toolbar,text=label)
+            menu=tk.Menu(button,tearoff=False)
+            for name,fn in items:menu.add_command(label=name,command=fn)
+            button.configure(menu=menu);button.pack(side='left',padx=(0,5))
+        menu_button('Hinzufügen ▾',[('Text',self.note),('Neues Lied',self.new),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button('Einrichten ▾',[('Bildschirme',self.settings),('Design',self.design),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
+        ttk.Button(toolbar,text='Ablauf prüfen',command=self.preflight).pack(side='right')
 
-        body=tk.Frame(root,bg=BG);body.grid(row=1,column=1,sticky='nsew')
-        body.grid_columnconfigure(0,weight=1,minsize=230);body.grid_columnconfigure(1,weight=3,minsize=470);body.grid_rowconfigure(0,weight=1)
-        plan=tk.Frame(body,bg=PANEL,padx=13,pady=13);plan.grid(row=0,column=0,sticky='nsew',padx=(0,12))
+        root.grid_rowconfigure(1,weight=0);root.grid_rowconfigure(2,weight=1)
+        body=tk.Frame(root,bg=BG);body.grid(row=2,column=0,columnspan=2,sticky='nsew')
+        body.grid_columnconfigure(0,weight=1,minsize=205)
+        body.grid_columnconfigure(1,weight=4,minsize=350)
+        body.grid_columnconfigure(2,weight=2,minsize=260)
+        body.grid_rowconfigure(0,weight=1)
+        plan=tk.Frame(body,bg=PANEL,padx=12,pady=12);plan.grid(row=0,column=0,sticky='nsew',padx=(0,10))
         tk.Label(plan,text='Ablaufplan',bg=PANEL,fg=INK,font=('TkDefaultFont',15,'bold')).pack(anchor='w')
         tk.Label(plan,textvariable=self.plan_count,bg=PANEL,fg=MUTED).pack(anchor='w',pady=(2,10))
-        self.list=self.make_list(plan,12)
+        self.list=self.make_list(plan,11)
         self.list.bind('<<ListboxSelect>>',self.select)
         self.list.bind('<Double-Button-1>',lambda e:self.go())
         actions=tk.Frame(plan,bg=PANEL);actions.pack(fill='x',pady=(10,0))
-        for label,fn in [('+ Text',self.note),('↑',lambda:self.move(-1)),('↓',lambda:self.move(1)),('−',self.remove),('↶',self.undo)]:
+        for label,fn in [('↑',lambda:self.move(-1)),('↓',lambda:self.move(1)),('−',self.remove),('↶',self.undo)]:
             ttk.Button(actions,text=label,command=fn).pack(side='left',padx=(0,3))
-        tk.Label(plan,text='Doppelklick: ausgewählte Folie senden',bg=PANEL,fg=MUTED,wraplength=230,justify='left').pack(anchor='w',pady=(10,0))
+        ttk.Button(plan,text='Neuer Ablauf',command=self.new_plan).pack(fill='x',pady=(8,0))
 
-        work=tk.Frame(body,bg=BG);work.grid(row=0,column=1,sticky='nsew');work.grid_columnconfigure(0,weight=1);work.grid_rowconfigure(1,weight=3);work.grid_rowconfigure(3,weight=2)
-        top=tk.Frame(work,bg=PANEL,padx=12,pady=10);top.grid(row=0,column=0,sticky='ew',pady=(0,10))
-        tk.Label(top,textvariable=self.selection_title,bg=PANEL,fg=INK,font=('TkDefaultFont',13,'bold'),anchor='w').pack(fill='x')
-        opts=tk.Frame(top,bg=PANEL);opts.pack(fill='x',pady=(6,0))
-        tk.Label(opts,text='Ausgabe',bg=PANEL,fg=MUTED).pack(side='left')
-        for n,v in self.targets.items():ttk.Checkbutton(opts,text=n,variable=v,command=self.route).pack(side='left',padx=3)
-        opts2=tk.Frame(top,bg=PANEL);opts2.pack(fill='x',pady=(3,0))
-        tk.Label(opts2,text='Überschrift',bg=PANEL,fg=MUTED).pack(side='left',padx=(0,6))
-        c=ttk.Combobox(opts2,textvariable=self.override,values=['Standard','Ein','Aus'],width=9,state='readonly');c.pack(side='left');c.bind('<<ComboboxSelected>>',lambda e:self.route())
-        tk.Label(opts2,text='Design',bg=PANEL,fg=MUTED).pack(side='left',padx=(14,6))
-        c=ttk.Combobox(opts2,textvariable=self.theme,values=list(self.theme_names)+['Eigenes'],width=12,state='readonly');c.pack(side='left');c.bind('<<ComboboxSelected>>',lambda e:self.route())
-        views=tk.Frame(work,bg=BG);views.grid(row=1,column=0,sticky='nsew',pady=(0,10));views.grid_columnconfigure(0,weight=1);views.grid_columnconfigure(1,weight=1);views.grid_rowconfigure(0,weight=1)
-        for idx,heading,color in [(0,'VORSCHAU',VIOLET),(1,'LIVE · BEAMER',GREEN)]:
-            p=tk.Frame(views,bg=PANEL,padx=10,pady=9);p.grid(row=0,column=idx,sticky='nsew',padx=(0,5) if idx==0 else (5,0))
-            tk.Label(p,text=heading,bg=PANEL,fg=color,font=('TkDefaultFont',10,'bold')).pack(anchor='w',pady=(0,6))
-            v=SlideSurface(p,preview=True,width=250,height=150);v.pack(fill='both',expand=True)
-            if idx==0:self.preview=v;v.clear('Vorschau')
-            else:
-                self.live=v;v.clear()
-                tk.Label(p,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w').pack(fill='x',pady=(5,0))
-        control=tk.Frame(work,bg=BG);control.grid(row=2,column=0,sticky='ew',pady=(0,10))
-        ttk.Button(control,text='Live anzeigen  ·  F5',command=self.go,style='Accent.TButton').pack(side='left')
-        ttk.Button(control,text='Nächste Folie  ·  F6',command=self.next).pack(side='left',padx=7)
-        ttk.Button(control,text='Schwarz',command=self.black,style='Danger.TButton').pack(side='right')
-        fol=tk.Frame(work,bg=PANEL,padx=12,pady=10);fol.grid(row=3,column=0,sticky='nsew')
-        h=tk.Frame(fol,bg=PANEL);h.pack(fill='x',pady=(0,5))
-        tk.Label(h,text='Folien',bg=PANEL,fg=INK,font=('TkDefaultFont',13,'bold')).pack(side='left')
-        tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='right')
-        self.parts=self.make_list(fol,11);self.parts.bind('<<ListboxSelect>>',self.preview_slide);self.parts.bind('<Double-Button-1>',lambda e:self.go())
-        status=tk.Frame(root,bg=BG);status.grid(row=2,column=0,columnspan=2,sticky='ew',pady=(10,0))
+        work=tk.Frame(body,bg=PANEL,padx=12,pady=12);work.grid(row=0,column=1,sticky='nsew',padx=(0,10))
+        tk.Label(work,textvariable=self.selection_title,bg=PANEL,fg=INK,font=('TkDefaultFont',15,'bold'),anchor='w',wraplength=390,justify='left').pack(fill='x')
+        h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(8,8))
+        tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
+        self.slide_mode=tk.StringVar(value='Kacheln')
+        for label,mode in [('Kacheln','grid'),('Liste','list')]:
+            ttk.Radiobutton(h,text=label,value=label,variable=self.slide_mode,command=lambda m=mode:self.parts.set_mode(m)).pack(side='right',padx=3)
+        self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
+        self.parts.bind('<<ListboxSelect>>',self.preview_slide)
+        zoom=tk.Frame(work,bg=PANEL);zoom.pack(fill='x',pady=(8,0))
+        tk.Label(zoom,text='Kachelgröße',bg=PANEL,fg=MUTED).pack(side='left')
+        self.zoom=tk.DoubleVar(value=175)
+        ttk.Scale(zoom,from_=120,to=280,variable=self.zoom,command=self.parts.set_size).pack(side='left',fill='x',expand=True,padx=8)
+        tk.Label(work,text='Klick = Vorschau   ·   Doppelklick = Live',bg=PANEL,fg=MUTED,anchor='w').pack(fill='x',pady=(6,0))
+
+        monitor=tk.Frame(body,bg=PANEL,padx=12,pady=12);monitor.grid(row=0,column=2,sticky='nsew')
+        monitor.grid_columnconfigure(0,weight=1)
+        monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(3,weight=1)
+        tk.Label(monitor,text='LIVE · BEAMER',bg=PANEL,fg=GREEN,font=('TkDefaultFont',11,'bold')).grid(row=0,column=0,sticky='w',pady=(0,6))
+        self.live=SlideSurface(monitor,preview=True,width=250,height=140);self.live.grid(row=1,column=0,sticky='nsew');self.live.clear()
+        labels=tk.Frame(monitor,bg=PANEL);labels.grid(row=2,column=0,sticky='ew',pady=(6,6))
+        tk.Label(labels,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=235,justify='left').pack(fill='x')
+        tk.Label(labels,text='VORSCHAU',bg=PANEL,fg=VIOLET,font=('TkDefaultFont',10,'bold')).pack(anchor='w',pady=(8,0))
+        self.preview=SlideSurface(monitor,preview=True,width=230,height=120);self.preview.grid(row=3,column=0,sticky='nsew');self.preview.clear('Vorschau')
+        control=tk.Frame(monitor,bg=PANEL);control.grid(row=4,column=0,sticky='ew',pady=(8,0))
+        ttk.Button(control,text='Live anzeigen · F5',command=self.go,style='Accent.TButton').pack(fill='x')
+        nav=tk.Frame(control,bg=PANEL);nav.pack(fill='x',pady=(5,0))
+        ttk.Button(nav,text='Weiter · F6',command=self.next).pack(side='left',fill='x',expand=True)
+        ttk.Button(nav,text='Schwarz',command=self.black,style='Danger.TButton').pack(side='right',padx=(5,0))
+        tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w',pady=(10,3))
+        opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x')
+        for n,v in self.targets.items():ttk.Checkbutton(opts,text=n,variable=v,command=self.route).pack(side='left')
+        for label,var,values in [('Überschrift',self.override,['Standard','Ein','Aus']),('Design',self.theme,list(self.theme_names)+['Eigenes'])]:
+            line=tk.Frame(control,bg=PANEL);line.pack(fill='x',pady=(5,0))
+            tk.Label(line,text=label,bg=PANEL,fg=MUTED).pack(side='left')
+            c=ttk.Combobox(line,textvariable=var,values=values,width=11,state='readonly');c.pack(side='right');c.bind('<<ComboboxSelected>>',lambda e:self.route())
+        status=tk.Frame(root,bg=BG);status.grid(row=3,column=0,columnspan=2,sticky='ew',pady=(10,0))
         tk.Label(status,textvariable=self.status,bg=BG,fg=MUTED,anchor='w').pack(side='left',fill='x',expand=True)
         tk.Label(status,text='LOKAL  /  OBS SEPARAT',bg=BG,fg=GREEN,font=('TkDefaultFont',9,'bold')).pack(side='right')
         self.r.bind('<Control-o>',lambda e:self.open())
@@ -254,18 +270,77 @@ class StudioUI:
         if self.undo_rows is None:return
         self.rows,self.undo_rows=self.undo_rows,None;self.refresh(0);self.status.set('Letzte Entfernung rückgängig gemacht')
 
+    def import_image(self,p):
+        from PIL import Image
+        src=Path(p)
+        if src.suffix.lower() not in IMAGE_SUFFIXES:raise ValueError('Bildformat nicht unterstützt')
+        with Image.open(src) as im:im.verify()
+        media=self.data_home/'media';media.mkdir(exist_ok=True)
+        dst=media/(uuid.uuid4().hex+src.suffix.lower());shutil.copy2(src,dst)
+        import json
+        meta=media/(dst.name+'.json')
+        meta.write_text(json.dumps({'title':src.stem},ensure_ascii=False),encoding='utf-8')
+        return dst
+    def media_title(self,p):
+        import json
+        meta=p.parent/(p.name+'.json')
+        try:return json.loads(meta.read_text(encoding='utf-8'))['title']
+        except (OSError,ValueError,KeyError,TypeError):
+            for row in self.rows:
+                if row.get('kind')=='image' and row.get('path')==str(p):return row.get('title',p.stem)
+            return p.stem
     def add_image(self):
         p=fd.askopenfilename(parent=self.r,title='Bild hinzufügen',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
         if not p:return
         def add():
-            from PIL import Image
-            src=Path(p)
-            if src.suffix.lower() not in IMAGE_SUFFIXES:raise ValueError('Bildformat nicht unterstützt')
-            with Image.open(src) as im:im.verify()
-            media=self.data_home/'media';media.mkdir(exist_ok=True)
-            dst=media/(uuid.uuid4().hex+src.suffix.lower());shutil.copy2(src,dst)
-            self.append({'title':src.stem,'kind':'image','path':str(dst)})
+            dst=self.import_image(p);self.append({'title':Path(p).stem,'kind':'image','path':str(dst)})
         self.guarded(add)
+    def media_library(self):
+        from PIL import Image,ImageTk,ImageOps
+        w=tk.Toplevel(self.r);w.title('Medienbibliothek');w.geometry('780x580')
+        w.columnconfigure(0,weight=1);w.rowconfigure(2,weight=1)
+        tk.Label(w,text='Lokale Medienbibliothek',bg=PANEL,fg=INK,font=('TkDefaultFont',17,'bold')).grid(row=0,column=0,sticky='w',padx=14,pady=12)
+        top=ttk.Frame(w,padding=(14,0,14,10));top.grid(row=1,column=0,sticky='ew')
+        query=tk.StringVar()
+        ttk.Label(top,text='Suchen').pack(side='left',padx=(0,8))
+        ttk.Entry(top,textvariable=query).pack(side='left',fill='x',expand=True)
+        holder=ttk.Frame(w,padding=(14,0,14,10));holder.grid(row=2,column=0,sticky='nsew')
+        canvas=tk.Canvas(holder,bg=WELL,highlightthickness=0)
+        canvas.pack(side='left',fill='both',expand=True)
+        scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y')
+        canvas.configure(yscrollcommand=scroll.set)
+        grid=ttk.Frame(canvas)
+        win=canvas.create_window(0,0,anchor='nw',window=grid)
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+        grid.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        photos=[]
+        def add(p):
+            self.append({'title':self.media_title(p),'kind':'image','path':str(p)});w.destroy()
+        def refresh(*args):
+            for child in grid.winfo_children():child.destroy()
+            photos.clear()
+            media=self.data_home/'media';media.mkdir(exist_ok=True)
+            files=sorted((p for p in media.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES),key=lambda p:self.media_title(p).casefold())
+            files=[p for p in files if query.get().casefold() in self.media_title(p).casefold()]
+            if not files:ttk.Label(grid,text='Noch keine passenden Bilder vorhanden.').grid(row=0,column=0,padx=12,pady=18)
+            for i,p in enumerate(files):
+                try:
+                    with Image.open(p) as im:
+                        im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((200,110))
+                        photo=ImageTk.PhotoImage(im,master=w)
+                except Exception:continue
+                photos.append(photo)
+                button=ttk.Button(grid,text=self.media_title(p)[:32],image=photo,compound='top',command=lambda p=p:add(p))
+                button.grid(row=i//3,column=i%3,sticky='nsew',padx=5,pady=5)
+            for i in range(3):grid.columnconfigure(i,weight=1)
+        def imp():
+            paths=fd.askopenfilenames(parent=w,title='Bilder importieren',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
+            for p in paths:self.import_image(p)
+            refresh()
+        bottom=ttk.Frame(w,padding=(14,0,14,12));bottom.grid(row=3,column=0,sticky='ew')
+        ttk.Button(bottom,text='Bilder importieren',command=lambda:self.guarded(imp),style='Accent.TButton').pack(side='left')
+        ttk.Label(bottom,text='Bild anklicken, um es zum Ablauf hinzuzufügen.').pack(side='right')
+        query.trace_add('write',refresh);refresh()
 
     def add_countdown(self):
         n=sd.askinteger('Countdown','Dauer in Minuten',initialvalue=5,minvalue=1,maxvalue=1440,parent=self.r)
