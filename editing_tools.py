@@ -136,6 +136,8 @@ class EditingTools:
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
                 else:items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
+            elif row.get('kind')=='note':items.append(('Bearbeiten','Text bearbeiten …',lambda:self.note_editor(row)))
+            elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
             elif row.get('kind')=='heading':
                 items.append(('Bearbeiten','Überschrift bearbeiten …',lambda:self.heading_dialog(row)))
                 if 'imported_kind' in row:items.append(('Bearbeiten','Als Lied (.sng) zuordnen …',lambda:self.assign_song(row)))
