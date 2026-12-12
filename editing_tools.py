@@ -153,7 +153,7 @@ class EditingTools:
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf')
 
     def missing_song_dialog(self,rows):
-        w=tk.Toplevel(self.r);w.title('Fehlende Lieddateien');w.geometry('580x420');w.transient(self.r)
+        w=self.dialog_window('Fehlende Lieddateien','Ordne fehlenden Liedern eine gültige .sng-Datei zu.',(690,460))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text=f'{len(rows)} fehlende oder ungültige Lieddatei(en)',font=('TkDefaultFont',16,'bold'),foreground=self.ui_palette['red']).pack(anchor='w')
         ttk.Label(f,text='Die Lieder bleiben als Liedpositionen im Ablauf. Bitte ordne eine gültige .sng-Datei zu.',wraplength=530).pack(anchor='w',pady=8)
@@ -194,11 +194,10 @@ class EditingTools:
         original=copy.deepcopy(source)
         sections=copy.deepcopy(original.get('sections',[]))
         order=list(original.get('order',[]))
-        w=tk.Toplevel(self.r);w.title('Lied bearbeiten');w.geometry('960x690');w.minsize(760,560);w.transient(self.r)
-        w.grab_set()
+        w=self.dialog_window('Lied bearbeiten','Text, Metadaten und Abspielreihenfolge individuell anpassen.',(1040,780))
+        w.minsize(760,560);w.grab_set()
         root=ttk.Frame(w,padding=16);root.pack(fill='both',expand=True)
-        ttk.Label(root,text='Lied bearbeiten',font=('TkDefaultFont',18,'bold')).pack(anchor='w')
-        ttk.Label(root,text='Abschnitte und Reihenfolge ändern. Wiederholungen sind ausdrücklich möglich.').pack(anchor='w',pady=(4,10))
+        ttk.Label(root,text='LIEDINFORMATIONEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
         meta=ttk.Frame(root);meta.pack(fill='x')
         variables={}
         for i,(k,label) in enumerate([('Title','Titel'),('Author','Text / Autor'),('Composer','Musik'),('CCLI','CCLI'),('Copyright','Copyright'),('Publisher','Verlag')]):
@@ -303,14 +302,14 @@ class EditingTools:
         ttk.Button(foot,text='Änderungen speichern',command=save,style='Accent.TButton').pack(side='right')
 
     def heading_dialog(self,row=None,before=None):
-        w=tk.Toplevel(self.r);w.title('Überschrift bearbeiten' if row else 'Überschrift hinzufügen');w.transient(self.r);w.grab_set()
+        w=self.dialog_window('Überschrift bearbeiten' if row else 'Überschrift hinzufügen','Ablaufgruppe gestalten und optional auf dem Beamer anzeigen.');w.grab_set()
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         original=row or {};title=tk.StringVar(value=original.get('title',''))
         bg=tk.StringVar(value=safe_color(original.get('heading_bg'),'#E7D1B9'))
         fg=tk.StringVar(value=safe_color(original.get('heading_fg'),'#51352A'))
         project=tk.BooleanVar(value=original.get('project',False))
         size=tk.IntVar(value=original.get('heading_size',56))
-        ttk.Label(f,text='Überschrift',font=('TkDefaultFont',15,'bold')).pack(anchor='w')
+        ttk.Label(f,text='ÜBERSCHRIFT',style='DialogSection.TLabel').pack(anchor='w')
         entry=ttk.Entry(f,textvariable=title,width=44);entry.pack(fill='x',pady=8);entry.focus_set()
         sample=tk.Label(f,textvariable=title,bg=bg.get(),fg=fg.get(),font=('TkDefaultFont',15,'bold'),padx=14,pady=14,wraplength=360)
         sample.pack(fill='x',pady=6)
@@ -336,12 +335,14 @@ class EditingTools:
                     i=next((i for i,x in enumerate(self.rows) if x is before),len(self.rows));self.rows.insert(i,value)
                 self.refresh(i);w.destroy()
             except Exception as e:mb.showerror('Überschrift',str(e),parent=w)
-        ttk.Button(f,text='Speichern',command=save,style='Accent.TButton').pack(fill='x',pady=(12,0))
+        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(buttons,text='Speichern',command=save,style='Accent.TButton').pack(side='right')
 
     def section_color_settings(self):
-        w=tk.Toplevel(self.r);w.title('Farben der Liedabschnitte');w.transient(self.r);w.grab_set()
+        w=self.dialog_window('Farben der Liedabschnitte','Individuelle Farbmarkierungen für die Folienkacheln.');w.grab_set()
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        ttk.Label(f,text='Abschnittsfarben',font=('TkDefaultFont',16,'bold')).pack(anchor='w')
+        ttk.Label(f,text='FARBPALETTE',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Label(f,text='Nur die farbigen Balken im Arbeitsbereich werden geändert.').pack(anchor='w',pady=(4,12))
         colors={k:safe_color(self.cfg.get('section_colors',{}).get(k),v) for k,v in SECTION_COLORS.items()}
         swatches={}
