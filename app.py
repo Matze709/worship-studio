@@ -1,4 +1,4 @@
-"""Worship Studio 0.10.1 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.10.2 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -40,7 +40,7 @@ def bible(db,ref,version):
         if z<a or z-a>1000: raise ValueError('Ungültiger Versbereich')
         rows=db.execute('SELECT verse,text FROM verses WHERE version=? AND book=? AND chapter=? AND verse BETWEEN ? AND ? ORDER BY verse',(v,b,c,a,z)).fetchall()
         if not rows or (m[3] and [r[0] for r in rows]!=list(range(a,z+1))): raise ValueError('Bibeltext fehlt: '+part+' / '+v)
-        result.extend((f'{BOOKS[b-1]} {c},{n} · {v}',t) for n,t in rows)
+        result.extend((f'{BOOKS[b-1]} {c},{n} · {v}',f'{n}  {t}') for n,t in rows)
     return result
 def load_json(p,default):
     try:return json.loads(p.read_text(encoding='utf8'))
@@ -57,7 +57,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.10.1 – Testversion')
+        r.title('Worship Studio 0.10.2 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
