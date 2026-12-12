@@ -73,7 +73,7 @@ def popup(menu,event,widget):
 class EditingTools:
     def context_plan(self,event):
         if getattr(event,'type',None)!=tk.EventType.KeyPress:
-            i=int(self.list.canvas.canvasy(event.y)//self.list.row_height)
+            i=self.list.row_at(self.list.canvas.canvasy(event.y))
             if not self.list.choose(i):
                 self.list.selection_clear(0,'end');self.select()
         return self.context_selected(event,self.list.canvas)
@@ -133,6 +133,7 @@ class EditingTools:
         i=self.idx();items=[]
         row=self.rows[i] if i is not None else None
         if row is not None:
+            items.append(('Ausgaben','Anzeige auf …',lambda:self.output_picker(row)))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
                 else:
@@ -333,7 +334,7 @@ class EditingTools:
                 if not t:raise ValueError('Bitte Überschrift eingeben.')
                 if not 18<=n<=120:raise ValueError('Schriftgröße: 18–120.')
                 value=dict(original,kind='heading',title=t,heading_bg=bg.get(),heading_fg=fg.get(),project=project.get(),heading_size=n)
-                if row is None:value['outputs']=['Beamer']
+                # New headings inherit configured output defaults when projected.
                 self.undo_rows=copy.deepcopy(self.rows)
                 if row is not None:i=next(i for i,x in enumerate(self.rows) if x is row);self.rows[i]=value
                 else:
