@@ -39,6 +39,8 @@ def drag_boundary(rows,index,slot):
     if not 0<=index<len(rows):return None
     slot=max(0,min(len(rows),int(slot)))
     if rows[index].get('kind')=='heading':
+        first=next(i for i,row in enumerate(rows) if row.get('kind')=='heading')
+        slot=max(first,slot)
         if slot<len(rows) and rows[slot].get('kind')!='heading':
             start=group_start(rows,slot)
             if start is None:slot=0
