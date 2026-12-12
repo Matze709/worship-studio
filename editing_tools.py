@@ -136,7 +136,7 @@ class EditingTools:
             if not (w.winfo_rootx()<=e.x_root<w.winfo_rootx()+w.winfo_width() and w.winfo_rooty()<=e.y_root<w.winfo_rooty()+w.winfo_height()):close();return 'break'
         w.bind('<ButtonPress-1>',outside);w.bind('<ButtonPress-3>',outside)
         w.bind('<Escape>',lambda e:close());w.bind('<Up>',lambda e:step(-1));w.bind('<Down>',lambda e:step(1))
-        w.bind('<Return>',lambda e:run(current[0]));w.bind('<space>',lambda e:run(current[0]))
+        w.bind('<Return>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]));w.bind('<space>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]))
         w.update_idletasks()
         x=getattr(event,'x_root',-1);y=getattr(event,'y_root',-1)
         if getattr(event,'type',None)==tk.EventType.KeyPress or x<0 or y<0:x=widget.winfo_rootx()+20;y=widget.winfo_rooty()+20
