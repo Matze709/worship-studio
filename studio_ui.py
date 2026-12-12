@@ -7,6 +7,7 @@ import time
 import uuid
 from pathlib import Path
 from slide_browser import SlideBrowser
+from workspace_style import palette, Action, PlanBrowser
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -107,16 +108,23 @@ class SlideSurface(tk.Canvas):
 
 class StudioUI:
     def build_ui(self):
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.5 – Testversion')
+        global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
+        self.appearance=self.cfg.get('appearance','light')
+        if self.appearance not in ('light','dark'):self.appearance='light'
+        self.ui_palette=p=palette(self.appearance)
+        BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.6')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
-        self.r.geometry(f'{min(1440,max(900,sw-80))}x{min(900,max(640,sh-100))}')
-        self.r.minsize(1040,660)
-        self.r.option_add('*Listbox.background',WELL)
-        self.r.option_add('*Listbox.foreground',INK)
-        self.r.option_add('*Text.background',WELL)
-        self.r.option_add('*Text.foreground',INK)
-        self.r.option_add('*Text.insertBackground',INK)
-        self.r.option_add('*Toplevel.background',BG)
+        self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
+        self.r.minsize(1000,620)
+        # Native system font, with a consistent type scale across controls.
+        try:
+            default=tkfont.nametofont('TkDefaultFont',root=self.r)
+            default.configure(size=10)
+        except tk.TclError:pass
+        for opt,val in [('Listbox.background',WELL),('Listbox.foreground',INK),('Listbox.selectBackground',ACTIVE),
+                        ('Text.background',WELL),('Text.foreground',INK),('Text.insertBackground',INK),('Toplevel.background',PANEL)]:
+            self.r.option_add('*'+opt,val)
         self.undo_rows=None;self.timer_job=None
         self.live_name=tk.StringVar(value='Keine Ausgabe')
         self.plan_count=tk.StringVar(value='0 Positionen')
@@ -127,107 +135,119 @@ class StudioUI:
         style.configure('.',background=PANEL,foreground=INK,font=('TkDefaultFont',10))
         style.configure('TFrame',background=PANEL)
         style.configure('TLabel',background=PANEL,foreground=INK)
-        style.configure('TButton',background=RAISED,foreground=INK,borderwidth=0,padding=(11,8),relief='flat')
-        style.map('TButton',background=[('active',EDGE),('pressed',ACTIVE)])
+        style.configure('TButton',background=WELL,foreground=INK,bordercolor=EDGE,lightcolor=WELL,darkcolor=WELL,borderwidth=0,padding=(11,8),relief='flat')
+        style.map('TButton',background=[('active',RAISED),('pressed',p['selected'])])
         style.configure('Accent.TButton',background=ACCENT,foreground='white',font=('TkDefaultFont',11,'bold'),padding=(14,9))
         style.map('Accent.TButton',background=[('active',ACTIVE),('pressed',ACTIVE)])
-        style.configure('Danger.TButton',background='#482936',foreground='#ffe1e7',padding=(11,8))
-        style.map('Danger.TButton',background=[('active','#693546')])
-        style.configure('Rail.TButton',anchor='w',background=PANEL,foreground=INK,padding=(12,9))
-        style.map('Rail.TButton',background=[('active',RAISED)])
-        style.configure('TCheckbutton',background=PANEL,foreground=INK,padding=(4,4))
-        style.map('TCheckbutton',background=[('active',RAISED)])
-        style.configure('TCombobox',fieldbackground=RAISED,background=RAISED,foreground=INK,arrowcolor=INK)
-        style.map('TCombobox',fieldbackground=[('readonly',RAISED)],foreground=[('readonly',INK)],selectbackground=[('readonly',RAISED)],selectforeground=[('readonly',INK)])
-        style.configure('TEntry',fieldbackground=WELL,foreground=INK,insertcolor=INK)
+        style.configure('Danger.TButton',background=p['danger'],foreground=RED,padding=(11,8))
+        style.map('Danger.TButton',background=[('active',p['danger_hover'])])
+        style.configure('TMenubutton',background=WELL,foreground=INK,arrowcolor=MUTED,padding=(10,8),relief='flat')
+        style.map('TMenubutton',background=[('active',RAISED)])
+        style.configure('TCheckbutton',background=PANEL,foreground=INK,padding=(2,4),indicatorcolor=WELL)
+        style.map('TCheckbutton',background=[('active',PANEL)],indicatorcolor=[('selected',ACCENT)])
+        style.configure('TRadiobutton',background=PANEL,foreground=INK,padding=(2,4))
+        style.configure('TCombobox',fieldbackground=WELL,background=WELL,foreground=INK,arrowcolor=INK,bordercolor=EDGE)
+        style.map('TCombobox',fieldbackground=[('readonly',WELL)],foreground=[('readonly',INK)],selectbackground=[('readonly',WELL)],selectforeground=[('readonly',INK)])
+        style.configure('TEntry',fieldbackground=WELL,foreground=INK,insertcolor=INK,bordercolor=EDGE)
         style.configure('TSpinbox',fieldbackground=WELL,foreground=INK,arrowcolor=INK)
-        style.configure('Vertical.TScrollbar',background=RAISED,troughcolor=WELL,bordercolor=WELL,arrowcolor=MUTED)
-        self.r.option_add('*TCombobox*Listbox.background',WELL)
-        self.r.option_add('*TCombobox*Listbox.foreground',INK)
+        style.configure('Vertical.TScrollbar',background=RAISED,troughcolor=PANEL,bordercolor=PANEL,arrowcolor=MUTED,width=10)
+        style.configure('Horizontal.TScale',background=PANEL,troughcolor=RAISED)
+        self.r.option_add('*TCombobox*Listbox.background',WELL);self.r.option_add('*TCombobox*Listbox.foreground',INK)
+        root=tk.Frame(self.r,bg=BG);root.pack(fill='both',expand=True,padx=18,pady=14)
+        root.grid_columnconfigure(0,weight=1);root.grid_rowconfigure(2,weight=1)
 
-        root=tk.Frame(self.r,bg=BG);root.pack(fill='both',expand=True,padx=15,pady=14)
-        root.grid_columnconfigure(1,weight=1);root.grid_rowconfigure(1,weight=1)
-        head=tk.Frame(root,bg=BG);head.grid(row=0,column=0,columnspan=2,sticky='ew',pady=(0,12))
-        self.logo_slot=tk.Label(head,bg=BG,fg=VIOLET,font=('TkDefaultFont',19,'bold'),text='WS',padx=8)
-        self.logo_slot.pack(side='left',padx=(0,8))
-        brand=tk.Frame(head,bg=BG);brand.pack(side='left')
-        tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',20,'bold')).pack(anchor='w')
-        tk.Label(brand,text='Gottesdienst vorbereiten & präsentieren',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
-        tk.Label(head,text='0.5   /   TESTVERSION',bg=BG,fg=MUTED,font=('TkDefaultFont',10,'bold')).pack(side='right',padx=8)
+        # Header: product identity, quiet file controls, no technical clutter.
+        header=tk.Frame(root,bg=BG);header.grid(row=0,column=0,sticky='ew',pady=(0,12))
+        self.logo_slot=tk.Label(header,bg=BG,fg=ACCENT,font=('TkDefaultFont',20,'bold'),text='WS',padx=6)
+        self.logo_slot.pack(side='left',padx=(0,9))
+        brand=tk.Frame(header,bg=BG);brand.pack(side='left')
+        tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
+        tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
+        tk.Label(header,text='0.6  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
+        Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
+        Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
 
-        # Compact top command strip. More space remains for actual slides.
-        toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=8);toolbar.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,10))
-        for label,fn in [('Öffnen',self.open),('Speichern',self.save),('Lieder',self.library),('Medien',self.media_library),('Bibelstelle',self.add_bible)]:
-            ttk.Button(toolbar,text=label,command=fn).pack(side='left',padx=(0,5))
-        def menu_button(label,items):
-            button=ttk.Menubutton(toolbar,text=label)
+        # A short, task-focused navigation strip.
+        toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=7);toolbar.grid(row=1,column=0,sticky='ew',pady=(0,14))
+        tk.Label(toolbar,text='Arbeitsbereich',bg=PANEL,fg=ACCENT,font=('TkDefaultFont',11,'bold')).pack(side='left',padx=(5,16))
+        for label,fn in [('Lieder',self.library),('Bibel',self.add_bible),('Medien',self.media_library)]:
+            Action(toolbar,label,fn,p).pack(side='left',padx=3)
+        def menu_button(parent,label,items):
+            button=ttk.Menubutton(parent,text=label)
             menu=tk.Menu(button,tearoff=False)
             for name,fn in items:menu.add_command(label=name,command=fn)
-            button.configure(menu=menu);button.pack(side='left',padx=(0,5))
-        menu_button('Hinzufügen ▾',[('Text',self.note),('Neues Lied',self.new),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
-        menu_button('Einrichten ▾',[('Bildschirme',self.settings),('Design',self.design),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
-        ttk.Button(toolbar,text='Ablauf prüfen',command=self.preflight).pack(side='right')
+            button.configure(menu=menu);button.pack(side='left',padx=4)
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'Einrichten',[('Bildschirme',self.settings),('Präsentationsdesign',self.design),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
+        Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
 
-        root.grid_rowconfigure(1,weight=0);root.grid_rowconfigure(2,weight=1)
-        body=tk.Frame(root,bg=BG);body.grid(row=2,column=0,columnspan=2,sticky='nsew')
-        body.grid_columnconfigure(0,weight=1,minsize=205)
-        body.grid_columnconfigure(1,weight=4,minsize=350)
-        body.grid_columnconfigure(2,weight=2,minsize=260)
-        body.grid_rowconfigure(0,weight=1)
-        plan=tk.Frame(body,bg=PANEL,padx=12,pady=12);plan.grid(row=0,column=0,sticky='nsew',padx=(0,10))
-        tk.Label(plan,text='Ablaufplan',bg=PANEL,fg=INK,font=('TkDefaultFont',15,'bold')).pack(anchor='w')
-        tk.Label(plan,textvariable=self.plan_count,bg=PANEL,fg=MUTED).pack(anchor='w',pady=(2,10))
-        self.list=self.make_list(plan,11)
+        # Resizable workspace, with the content as the main visual focus.
+        body=ttk.Panedwindow(root,orient='horizontal');body.grid(row=2,column=0,sticky='nsew')
+        plan=tk.Frame(body,bg=PANEL,padx=14,pady=14)
+        work=tk.Frame(body,bg=PANEL,padx=16,pady=14)
+        monitor=tk.Frame(body,bg=PANEL,padx=14,pady=14)
+        body.add(plan,weight=1);body.add(work,weight=4);body.add(monitor,weight=2)
+        plan.configure(width=235);work.configure(width=440);monitor.configure(width=300)
+        tk.Label(plan,text='Ablauf',bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold')).pack(anchor='w')
+        tk.Label(plan,textvariable=self.plan_count,bg=PANEL,fg=MUTED).pack(anchor='w',pady=(3,14))
+        self.list=PlanBrowser(plan,self);self.list.pack(fill='both',expand=True)
         self.list.bind('<<ListboxSelect>>',self.select)
-        self.list.bind('<Double-Button-1>',lambda e:self.go())
         actions=tk.Frame(plan,bg=PANEL);actions.pack(fill='x',pady=(10,0))
         for label,fn in [('↑',lambda:self.move(-1)),('↓',lambda:self.move(1)),('−',self.remove),('↶',self.undo)]:
-            ttk.Button(actions,text=label,command=fn).pack(side='left',padx=(0,3))
-        ttk.Button(plan,text='Neuer Ablauf',command=self.new_plan).pack(fill='x',pady=(8,0))
+            Action(actions,label,fn,p,width=34).pack(side='left',padx=2)
+        Action(plan,'+ Neuer Ablauf',self.new_plan,p).pack(fill='x',pady=(8,0))
 
-        work=tk.Frame(body,bg=PANEL,padx=12,pady=12);work.grid(row=0,column=1,sticky='nsew',padx=(0,10))
-        tk.Label(work,textvariable=self.selection_title,bg=PANEL,fg=INK,font=('TkDefaultFont',15,'bold'),anchor='w',wraplength=390,justify='left').pack(fill='x')
-        h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(8,8))
+        tk.Label(work,text='PRÄSENTATION',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
+        title=tk.Label(work,textvariable=self.selection_title,bg=PANEL,fg=INK,font=('TkDefaultFont',19,'bold'),anchor='w',justify='left',wraplength=390)
+        title.pack(fill='x',pady=(4,0));work.bind('<Configure>',lambda e:title.configure(wraplength=max(180,e.width-36)))
+        h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
         tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
         self.slide_mode=tk.StringVar(value='Kacheln')
-        for label,mode in [('Kacheln','grid'),('Liste','list')]:
+        for label,mode in [('Liste','list'),('Kacheln','grid')]:
             ttk.Radiobutton(h,text=label,value=label,variable=self.slide_mode,command=lambda m=mode:self.parts.set_mode(m)).pack(side='right',padx=3)
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
         self.parts.bind('<<ListboxSelect>>',self.preview_slide)
-        zoom=tk.Frame(work,bg=PANEL);zoom.pack(fill='x',pady=(8,0))
+        zoom=tk.Frame(work,bg=PANEL);zoom.pack(fill='x',pady=(12,0))
         tk.Label(zoom,text='Kachelgröße',bg=PANEL,fg=MUTED).pack(side='left')
-        self.zoom=tk.DoubleVar(value=175)
-        ttk.Scale(zoom,from_=120,to=280,variable=self.zoom,command=self.parts.set_size).pack(side='left',fill='x',expand=True,padx=8)
-        tk.Label(work,text='Klick = Vorschau   ·   Doppelklick = Live',bg=PANEL,fg=MUTED,anchor='w').pack(fill='x',pady=(6,0))
+        self.zoom=tk.DoubleVar(value=200)
+        ttk.Scale(zoom,from_=140,to=320,variable=self.zoom,command=self.parts.set_size).pack(side='left',fill='x',expand=True,padx=10)
+        self.parts.set_size(200)
+        tk.Label(work,text='Ein Klick bereitet vor. Doppelklick sendet live.',bg=PANEL,fg=MUTED,anchor='w').pack(fill='x',pady=(8,0))
 
-        monitor=tk.Frame(body,bg=PANEL,padx=12,pady=12);monitor.grid(row=0,column=2,sticky='nsew')
-        monitor.grid_columnconfigure(0,weight=1)
-        monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(3,weight=1)
-        tk.Label(monitor,text='LIVE · BEAMER',bg=PANEL,fg=GREEN,font=('TkDefaultFont',11,'bold')).grid(row=0,column=0,sticky='w',pady=(0,6))
-        self.live=SlideSurface(monitor,preview=True,width=250,height=140);self.live.grid(row=1,column=0,sticky='nsew');self.live.clear()
-        labels=tk.Frame(monitor,bg=PANEL);labels.grid(row=2,column=0,sticky='ew',pady=(6,6))
-        tk.Label(labels,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=235,justify='left').pack(fill='x')
-        tk.Label(labels,text='VORSCHAU',bg=PANEL,fg=VIOLET,font=('TkDefaultFont',10,'bold')).pack(anchor='w',pady=(8,0))
-        self.preview=SlideSurface(monitor,preview=True,width=230,height=120);self.preview.grid(row=3,column=0,sticky='nsew');self.preview.clear('Vorschau')
-        control=tk.Frame(monitor,bg=PANEL);control.grid(row=4,column=0,sticky='ew',pady=(8,0))
-        ttk.Button(control,text='Live anzeigen · F5',command=self.go,style='Accent.TButton').pack(fill='x')
-        nav=tk.Frame(control,bg=PANEL);nav.pack(fill='x',pady=(5,0))
-        ttk.Button(nav,text='Weiter · F6',command=self.next).pack(side='left',fill='x',expand=True)
-        ttk.Button(nav,text='Schwarz',command=self.black,style='Danger.TButton').pack(side='right',padx=(5,0))
-        tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w',pady=(10,3))
-        opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x')
+        # Keep the actual output visually distinct from the operator workspace.
+        monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(4,weight=1)
+        tk.Label(monitor,text='Live-Ausgabe',bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold')).grid(row=0,column=0,sticky='w',pady=(0,10))
+        self.live=SlideSurface(monitor,preview=True,width=245,height=115);self.live.grid(row=1,column=0,sticky='nsew');self.live.clear()
+        tk.Label(monitor,textvariable=self.live_name,bg=PANEL,fg=GREEN,anchor='w',wraplength=240,justify='left').grid(row=2,column=0,sticky='ew',pady=(7,12))
+        tk.Label(monitor,text='VORSCHAU',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
+        self.preview=SlideSurface(monitor,preview=True,width=240,height=95);self.preview.grid(row=4,column=0,sticky='nsew');self.preview.clear('Vorschau')
+        control=tk.Frame(monitor,bg=PANEL);control.grid(row=5,column=0,sticky='ew',pady=(10,0))
+        tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
+        opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x',pady=(4,3))
         for n,v in self.targets.items():ttk.Checkbutton(opts,text=n,variable=v,command=self.route).pack(side='left')
         for label,var,values in [('Überschrift',self.override,['Standard','Ein','Aus']),('Design',self.theme,list(self.theme_names)+['Eigenes'])]:
             line=tk.Frame(control,bg=PANEL);line.pack(fill='x',pady=(5,0))
             tk.Label(line,text=label,bg=PANEL,fg=MUTED).pack(side='left')
             c=ttk.Combobox(line,textvariable=var,values=values,width=11,state='readonly');c.pack(side='right');c.bind('<<ComboboxSelected>>',lambda e:self.route())
-        status=tk.Frame(root,bg=BG);status.grid(row=3,column=0,columnspan=2,sticky='ew',pady=(10,0))
-        tk.Label(status,textvariable=self.status,bg=BG,fg=MUTED,anchor='w').pack(side='left',fill='x',expand=True)
-        tk.Label(status,text='LOKAL  /  OBS SEPARAT',bg=BG,fg=GREEN,font=('TkDefaultFont',9,'bold')).pack(side='right')
+
+        # Persistent transport bar: only the three important live actions.
+        transport=tk.Frame(root,bg=PANEL,padx=12,pady=9);transport.grid(row=3,column=0,sticky='ew',pady=(12,0))
+        tk.Label(transport,textvariable=self.status,bg=PANEL,fg=MUTED,anchor='w',wraplength=380,justify='left').pack(side='left',fill='x',expand=True)
+        Action(transport,'Schwarz',self.black,p,'danger',height=42).pack(side='right',padx=(8,0))
+        Action(transport,'Nächste Folie · F6',self.next,p,height=42).pack(side='right',padx=4)
+        Action(transport,'Live anzeigen · F5',self.go,p,'primary',height=42).pack(side='right',padx=4)
         self.r.bind('<Control-o>',lambda e:self.open())
         self.r.bind('<Control-s>',lambda e:self.save())
         self.r.bind('<Control-z>',lambda e:self.undo())
+        if sys.platform=='darwin':
+            self.r.bind('<Command-o>',lambda e:self.open());self.r.bind('<Command-s>',lambda e:self.save());self.r.bind('<Command-z>',lambda e:self.undo())
+
+    def switch_appearance(self):
+        mode='dark' if self.appearance=='light' else 'light'
+        self.cfg['appearance']=mode;self.appearance_next=mode;self.prefs()
+        mb.showinfo('Oberfläche','Die neue Oberfläche wird beim nächsten Programmstart aktiviert. Laufende Ausgaben bleiben unverändert.',parent=self.r)
 
     def make_list(self,parent,size):
         f=tk.Frame(parent,bg=WELL);f.pack(fill='both',expand=True)

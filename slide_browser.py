@@ -3,19 +3,21 @@ import math
 import tkinter as tk
 from tkinter import ttk
 from pathlib import Path
+from workspace_style import rounded, ellipsis
+from tkinter import font as tkfont
 
 def section_color(label):
     label=label.casefold().strip()
-    if label.startswith(('refrain','chorus')):return '#96496f'
-    if label.startswith(('bridge','brücke','zwischenspiel')):return '#7455b1'
-    if label.startswith(('intro','outro','tag','schluss')):return '#377d73'
-    if label.startswith(('vers','strophe')):return '#356a9e'
-    return '#494b66'
+    if label.startswith(('refrain','chorus')):return '#BB7650'
+    if label.startswith(('bridge','brücke','zwischenspiel')):return '#8B6AB0'
+    if label.startswith(('intro','outro','tag','schluss')):return '#218674'
+    if label.startswith(('vers','strophe')):return '#3987A7'
+    return '#78909B'
 
 def grid_metrics(width, target):
     cols=max(1,int((max(1,width)-12)/(target+12)))
     tile=max(1,(width-12*(cols+1))//cols)
-    return cols,tile,max(62,round(tile*9/16))+30
+    return cols,tile,max(62,round(tile*9/16))+42
 
 class SlideBrowser(tk.Frame):
     """Listbox-compatible selection with an optional visual grid.
@@ -24,8 +26,11 @@ class SlideBrowser(tk.Frame):
     presentation through the existing application handler.
     """
     def __init__(self,parent,app):
-        super().__init__(parent,bg='#12121d')
+        self.p=app.ui_palette;p=self.p
+        super().__init__(parent,bg=p['panel'])
         self.app=app
+        self.label_font=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold')
+        self.meta_font=tkfont.Font(root=self,family='TkDefaultFont',size=9)
         self.mode='grid'
         self.target=175
         self.pending=None
@@ -34,9 +39,9 @@ class SlideBrowser(tk.Frame):
         self.photo=None
         self.scroll=ttk.Scrollbar(self,orient='vertical')
         self.scroll.pack(side='right',fill='y')
-        self.canvas=tk.Canvas(self,bg='#12121d',highlightthickness=0,takefocus=True,width=250,height=200)
+        self.canvas=tk.Canvas(self,bg=p['panel'],highlightthickness=0,takefocus=True,width=250,height=200)
         self.canvas.pack(side='left',fill='both',expand=True)
-        self.native=tk.Listbox(self,bg='#12121d',fg='#f4f3fc',selectbackground='#6548ca',selectforeground='white',
+        self.native=tk.Listbox(self,bg=p['well'],fg=p['ink'],selectbackground=p['active'],selectforeground='white',
                                highlightthickness=0,borderwidth=0,exportselection=False,font=('TkDefaultFont',11))
         self.native.bind('<<ListboxSelect>>',self._notify)
         self.native.bind('<Double-Button-1>',lambda e:self.app.go())
@@ -124,15 +129,15 @@ class SlideBrowser(tk.Frame):
     def render(self):
         self.pending=None
         if self.mode!='grid':return
-        c=self.canvas;c.delete('all')
+        c=self.canvas;c.delete('all');p=self.p
         width=c.winfo_width()
-        if width<20:return
+        if width<45:return
         cols,tile,rh=grid_metrics(width,self.target)
         n=self.native.size()
         height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)
         c.configure(scrollregion=(0,0,width,height))
         if not n:
-            c.create_text(width/2,80,text='Wähle einen Programmpunkt,\\num seine Folien zu sehen.',fill='#a5a5bf',justify='center')
+            c.create_text(width/2,80,text='Wähle einen Programmpunkt,\num seine Folien zu sehen.',fill=p['muted'],justify='center',font=self.label_font)
             return
         selected=self.curselection()
         rowidx=self.app.idx()
@@ -143,30 +148,30 @@ class SlideBrowser(tk.Frame):
             try:
                 from PIL import Image,ImageTk,ImageOps
                 with Image.open(row['path']) as im:
-                    im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((tile-6,rh-34))
+                    im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((max(1,tile-14),max(1,rh-56)))
                     self.photo=ImageTk.PhotoImage(im,master=c)
             except Exception:pass
         for i,(h,t) in enumerate(self.app.slides[:n]):
-            x=12+(i%cols)*(tile+12);y=12+(i//cols)*(rh+12);bottom=y+rh-30
+            x=12+(i%cols)*(tile+12);y=12+(i//cols)*(rh+12);bottom=y+rh-42
             tag='slide-'+str(i);live=row is not None and row is self.live_row and i==self.live_index
             sel=bool(selected and selected[0]==i)
-            outline='#65d6a5' if live else '#a48aff' if sel else '#34344a'
-            c.create_rectangle(x,y,x+tile,bottom,fill=bg,outline=outline,width=3 if live or sel else 1,tags=tag)
+            outline=p['green'] if live else p['accent'] if sel else p['edge']
+            rounded(c,x,y,x+tile,y+rh,12,fill=p['selected'] if sel else p['well'],outline=outline,width=2 if live or sel else 1,tags=tag)
+            rounded(c,x+6,y+6,x+tile-6,bottom,8,fill=bg,outline='',tags=tag)
             if self.photo is not None:
-                c.create_image(x+tile/2,(y+bottom)/2,image=self.photo,tags=tag)
+                c.create_image(x+tile/2,(y+6+bottom)/2,image=self.photo,tags=tag)
             else:
                 sample=t[:260]+('…' if len(t)>260 else '')
-                # Fit a readable sample inside each thumbnail, without
-                # changing the actual slide text or projection.
                 item=None
                 for size in range(max(9,min(18,tile//15)),7,-1):
                     if item:c.delete(item)
-                    item=c.create_text(x+tile/2,(y+bottom)/2,text=sample,fill=fg,width=max(8,tile-20),
+                    item=c.create_text(x+tile/2,(y+6+bottom)/2,text=sample,fill=fg,width=max(8,tile-30),
                                        font=('TkDefaultFont',-size),justify='center',tags=tag)
                     bounds=c.bbox(item)
-                    if bounds and bounds[3]-bounds[1]<=rh-48:break
-                if bounds and bounds[3]-bounds[1]>rh-48:
+                    if bounds and bounds[3]-bounds[1]<=rh-66:break
+                if bounds and bounds[3]-bounds[1]>rh-66:
                     c.itemconfigure(item,text=t[:80]+'…')
-            c.create_rectangle(x,bottom,x+tile,y+rh,fill=section_color(h),outline=outline,tags=tag)
-            label=f'{i+1:02d}  {h or "Folie"}'+('  ·  LIVE' if live else '')
-            c.create_text(x+7,bottom+15,anchor='w',text=label[:max(8,(tile-12)//7)],fill='white',font=('TkDefaultFont',9,'bold'),tags=tag)
+            c.create_oval(x+11,bottom+12,x+20,bottom+21,fill=section_color(h),outline='',tags=tag)
+            label=f'{i+1:02d}  {h or "Folie"}'
+            if live:label+=' · LIVE'
+            c.create_text(x+27,bottom+17,anchor='w',text=ellipsis(label,self.label_font,max(1,tile-35)),fill=p['green'] if live else p['ink'],font=self.label_font,tags=tag)

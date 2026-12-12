@@ -4,8 +4,15 @@ from unittest.mock import patch
 import app
 from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
+from workspace_style import palette, PlanBrowser
 
 class StudioFeatures(unittest.TestCase):
+    def test_appearance(self):
+        light,dark=palette('light'),palette('dark')
+        self.assertNotEqual(light['bg'],dark['bg'])
+        self.assertEqual(palette('invalid'),light)
+        light['bg']='changed'
+        self.assertNotEqual(palette('light')['bg'],'changed')
     def test_grid_metrics(self):
         cols,tile,h=grid_metrics(600,175)
         self.assertEqual(cols,3)
@@ -38,9 +45,12 @@ class StudioFeatures(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 with patch.object(app,'HOME',Path(d)),patch.object(app.App,'data_home',Path(d)):
                     a=app.App(root)
+                    self.assertIsInstance(a.list,PlanBrowser)
+                    self.assertEqual(a.appearance,'light')
                     a.append({'title':'First','kind':'note','outputs':['Beamer']})
                     a.go()
                     self.assertEqual(a.live.payload[1],'First')
+                    self.assertEqual(a.list.curselection(),(0,))
                     self.assertIs(a.parts.live_row,a.rows[0])
                     a.parts.set_mode('list');a.parts.set_mode('grid')
                     a.append({'title':'Second','kind':'note','outputs':['Beamer']})
@@ -49,6 +59,8 @@ class StudioFeatures(unittest.TestCase):
                     a.black()
                     self.assertIsNone(a.parts.live_row)
                     self.assertEqual(a.live.payload[1],'')
+                    a.cfg['appearance']='dark';a.prefs()
+                    self.assertEqual(app.load_json(Path(d)/'settings.json',{})['appearance'],'dark')
                     a.close();a=None
         finally:
             if a is not None:a.close()
