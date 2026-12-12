@@ -25,8 +25,9 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
+      - run: python packaging/prepare_branding.py
       - run: python -m unittest -v
-      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --collect-all cv2 --hidden-import PIL.ImageTk app.py
+      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --collect-all cv2 --hidden-import PIL.ImageTk app.py
       - name: Setup erstellen
         shell: pwsh
         run: |
@@ -40,7 +41,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Worship-Studio-Setup-0.7-Windows-x64
+          name: Worship-Studio-Setup-0.8-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30
@@ -66,28 +67,31 @@ jobs:
         run: |
           python -c "import platform; assert platform.machine() == '${{ matrix.arch }}', platform.machine()"
       - run: python -m pip install -r requirements-build.txt
+      - run: python packaging/prepare_branding.py
       - run: python -m unittest -v
       - name: App und DMG erstellen
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --hidden-import PIL.ImageTk app.py
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --hidden-import PIL.ImageTk app.py
           APP='dist/Worship Studio.app'
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.7' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.8' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo -verify_arch "$ARCH" "$APP/Contents/MacOS/Worship Studio"
           mkdir -p staging release
           ditto "$APP" 'staging/Worship Studio.app'
           ln -s /Applications staging/Applications
-          DMG="release/Worship-Studio-0.7-macOS-${ARCH}.dmg"
+          cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
+          if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
+          DMG="release/Worship-Studio-0.8-macOS-${ARCH}.dmg"
           hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"
           hdiutil verify "$DMG"
       - uses: actions/upload-artifact@v4
         with:
-          name: Worship-Studio-0.7-macOS-${{ matrix.arch }}
+          name: Worship-Studio-0.8-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 30

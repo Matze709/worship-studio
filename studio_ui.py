@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.5."""
+"""Independent presentation UI for Worship Studio 0.8."""
 import copy
 import math
 import shutil
@@ -115,7 +115,7 @@ class StudioUI(EditingTools):
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.7')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.8')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -166,7 +166,7 @@ class StudioUI(EditingTools):
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.7  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.8  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -182,7 +182,8 @@ class StudioUI(EditingTools):
             for name,fn in items:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
         menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
-        menu_button(toolbar,'Einrichten',[('Bildschirme',self.settings),('Präsentationsdesign',self.design),('Abschnittsfarben',self.section_color_settings),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
+        menu_button(toolbar,'Import',[('ChurchTools (Überschriften)',lambda:self.open(True)),('SongBeamer unverändert',lambda:self.open(False))])
+        menu_button(toolbar,'Einrichten',[('Bildschirme',self.settings),('Präsentationsdesign',self.design),('Abschnittsfarben',self.section_color_settings),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo),('Standardlogo wiederherstellen',self.reset_logo),('Über Worship Studio',self.about)])
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
 
         # Resizable workspace, with the content as the main visual focus.
@@ -271,30 +272,50 @@ class StudioUI(EditingTools):
         sb=ttk.Scrollbar(f,orient='vertical',command=l.yview);sb.pack(side='right',fill='y');l.configure(yscrollcommand=sb.set)
         return l
 
+    def brand_paths(self):
+        assets=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/'assets'
+        return assets/'logo.png',assets/'app-icon.png'
     def update_logo(self):
-        """Use the exact original image once supplied, not a redrawn substitute."""
         from PIL import Image,ImageTk
         user=self.data_home/'logo.png'
-        bundled=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/'assets'/'logo.png'
-        p=user if user.is_file() else bundled
+        bundled,bundled_icon=self.brand_paths()
+        custom=self.cfg.get('custom_logo',False) and user.is_file()
+        p=user if custom else bundled
         if not p.is_file():return
         try:
-            with Image.open(p) as im:im=im.convert('RGBA')
-            icon=im.copy();icon.thumbnail((128,128))
+            # Official emblem for the application/window; full wordmark on About.
+            iconpath=bundled_icon if bundled_icon.is_file() else p
+            with Image.open(iconpath) as image:icon=image.convert('RGBA')
+            icon.thumbnail((128,128))
             self.brand_icon=ImageTk.PhotoImage(icon,master=self.r);self.r.iconphoto(True,self.brand_icon)
-            im.thumbnail((100,55));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
+            with Image.open(p if custom or not bundled_icon.is_file() else bundled_icon) as image:im=image.convert('RGBA')
+            im.thumbnail((88,56));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
             self.logo_slot.config(image=self.brand_image,text='')
         except Exception as e:self.status.set('Logo konnte nicht geladen werden: '+str(e))
-
     def choose_logo(self):
-        p=fd.askopenfilename(parent=self.r,title='Original-Logo auswählen',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.webp *.bmp')])
+        p=fd.askopenfilename(parent=self.r,title='Eigenes Logo für die Oberfläche auswählen',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.webp *.bmp')])
         if not p:return
         def save():
             from PIL import Image
             with Image.open(p) as im:
                 im=im.convert('RGBA');im.thumbnail((2048,2048));im.save(self.data_home/'logo.png')
-            self.update_logo();self.status.set('Logo gespeichert')
+            self.cfg['custom_logo']=True;self.prefs();self.update_logo();self.status.set('Eigenes Oberflächenlogo gespeichert')
         self.guarded(save)
+    def reset_logo(self):
+        self.cfg['custom_logo']=False;self.prefs();self.update_logo();self.status.set('Standardlogo aktiviert')
+    def about(self):
+        from PIL import Image,ImageTk
+        w=tk.Toplevel(self.r);w.title('Über Worship Studio');w.transient(self.r)
+        f=ttk.Frame(w,padding=18);f.pack(fill='both',expand=True)
+        p,_=self.brand_paths()
+        if p.is_file():
+            with Image.open(p) as image:im=image.convert('RGB')
+            im.thumbnail((280,280))
+            photo=ImageTk.PhotoImage(im,master=w)
+            label=tk.Label(f,image=photo);label.image=photo;label.pack()
+        ttk.Label(f,text='Worship Studio 0.8',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
+        ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
     def new_plan(self):
         if self.rows and not mb.askyesno('Neuer Ablauf','Aktuellen Ablauf durch einen leeren Ablauf ersetzen? Vorher ggf. speichern.',parent=self.r):return

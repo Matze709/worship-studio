@@ -1,6 +1,6 @@
 import unittest, tempfile, zipfile
 from pathlib import Path
-from importer import import_path, song, schedule
+from importer import import_path, song, schedule, churchtools_headings
 class Tests(unittest.TestCase):
     def test_song(self):
         s=song(b'#Title=Test\n#VerseOrder=Chorus,Vers 1,Chorus\n---\nChorus\nRefrain:\nText\n---\nVers 1\nVers 1:\nWorte')
@@ -12,6 +12,39 @@ class Tests(unittest.TestCase):
                 z.writestr('Schedule.col',"object X\n items = <\n item\n Caption = 'Test'\n FileName = 'Test.sng'\n end\n item\n Caption = 'Bibel: Johannes 3,16'\n end>\nend")
                 z.writestr('Songs/Test.sng','#Title=Test\n---\nVerse 1\nText')
             r=import_path(p); self.assertEqual(len(r),2); self.assertEqual(r[0]['song']['metadata']['Title'],'Test'); self.assertEqual(r[1]['kind'],'bible_reference')
+    def test_churchtools_headings(self):
+        rows=[{'kind':'note','title':'Einleitung','properties':{'Color':'clBlack'}},
+              {'kind':'note','title':'Ansagen'},
+              {'kind':'note','title':'  EINLEITUNG  ','properties':{'Color':'16711920'}},
+              {'kind':'song','title':'Lied','warning':'fehlt'},
+              {'kind':'note','title':'Einleitung'},
+              {'kind':'bible_reference','title':'Bibel','reference':'Joh 3,16'},
+              {'kind':'media','title':'Predigt'},
+              {'kind':'note','title':'Predigt'},
+              {'kind':'note','title':'Predigt und Gebet'},
+              {'kind':'song','title':'Lied','warning':'fehlt'}]
+        result=churchtools_headings(rows)
+        self.assertEqual([r['title'] for r in result],['Einleitung','Ansagen','Lied','Einleitung','Bibel','Predigt','Predigt und Gebet','Lied'])
+        self.assertEqual([r['kind'] for r in result],['heading','heading','song','heading','bible_reference','heading','heading','song'])
+        self.assertFalse(result[0]['project'])
+        self.assertEqual(result[0]['merged_properties'],[{'Color':'16711920'}])
+        self.assertEqual(result[2]['warning'],'fehlt')
+        self.assertEqual(rows[0]['kind'],'note')
+    def test_detect_and_override(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            col="item\n Caption = 'Predigt'\n end\n item\n Caption = 'Predigt'\n end>"
+            p=root/'Schedule.col';p.write_text(col,encoding='utf-8')
+            self.assertEqual(len(import_path(p)),1)
+            self.assertEqual(import_path(p)[0]['kind'],'heading')
+            self.assertEqual(len(import_path(p,churchtools=False)),2)
+            q=root/'Original.col';q.write_text(col,encoding='utf-8')
+            self.assertEqual(import_path(q)[0]['kind'],'note')
+            self.assertEqual(import_path(q,churchtools=True)[0]['kind'],'heading')
+            z=root/'CT.zip'
+            with zipfile.ZipFile(z,'w') as archive:archive.writestr('Service/Schedule.col',col)
+            self.assertEqual(len(import_path(z)),1)
+            self.assertEqual(import_path(z)[0]['kind'],'heading')
     def test_missing(self):
         r=schedule(b"item\n Caption = 'Test'\n FileName = 'missing.sng'\n end",lambda n:None); self.assertIn('warning',r[0])
 if __name__=='__main__': unittest.main()

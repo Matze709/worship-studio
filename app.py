@@ -1,4 +1,4 @@
-"""Worship Studio 0.7 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.8 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -55,7 +55,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.7 – Testversion')
+        r.title('Worship Studio 0.8 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -72,7 +72,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -85,12 +85,13 @@ class App(StudioUI):
         self.select()
     def append(self,row):
         self.undo_rows=None;self.rows.append(row);self.refresh(len(self.rows)-1)
-    def open(self):
-        p=fd.askopenfilename(filetypes=[('Ablaufplan','*.zip *.col *.json')])
-        if p:self.open_path(p)
-    def open_path(self,p):
+    def open(self,churchtools=None):
+        types=[('Ablaufplan','*.zip *.col *.json')] if churchtools is None else [('ChurchTools / SongBeamer','*.zip *.col')]
+        p=fd.askopenfilename(filetypes=types)
+        if p:self.open_path(p,churchtools)
+    def open_path(self,p,churchtools=None):
         def run():
-            rows=json.loads(Path(p).read_text(encoding='utf8')) if p.lower().endswith('.json') else import_path(p)
+            rows=json.loads(Path(p).read_text(encoding='utf8')) if p.lower().endswith('.json') else import_path(p,churchtools=churchtools)
             if not isinstance(rows,list) or any(not isinstance(x,dict) or 'kind' not in x for x in rows):raise ValueError('Ungültiger Ablauf')
             for row in rows:
                 if row.get('song'):self.store(row['song'])
@@ -98,7 +99,10 @@ class App(StudioUI):
                     title=row.get('title','').removesuffix(' - Standard-Arrangement')
                     hit=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
                     if hit:row['song']=json.loads(hit[0]);row.pop('warning',None)
-            self.undo_rows=None;self.rows=rows;self.refresh(0);self.status.set(f'{len(rows)} Positionen geladen')
+            self.undo_rows=None;self.rows=rows;self.refresh(0)
+            headings=sum(row.get('kind')=='heading' for row in rows)
+            merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
+            self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else ''))
         self.guarded(run)
     def save(self):
         p=fd.asksaveasfilename(defaultextension='.json')

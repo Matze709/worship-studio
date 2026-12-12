@@ -1,5 +1,5 @@
 #define AppName "Worship Studio"
-#define AppVersion "0.7"
+#define AppVersion "0.8"
 [Setup]
 AppId=WorshipStudio.Prototype
 AppName={#AppName}
@@ -10,10 +10,13 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Worship-Studio-Setup-0.7-Windows-x64
+OutputBaseFilename=Worship-Studio-Setup-0.8-Windows-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\WorshipStudio.ico
+WizardSmallImageFile=..\assets\wizard-small.bmp
+WizardImageFile=..\assets\wizard-large.bmp
 CloseApplications=yes
 UninstallDisplayIcon={app}\Worship Studio.exe
 [Languages]
