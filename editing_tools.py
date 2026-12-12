@@ -3,7 +3,9 @@ import copy
 import re
 import sys
 import tkinter as tk
-from tkinter import ttk, colorchooser, messagebox as mb
+from tkinter import ttk, colorchooser, messagebox as mb, filedialog as fd
+from pathlib import Path
+from importer import song
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
 SECTION_NAMES={'verse':'Vers / Strophe','chorus':'Refrain / Chorus','bridge':'Bridge','prechorus':'Pre-Chorus','intro':'Intro','outro':'Outro / Schluss','other':'Sonstige'}
@@ -75,22 +77,110 @@ class EditingTools:
             if not self.list.choose(i):return 'break'
         return self.context_selected(event,self.list.canvas)
 
+    def modern_menu(self,event,widget,items,title='Aktionen'):
+        """Palette-aware floating menu with keyboard navigation and outside dismissal."""
+        previous=getattr(self,'context_window',None)
+        if previous is not None and previous.winfo_exists():previous.destroy()
+        p=self.ui_palette
+        w=tk.Toplevel(widget.winfo_toplevel());self.context_window=w
+        w.withdraw();w.overrideredirect(True)
+        w.configure(bg=p['edge'])
+        frame=tk.Frame(w,bg=p['panel'],padx=7,pady=7);frame.pack(fill='both',expand=True,padx=1,pady=1)
+        tk.Label(frame,text=title[:55],bg=p['panel'],fg=p['muted'],anchor='w',font=('TkDefaultFont',10,'bold'),padx=9,pady=7).pack(fill='x')
+        rows=[];commands=[];current=[0];oldfocus=widget.focus_get()
+        def close():
+            if w.winfo_exists():
+                try:w.grab_release()
+                except tk.TclError:pass
+                w.destroy()
+                if oldfocus is not None and oldfocus.winfo_exists():oldfocus.focus_set()
+        def activate(i):
+            current[0]=i
+            for j,(label,fg) in enumerate(rows):
+                label.configure(bg=p['selected'] if j==i else p['panel'],fg=fg)
+        def run(i):
+            fn=commands[i];close();self.guarded(fn)
+        last=None
+        for group,label,fn in items:
+            if group!=last:
+                if last is not None:tk.Frame(frame,bg=p['edge'],height=1).pack(fill='x',padx=7,pady=5)
+                tk.Label(frame,text=group.upper(),bg=p['panel'],fg=p['muted'],font=('TkDefaultFont',8,'bold'),anchor='w',padx=9).pack(fill='x',pady=(3,1))
+                last=group
+            i=len(rows);fg=p['red'] if group=='Entfernen' else p['ink']
+            l=tk.Label(frame,text=label,bg=p['panel'],fg=fg,anchor='w',padx=12,pady=8,cursor='hand2',font=('TkDefaultFont',10))
+            l.pack(fill='x');rows.append((l,fg));commands.append(fn)
+            l.bind('<Enter>',lambda e,i=i:activate(i));l.bind('<ButtonRelease-1>',lambda e,i=i:run(i))
+        if not rows:w.destroy();return 'break'
+        def step(d):
+            activate((current[0]+d)%len(rows));return 'break'
+        def outside(e):
+            if not (w.winfo_rootx()<=e.x_root<w.winfo_rootx()+w.winfo_width() and w.winfo_rooty()<=e.y_root<w.winfo_rooty()+w.winfo_height()):close();return 'break'
+        w.bind('<ButtonPress-1>',outside);w.bind('<ButtonPress-3>',outside)
+        w.bind('<Escape>',lambda e:close());w.bind('<Up>',lambda e:step(-1));w.bind('<Down>',lambda e:step(1))
+        w.bind('<Return>',lambda e:run(current[0]));w.bind('<space>',lambda e:run(current[0]))
+        w.update_idletasks()
+        x=getattr(event,'x_root',-1);y=getattr(event,'y_root',-1)
+        if getattr(event,'type',None)==tk.EventType.KeyPress or x<0 or y<0:x=widget.winfo_rootx()+20;y=widget.winfo_rooty()+20
+        # Use the clicked monitor's virtual screen coordinates where supported.
+        x=max(w.winfo_vrootx(),min(x,w.winfo_vrootx()+w.winfo_vrootwidth()-w.winfo_reqwidth()-6))
+        y=max(w.winfo_vrooty(),min(y,w.winfo_vrooty()+w.winfo_vrootheight()-w.winfo_reqheight()-6))
+        w.geometry(f'+{max(0,x)}+{max(0,y)}')
+        w.deiconify();w.lift();w.grab_set();w.focus_force();activate(0)
+        return 'break'
+
     def context_selected(self,event,widget=None):
-        i=self.idx()
-        menu=tk.Menu(self.r,tearoff=False)
-        if i is not None:
-            row=self.rows[i]
-            if row.get('song'):
-                menu.add_command(label='Lied bearbeiten …',command=lambda:self.edit_existing(row))
-            elif row.get('kind')=='heading':
-                menu.add_command(label='Überschrift bearbeiten …',command=lambda:self.heading_dialog(row))
-            menu.add_command(label='Überschrift davor einfügen …',command=lambda:self.heading_dialog(before=row))
-            menu.add_separator()
-            menu.add_command(label='Nach oben',command=lambda:self.move(-1))
-            menu.add_command(label='Nach unten',command=lambda:self.move(1))
-            menu.add_command(label='Entfernen',command=self.remove)
-        else:menu.add_command(label='Überschrift hinzufügen …',command=self.heading_dialog)
-        return popup(menu,event,widget or self.list.canvas)
+        i=self.idx();items=[]
+        row=self.rows[i] if i is not None else None
+        if row is not None:
+            if row.get('kind')=='song':
+                if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
+                else:items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
+            elif row.get('kind')=='heading':items.append(('Bearbeiten','Überschrift bearbeiten …',lambda:self.heading_dialog(row)))
+            items.append(('Hinzufügen','Überschrift davor …',lambda:self.heading_dialog(before=row)))
+        else:items.append(('Hinzufügen','Überschrift hinzufügen …',self.heading_dialog))
+        items.extend([('Hinzufügen','Bild hinzufügen …',self.add_image),
+                      ('Hinzufügen','Bild aus Medienbibliothek …',self.media_library),
+                      ('Hinzufügen','Lied aus Bibliothek …',self.library),
+                      ('Hinzufügen','Bibelstelle …',self.add_bible),
+                      ('Hinzufügen','Text …',self.note),
+                      ('Hinzufügen','Countdown …',self.add_countdown),
+                      ('Hinzufügen','Live-Kamera …',self.add_camera)])
+        if row is not None:
+            items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Position entfernen',self.remove)])
+        return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf')
+
+    def missing_song_dialog(self,rows):
+        w=tk.Toplevel(self.r);w.title('Fehlende Lieddateien');w.geometry('580x420');w.transient(self.r)
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        ttk.Label(f,text=f'{len(rows)} fehlende oder ungültige Lieddatei(en)',font=('TkDefaultFont',16,'bold'),foreground=self.ui_palette['red']).pack(anchor='w')
+        ttk.Label(f,text='Die Lieder bleiben als Liedpositionen im Ablauf. Bitte ordne eine gültige .sng-Datei zu.',wraplength=530).pack(anchor='w',pady=8)
+        l=tk.Listbox(f,exportselection=False);l.pack(fill='both',expand=True)
+        for row in rows:l.insert('end',row.get('title','')+' — '+row.get('warning','Lieddatei fehlt'))
+        if rows:l.selection_set(0)
+        def assign():
+            if not l.curselection():return
+            row=rows[l.curselection()[0]]
+            if any(x is row for x in self.rows):
+                w.destroy();self.assign_song(row)
+        ttk.Button(f,text='.sng-Datei zuordnen',command=assign,style='Accent.TButton').pack(side='left',pady=(10,0))
+        ttk.Button(f,text='Schließen',command=w.destroy).pack(side='right',pady=(10,0))
+
+    def assign_song(self,row):
+        p=fd.askopenfilename(parent=self.r,title='Fehlende Lieddatei zuordnen',filetypes=[('SongBeamer-Lied','*.sng')])
+        if not p:return
+        def save():
+            if Path(p).suffix.casefold()!='.sng':raise ValueError('Bitte eine .sng-Datei wählen.')
+            s=song(Path(p).read_bytes())
+            if not s['sections'] or not any(x['text'].strip() for x in s['sections']):raise ValueError('Die Lieddatei enthält keinen gültigen Liedtext.')
+            s['metadata'].setdefault('Title',Path(p).stem)
+            if not any(x is row for x in self.rows):raise ValueError('Die Position existiert nicht mehr.')
+            self.store(s)
+            self.undo_rows=copy.deepcopy(self.rows)
+            i=next(i for i,x in enumerate(self.rows) if x is row)
+            replacement=dict(row,song=s);replacement.pop('warning',None)
+            replacement['resolved_file']=str(Path(p))
+            self.rows[i]=replacement;self.refresh(i);self.status.set('Lieddatei zugeordnet · Live-Ausgabe unverändert')
+        self.guarded(save)
 
     def edit_existing(self,row=None,library_song=None,on_saved=None):
         """Edit an independent draft; commit only after validation."""
