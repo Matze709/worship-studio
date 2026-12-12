@@ -6,9 +6,22 @@ from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
 from workspace_style import palette, PlanBrowser
 from plan_groups import group_start, group_end, insertion_index, move_entry
+from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_bible_passage_reference(self):
+        self.assertEqual(passage_reference('Johannes',3,[18,17,16],'TEST'),'Johannes 3,16-18 (TEST)')
+        self.assertEqual(passage_reference('1. Mose',1,[1],'TEST'),'1. Mose 1,1 (TEST)')
+        self.assertEqual(len(app.BOOKS),66)
+        with self.assertRaises(ValueError):passage_reference('Johannes',3,[],'TEST')
+        with self.assertRaises(ValueError):passage_reference('Johannes',3,[16,18],'TEST')
+        with self.assertRaises(ValueError):passage_reference('Johannes',3,[16],'')
+        import sqlite3
+        with sqlite3.connect(':memory:') as db:
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[('TEST',43,3,n,str(n)) for n in range(16,19)])
+            self.assertEqual(len(app.bible(db,passage_reference('Johannes',3,[16,17,18],'TEST'),'OTHER')),3)
     def test_close_confirmation(self):
         a=Mock()
         a.close_pending=False

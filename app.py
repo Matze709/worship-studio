@@ -1,4 +1,4 @@
-"""Worship Studio 0.9.3 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.10 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -6,7 +6,7 @@ from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
-from editing_tools import safe_color, bind_context, popup
+from editing_tools import safe_color, bind_context, popup, contrast
 
 HOME=Path.home()/'.worship-studio'
 BOOKS='1. Mose|2. Mose|3. Mose|4. Mose|5. Mose|Josua|Richter|Rut|1. Samuel|2. Samuel|1. Könige|2. Könige|1. Chronik|2. Chronik|Esra|Nehemia|Ester|Hiob|Psalm|Sprüche|Prediger|Hohelied|Jesaja|Jeremia|Klagelieder|Hesekiel|Daniel|Hosea|Joel|Amos|Obadja|Jona|Micha|Nahum|Habakuk|Zefanja|Haggai|Sacharja|Maleachi|Matthäus|Markus|Lukas|Johannes|Apostelgeschichte|Römer|1. Korinther|2. Korinther|Galater|Epheser|Philipper|Kolosser|1. Thessalonicher|2. Thessalonicher|1. Timotheus|2. Timotheus|Titus|Philemon|Hebräer|Jakobus|1. Petrus|2. Petrus|1. Johannes|2. Johannes|3. Johannes|Judas|Offenbarung'.split('|')
@@ -56,7 +56,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.9.3 – Testversion')
+        r.title('Worship Studio 0.10 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -245,13 +245,12 @@ class App(StudioUI):
             if w.winfo_exists():v.clear()
         self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
     def note(self):
-        t=sd.askstring('Text','Programmpunkt / Text')
+        t=self.dialog_input('Text hinzufügen','Text oder Titel des Programmpunkts')
         if t:self.append({'title':t,'kind':'note'})
     def add_bible(self):
-        t=sd.askstring('Bibelstelle','z. B. Johannes 3,16-18')
-        if t:self.append({'title':t,'kind':'bible_reference','reference':t})
+        self.bible_browser(BOOKS)
     def add_camera(self):
-        t=sd.askstring('Kamera','Kamera-Index (0) oder RTSP-Adresse',initialvalue='0')
+        t=self.dialog_input('Live-Kamera hinzufügen','Kamera-Index (0) oder RTSP-Adresse',initial='0')
         if t:self.append({'title':'Live-Kamera','kind':'camera','device':int(t) if t.isdecimal() else t})
     def start_camera(self,d,active):
         import threading, queue
@@ -299,45 +298,68 @@ class App(StudioUI):
             self.job=self.r.after(40,tick)
         tick()
     def settings(self):
-        w=tk.Toplevel(self.r);w.title('Bildschirme')
+        w=self.dialog_window('Bildschirme','Ausgabefenster konfigurieren und unabhängig steuern.',(740,480))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         for n in OUTPUTS:
-            f=ttk.Frame(w,padding=8);f.pack(fill='x');ttk.Label(f,text=n,width=12).pack(side='left');ttk.Entry(f,textvariable=self.geometry[n],width=22).pack(side='left');ttk.Checkbutton(f,text='Überschriften',variable=self.headers[n]).pack(side='left');ttk.Button(f,text='Fenster öffnen',command=lambda n=n:self.window(n)).pack(side='left')
-        ttk.Label(w,text='Fenster auf den Bildschirm ziehen; F11 = Vollbild.').pack()
-        ttk.Combobox(w,textvariable=self.behavior,values=['Schwarz','Beibehalten'],state='readonly').pack()
-        ttk.Button(w,text='Speichern',command=lambda:(self.prefs(),w.destroy())).pack(pady=8)
+            card=ttk.Frame(f,padding=(10,8));card.pack(fill='x',pady=3)
+            ttk.Label(card,text=n,font=('TkDefaultFont',12,'bold'),width=10).pack(side='left')
+            ttk.Entry(card,textvariable=self.geometry[n],width=19).pack(side='left',padx=6)
+            ttk.Checkbutton(card,text='Überschriften',variable=self.headers[n]).pack(side='left')
+            ttk.Button(card,text='Fenster öffnen',command=lambda n=n:self.window(n)).pack(side='right')
+            ttk.Separator(f).pack(fill='x')
+        ttk.Label(f,text='Fenster auf den Bildschirm ziehen · F11 = Vollbild',style='DialogMuted.TLabel').pack(anchor='w',pady=(12,8))
+        ttk.Label(f,text='Nicht gewählte Ausgaben',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Combobox(f,textvariable=self.behavior,values=['Schwarz','Beibehalten'],state='readonly').pack(anchor='w',pady=6)
+        ttk.Button(f,text='Speichern & schließen',style='Accent.TButton',command=lambda:(self.prefs(),w.destroy())).pack(side='bottom',anchor='e',pady=(8,0))
     def design(self):
         from tkinter import colorchooser
-        w=tk.Toplevel(self.r);w.title('Design')
-        for label,v in [('Hintergrund',self.bg),('Textfarbe',self.fg)]:
-            def choose(v=v):
+        w=self.dialog_window('Präsentationsdesign','Farben und Schrift für die Ausgabe anpassen.',(600,540))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        bg=tk.StringVar(master=w,value=self.bg.get());fg=tk.StringVar(master=w,value=self.fg.get())
+        family=tk.StringVar(master=w,value=self.font.get());size=tk.StringVar(master=w,value=str(self.size.get()))
+        sample=tk.Label(f,text='Dein Präsentationstext',bg=bg.get(),fg=fg.get(),font=('TkDefaultFont',20,'bold'),pady=30,wraplength=460)
+        sample.pack(fill='x',pady=(0,14))
+        for label,v in [('Hintergrund',bg),('Textfarbe',fg)]:
+            line=ttk.Frame(f);line.pack(fill='x',pady=4)
+            ttk.Label(line,text=label).pack(side='left')
+            swatch=tk.Label(line,textvariable=v,bg=v.get(),fg=contrast(v.get()),width=12,pady=4);swatch.pack(side='right',padx=8)
+            def choose(v=v,swatch=swatch):
                 c=colorchooser.askcolor(v.get(),parent=w)[1]
-                if c:v.set(c)
-            ttk.Button(w,text=label,command=choose).pack(pady=4)
-        ttk.Label(w,text='Schriftart').pack();ttk.Entry(w,textvariable=self.font).pack()
-        ttk.Label(w,text='Maximale Schriftgröße').pack();ttk.Spinbox(w,from_=18,to=90,textvariable=self.size).pack()
-        ttk.Button(w,text='Anwenden',command=lambda:(self.theme.set('Eigenes'),self.route(),self.prefs(),w.destroy())).pack(pady=8)
+                if c:v.set(c);swatch.configure(bg=c,fg=contrast(c));sample.configure(bg=bg.get(),fg=fg.get())
+            ttk.Button(line,text='Farbe wählen',command=choose).pack(side='right')
+        for label,v in [('Schriftart',family),('Maximale Schriftgröße',size)]:
+            line=ttk.Frame(f);line.pack(fill='x',pady=5)
+            ttk.Label(line,text=label).pack(side='left')
+            ttk.Entry(line,textvariable=v,width=20).pack(side='right')
+        def apply():
+            n=int(size.get())
+            if not 18<=n<=90 or not family.get().strip():raise ValueError('Bitte eine Schriftart und Schriftgröße von 18 bis 90 eingeben.')
+            self.bg.set(bg.get());self.fg.set(fg.get());self.font.set(family.get());self.size.set(n)
+            self.theme.set('Eigenes');self.route();self.prefs();w.destroy()
+        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(12,0))
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
+        ttk.Button(buttons,text='Anwenden',style='Accent.TButton',command=lambda:self.guarded(apply)).pack(side='right')
     def store(self,s,overwrite=False):
         title=s['metadata'].get('Title','').strip()
         if not title:raise ValueError('Titel fehlt')
         with self.db:self.db.execute(('INSERT OR REPLACE' if overwrite else 'INSERT OR IGNORE')+' INTO songs VALUES(?,?)',(title,json.dumps(s,ensure_ascii=False)))
     def new(self):
-        w=tk.Toplevel(self.r);w.title('Lied einfügen');t=tk.Text(w,width=75,height=22);t.pack(padx=10,pady=10)
-        ttk.Label(w,text='Titel in erster Zeile, dann Abschnitte und Metadaten.').pack()
-        ttk.Button(w,text='Erkennen und prüfen',command=lambda:self.guarded(lambda:self.edit_song(paste(t.get('1.0','end')),w))).pack(pady=8)
+        w=self.dialog_window('Lied einfügen','Titel in erster Zeile, dann Abschnitte und Metadaten.',(780,620));t=tk.Text(w,width=75,height=18,padx=12,pady=10,wrap='word',undo=True);t.pack(fill='both',expand=True,padx=20,pady=14)
+        ttk.Button(w,text='Erkennen und prüfen',style='Accent.TButton',command=lambda:self.guarded(lambda:self.edit_song(paste(t.get('1.0','end')),w))).pack(anchor='e',padx=20,pady=(0,16))
     def edit_song(self,s,parent):
-        w=tk.Toplevel(self.r);w.title('Lied prüfen und korrigieren')
+        w=self.dialog_window('Lied prüfen und korrigieren','Kontrolliere Text, Metadaten und Reihenfolge vor dem Speichern.',(800,720),parent=parent)
         keys=['Title','Author','Composer','CCLI','Copyright','Publisher'];variables={}
         for k in keys:
             f=ttk.Frame(w);f.pack(fill='x',padx=8);ttk.Label(f,text=k,width=15).pack(side='left');v=tk.StringVar(value=s['metadata'].get(k,''));variables[k]=v;ttk.Entry(f,textvariable=v).pack(side='left',fill='x',expand=True)
-        t=tk.Text(w,width=65,height=16);t.pack(padx=8,pady=8);t.insert('1.0','\n\n'.join(x['label']+'\n'+x['text'] for x in s['sections']))
+        t=tk.Text(w,width=65,height=9,wrap='word',padx=10,pady=8);t.pack(fill='both',expand=True,padx=20,pady=8);t.insert('1.0','\n\n'.join(x['label']+'\n'+x['text'] for x in s['sections']))
         order=tk.StringVar(value=', '.join(s['order']));ttk.Label(w,text='Reihenfolge (mit Komma)').pack();ttk.Entry(w,textvariable=order,width=65).pack()
         def save():
             x=paste(variables['Title'].get()+'\n'+t.get('1.0','end'));x['metadata'].update(s['metadata']);x['metadata'].update({k:v.get() for k,v in variables.items()});x['order']=[a.strip() for a in order.get().split(',') if a.strip()]
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
-        ttk.Button(w,text='Speichern & hinzufügen',command=lambda:self.guarded(save)).pack(pady=8)
+        ttk.Button(w,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(anchor='e',padx=20,pady=12)
     def library(self):
-        w=tk.Toplevel(self.r);w.title('Liedbibliothek');q=tk.StringVar();ttk.Entry(w,textvariable=q).pack(fill='x');l=tk.Listbox(w,width=65,height=18);l.pack();data=[]
+        w=self.dialog_window('Liedbibliothek','Lieder nach Titel oder Text suchen, bearbeiten und hinzufügen.',(780,620));f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True);q=tk.StringVar();ttk.Label(f,text='Suchen',style='DialogSection.TLabel').pack(anchor='w');ttk.Entry(f,textvariable=q).pack(fill='x',ipady=3,pady=(6,12));box=ttk.Frame(f);box.pack(fill='both',expand=True);l=tk.Listbox(box,width=65,height=12,exportselection=False,activestyle='none');sb=ttk.Scrollbar(box,command=l.yview);sb.pack(side='right',fill='y');l.pack(side='left',fill='both',expand=True);l.configure(yscrollcommand=sb.set);data=[]
         def refresh(*a):
             data[:]=self.db.execute('SELECT title,data FROM songs WHERE title LIKE ? OR data LIKE ? ORDER BY title',('%'+q.get()+'%','%'+q.get()+'%')).fetchall();l.delete(0,'end')
             for x in data:l.insert('end',x[0])
@@ -356,16 +378,16 @@ class App(StudioUI):
             if not l.curselection():return 'break'
             return self.modern_menu(e,l,[('Bearbeiten','Lied bearbeiten …',edit),('Hinzufügen','Zum Ablauf hinzufügen',add)],title=data[l.curselection()[0]][0])
         bind_context(l,context)
-        ttk.Button(w,text='Lied bearbeiten',command=edit).pack()
-        ttk.Button(w,text='SNG importieren',command=lambda:self.guarded(imp)).pack();ttk.Button(w,text='Zum Ablauf hinzufügen',command=add).pack();q.trace_add('write',refresh);refresh()
+        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
+        ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right');ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8);l.bind('<Double-Button-1>',lambda e:add());q.trace_add('write',refresh);refresh()
     def modules(self):
-        w=tk.Toplevel(self.r);w.title('Bibelbibliothek')
+        w=self.dialog_window('Bibelmodule','Importiere lokal nutzbare Übersetzungen und wähle deine Standardbibel.',(650,400));f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         def versions():return [x[0] for x in self.db.execute('SELECT DISTINCT version FROM verses ORDER BY version')]
-        c=ttk.Combobox(w,textvariable=self.version,values=versions(),state='readonly');c.pack(padx=12,pady=12);ttk.Label(w,text='Standardübersetzung – rechtmäßig nutzbare Zefania-XML importieren.').pack()
+        ttk.Label(f,text='Standardübersetzung',style='DialogSection.TLabel').pack(anchor='w');c=ttk.Combobox(f,textvariable=self.version,values=versions(),state='readonly');c.pack(fill='x',pady=(6,12));ttk.Label(f,text='Rechtmäßig nutzbare Zefania-XML-Dateien importieren.',style='DialogMuted.TLabel',wraplength=520).pack(anchor='w')
         def imp():
             p=fd.askopenfilename(filetypes=[('Zefania XML','*.xml')])
             if not p:return
-            v=sd.askstring('Übersetzung','Name / Kürzel (z. B. LUT1912)')
+            v=self.dialog_input('Übersetzung benennen','Name / Kürzel (z. B. LUT1912)',parent=w)
             if not v:return
             rows=[]
             for b in ET.parse(p).getroot().iter('BIBLEBOOK'):
@@ -374,7 +396,7 @@ class App(StudioUI):
             if not rows:raise ValueError('Keine Verse gefunden')
             with self.db:self.db.execute('DELETE FROM verses WHERE version=?',(v,));self.db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',rows)
             c['values']=versions();self.version.set(v);self.prefs();self.select()
-        ttk.Button(w,text='Übersetzung importieren',command=lambda:self.guarded(imp)).pack(pady=8);ttk.Button(w,text='Übernehmen',command=lambda:(self.prefs(),self.select(),w.destroy())).pack()
+        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x');ttk.Button(buttons,text='Übersetzung importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=lambda:(self.prefs(),self.select(),w.destroy())).pack(side='right')
     def request_close(self,event=None):
         self.close()
         return 'break'
