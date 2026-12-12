@@ -55,10 +55,9 @@ def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=()):
         if total<=height or scale<=.12:break
         scale*=.85
     if total>height:
-        # Keep every line visible in the full-size output when possible.
-        # Extremely long notes should be split into separate program items.
-        lines=lines[:max(1,int(len(lines)*height/total))]
-        total=sum(h for _,_,h in lines)
+        # Do not silently crop text on the projector. Thumbnails can show a hint.
+        canvas.create_text(x+width/2,y+height/2,text='Text zu lang – bitte auf mehrere Folien verteilen.',fill=fg,width=width,font=(family,-max(6,round(16*factor))),justify='center',tags=tags)
+        return []
     yy=y+max(0,(height-total)/2)
     for line,used,h in lines:
         for token,f,offset in line:
@@ -104,7 +103,10 @@ class RichNoteTools:
             positions=[];idx=text.index(a)
             while text.compare(idx,'<',b):
                 nxt=text.index(idx+'+1c');r=dict(style_at(idx));r[key]=value
-                positions.append((idx,nxt,tag_for(r)));idx=nxt
+                tag=tag_for(r)
+                if positions and positions[-1][2]==tag:positions[-1]=(positions[-1][0],nxt,tag)
+                else:positions.append((idx,nxt,tag))
+                idx=nxt
             for tag in styles:text.tag_remove(tag,a,b)
             for start,end,tag in positions:text.tag_add(tag,start,end)
             text.focus_set()
