@@ -95,7 +95,12 @@ jobs:
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
           DMG="release/Worship-Studio-0.11.2-macOS-${ARCH}.dmg"
-          hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"
+          for attempt in 1 2 3; do
+            if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            rm -f "$DMG"
+            sleep 5
+          done
           hdiutil verify "$DMG"
       - uses: actions/upload-artifact@v6
         with:
