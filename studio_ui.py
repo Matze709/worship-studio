@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.10.1."""
+"""Independent presentation UI for Worship Studio 0.10.2."""
 import copy
 import math
 import shutil
@@ -116,7 +116,7 @@ class StudioUI(EditingTools, DialogTools):
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.10.1')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.10.2')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -169,7 +169,7 @@ class StudioUI(EditingTools, DialogTools):
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.10.1  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.10.2  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -317,7 +317,7 @@ class StudioUI(EditingTools, DialogTools):
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.10.1',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.10.2',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
