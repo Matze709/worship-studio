@@ -165,6 +165,7 @@ class App(StudioUI):
         self.geometry={n:tk.StringVar(value=coords.get(n,'960x540+0+0')) for n in self.targets}
         for n,(w,_) in self.windows.items():
             if n in self.targets and w.winfo_exists():w.title(self.output_name(n))
+        self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
         self.select();self.list.schedule()
     def update_output_summary(self,row=None):
         if row is None:
