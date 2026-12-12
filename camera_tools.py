@@ -10,7 +10,7 @@ def list_cameras():
     import cv2
     from cv2_enumerate_cameras import enumerate_cameras
     backend=cv2.CAP_DSHOW if sys.platform=='win32' else cv2.CAP_AVFOUNDATION if sys.platform=='darwin' else cv2.CAP_V4L2
-    return [{'index':int(c.index),'backend':int(c.backend),'name':str(c.name),'path':str(c.path or '')} for c in enumerate_cameras(backend)]
+    return [{'index':int(c.index),'backend':int(c.backend),'name':str(c.name),'path':str(getattr(c,'path',None) or '')} for c in enumerate_cameras(backend)]
 
 def camera_source(device, devices=None):
     if not isinstance(device,dict):return device,None
@@ -38,6 +38,7 @@ class CameraTools:
                 except Exception as e:results.put((g,[],str(e)))
             threading.Thread(target=worker,daemon=True).start()
             def poll():
+                if g!=generation[0] or not w.winfo_exists():return
                 try:
                     while True:
                         n,found,error=results.get_nowait()
