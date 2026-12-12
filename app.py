@@ -1,10 +1,11 @@
-"""Worship Studio 0.10 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.10.1 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry
+from bible_import import read_bible_xml, save_translation, installed_versions, default_version
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
 
@@ -56,8 +57,8 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.10 – Testversion')
-        self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
+        r.title('Worship Studio 0.10.1 – Testversion')
+        self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
         self.behavior=tk.StringVar(value=self.cfg.get('behavior','Schwarz'))
@@ -381,22 +382,43 @@ class App(StudioUI):
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
         ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right');ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8);l.bind('<Double-Button-1>',lambda e:add());q.trace_add('write',refresh);refresh()
     def modules(self):
-        w=self.dialog_window('Bibelmodule','Importiere lokal nutzbare Übersetzungen und wähle deine Standardbibel.',(650,400));f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
-        def versions():return [x[0] for x in self.db.execute('SELECT DISTINCT version FROM verses ORDER BY version')]
-        ttk.Label(f,text='Standardübersetzung',style='DialogSection.TLabel').pack(anchor='w');c=ttk.Combobox(f,textvariable=self.version,values=versions(),state='readonly');c.pack(fill='x',pady=(6,12));ttk.Label(f,text='Rechtmäßig nutzbare Zefania-XML-Dateien importieren.',style='DialogMuted.TLabel',wraplength=520).pack(anchor='w')
+        w=self.dialog_window('Bibelmodule','Übersetzungen einmal importieren und dauerhaft offline verwenden.',(700,500))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='STANDARDÜBERSETZUNG',style='DialogSection.TLabel').pack(anchor='w')
+        choice=tk.StringVar(master=w,value=default_version(self.db,self.version.get()))
+        c=ttk.Combobox(f,textvariable=choice,values=installed_versions(self.db),state='readonly');c.pack(fill='x',pady=(6,12))
+        info=tk.StringVar(master=w)
+        ttk.Label(f,textvariable=info,style='DialogMuted.TLabel',wraplength=610,justify='left').pack(anchor='w',pady=(0,12))
+        def details(e=None):
+            name=choice.get()
+            if not name:info.set('Noch keine Übersetzung installiert.');return
+            books,chapters,verses=self.db.execute('SELECT COUNT(DISTINCT book),COUNT(DISTINCT book || ":" || chapter),COUNT(*) FROM verses WHERE version=?',(name,)).fetchone()
+            text=f'{books} Bücher · {chapters} Kapitel · {verses} Verse\nLokal gespeichert · offline verfügbar'
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_modules'").fetchone():
+                meta=self.db.execute('SELECT copyright FROM bible_modules WHERE version=?',(name,)).fetchone()
+                if meta and meta[0]:text+='\n'+meta[0]
+            info.set(text)
+        c.bind('<<ComboboxSelected>>',details);details()
+        ttk.Separator(f).pack(fill='x',pady=8)
+        ttk.Label(f,text='XML-IMPORT',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Label(f,text='Zefania-XML und XML mit book/chapter/verse werden unterstützt. Verwende nur Übersetzungen, für die du die erforderlichen Nutzungsrechte hast.',style='DialogMuted.TLabel',wraplength=610).pack(anchor='w',pady=(6,12))
+        def apply():
+            self.version.set(choice.get());self.prefs();self.select()
         def imp():
-            p=fd.askopenfilename(filetypes=[('Zefania XML','*.xml')])
+            p=fd.askopenfilename(parent=w,filetypes=[('Bibel-XML','*.xml')])
             if not p:return
-            v=self.dialog_input('Übersetzung benennen','Name / Kürzel (z. B. LUT1912)',parent=w)
+            metadata,rows=read_bible_xml(p)
+            v=self.dialog_input('Übersetzung benennen','Name der Übersetzung',initial=metadata['name'],parent=w)
             if not v:return
-            rows=[]
-            for b in ET.parse(p).getroot().iter('BIBLEBOOK'):
-                for ch in b.findall('CHAPTER'):
-                    for ve in ch.findall('VERS'):rows.append((v,int(b.attrib['bnumber']),int(ch.attrib['cnumber']),int(ve.attrib['vnumber']),''.join(ve.itertext()).strip()))
-            if not rows:raise ValueError('Keine Verse gefunden')
-            with self.db:self.db.execute('DELETE FROM verses WHERE version=?',(v,));self.db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',rows)
-            c['values']=versions();self.version.set(v);self.prefs();self.select()
-        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x');ttk.Button(buttons,text='Übersetzung importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=lambda:(self.prefs(),self.select(),w.destroy())).pack(side='right')
+            if v in installed_versions(self.db) and not mb.askyesno('Übersetzung ersetzen?','Die bereits installierte Übersetzung mit diesem Namen ersetzen?',parent=w):return
+            count=save_translation(self.db,v,metadata,rows)
+            c.configure(values=installed_versions(self.db));choice.set(v);apply();details()
+            mb.showinfo('Import abgeschlossen',f'{v}\n{count} Verse dauerhaft gespeichert.\nDie Übersetzung ist auch nach einem Neustart verfügbar.',parent=w)
+        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(10,0))
+        ttk.Button(buttons,text='XML importieren',command=lambda:self.guarded(imp)).pack(side='left')
+        ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=lambda:self.guarded(lambda:(apply(),w.destroy()))).pack(side='right')
+        ttk.Button(buttons,text='Bibelstelle auswählen',command=lambda:self.guarded(lambda:(apply(),w.destroy(),self.add_bible()))).pack(side='right',padx=8)
+
     def request_close(self,event=None):
         self.close()
         return 'break'

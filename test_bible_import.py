@@ -1,0 +1,40 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from bible_import import read_bible_xml, save_translation, installed_versions, default_version
+
+class BibleImportTests(unittest.TestCase):
+    def test_import_and_reopen(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);xml=root/'test.xml'
+            xml.write_text('<bible translation="German SCH2000 Schlachter 2000 (Example)" status="Test copyright"><testament><book number="43"><chapter number="3"><verse number="16">Test A</verse><verse number="17">Test B</verse></chapter></book></testament></bible>',encoding='utf-8')
+            metadata,rows=read_bible_xml(xml)
+            self.assertEqual(metadata['name'],'Schlachter 2000')
+            self.assertEqual(rows,[(43,3,16,'Test A'),(43,3,17,'Test B')])
+            db=sqlite3.connect(root/'library.sqlite')
+            db.execute('CREATE TABLE verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse))')
+            self.assertEqual(save_translation(db,metadata['name'],metadata,rows),2)
+            self.assertEqual(save_translation(db,'Other',metadata,rows),2)
+            with self.assertRaises(sqlite3.IntegrityError):
+                save_translation(db,'Schlachter 2000',metadata,rows+rows)
+            db.close();xml.unlink()
+            db=sqlite3.connect(root/'library.sqlite')
+            self.assertEqual(installed_versions(db),['Other','Schlachter 2000'])
+            self.assertEqual(default_version(db,'Schlachter 2000'),'Schlachter 2000')
+            self.assertEqual(default_version(db,'missing'),'Other')
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM verses WHERE version=?',('Schlachter 2000',)).fetchone()[0],2)
+            self.assertEqual(db.execute('SELECT copyright FROM bible_modules WHERE version=?',('Schlachter 2000',)).fetchone()[0],'Test copyright')
+            db.close()
+    def test_zefania(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'z.xml';p.write_text('<XMLBIBLE biblename="Example"><BIBLEBOOK bnumber="1"><CHAPTER cnumber="1"><VERS vnumber="1">Synthetic <em>text</em>.</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>',encoding='utf-8')
+            m,r=read_bible_xml(p)
+            self.assertEqual(m['name'],'Example')
+            self.assertEqual(r,[(1,1,1,'Synthetic text.')])
+    def test_invalid(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'bad.xml'
+            for data in ['<broken>','<other/>','<bible/>','<bible><book number="1"><chapter number="1"><verse number="1">a</verse><verse number="1">b</verse></chapter></book></bible>']:
+                p.write_text(data,encoding='utf-8')
+                with self.assertRaises(ValueError):read_bible_xml(p)
