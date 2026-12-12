@@ -109,7 +109,7 @@ class StudioUI:
         self.r.configure(bg=BG);self.r.title('Worship Studio 0.4 – Testversion')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1440,max(900,sw-80))}x{min(900,max(640,sh-100))}')
-        self.r.minsize(900,620)
+        self.r.minsize(1000,680)
         self.r.option_add('*Listbox.background',WELL)
         self.r.option_add('*Listbox.foreground',INK)
         self.r.option_add('*Text.background',WELL)
@@ -296,7 +296,7 @@ class StudioUI:
             for name in active:
                 if name in self.windows and self.windows[name][0].winfo_exists():
                     self.windows[name][1].text_slide('',s,bg,fg,self.font.get(),92,'countdown')
-            if 'Beamer' in active:self.live.text_slide('',s,bg,fg,self.font.get(),92,'countdown')
+            if 'Beamer' in active and 'Beamer' in self.windows and self.windows['Beamer'][0].winfo_exists():self.live.text_slide('',s,bg,fg,self.font.get(),92,'countdown')
             if n>0:self.timer_job=self.r.after(200,tick)
         tick()
 
