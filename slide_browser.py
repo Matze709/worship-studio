@@ -1,0 +1,172 @@
+"""Responsive slide tiles, independent implementation for Worship Studio."""
+import math
+import tkinter as tk
+from tkinter import ttk
+from pathlib import Path
+
+def section_color(label):
+    label=label.casefold().strip()
+    if label.startswith(('refrain','chorus')):return '#96496f'
+    if label.startswith(('bridge','brücke','zwischenspiel')):return '#7455b1'
+    if label.startswith(('intro','outro','tag','schluss')):return '#377d73'
+    if label.startswith(('vers','strophe')):return '#356a9e'
+    return '#494b66'
+
+def grid_metrics(width, target):
+    cols=max(1,int((max(1,width)-12)/(target+12)))
+    tile=max(1,(width-12*(cols+1))//cols)
+    return cols,tile,max(62,round(tile*9/16))+30
+
+class SlideBrowser(tk.Frame):
+    """Listbox-compatible selection with an optional visual grid.
+
+    Selection changes only prepare a slide. A double click requests live
+    presentation through the existing application handler.
+    """
+    def __init__(self,parent,app):
+        super().__init__(parent,bg='#12121d')
+        self.app=app
+        self.mode='grid'
+        self.target=175
+        self.pending=None
+        self.live_row=None
+        self.live_index=None
+        self.photo=None
+        self.scroll=ttk.Scrollbar(self,orient='vertical')
+        self.scroll.pack(side='right',fill='y')
+        self.canvas=tk.Canvas(self,bg='#12121d',highlightthickness=0,takefocus=True,width=250,height=200)
+        self.canvas.pack(side='left',fill='both',expand=True)
+        self.native=tk.Listbox(self,bg='#12121d',fg='#f4f3fc',selectbackground='#6548ca',selectforeground='white',
+                               highlightthickness=0,borderwidth=0,exportselection=False,font=('TkDefaultFont',11))
+        self.native.bind('<<ListboxSelect>>',self._notify)
+        self.native.bind('<Double-Button-1>',lambda e:self.app.go())
+        self.canvas.bind('<Configure>',lambda e:self.schedule())
+        self.canvas.bind('<Button-1>',self._click)
+        self.canvas.bind('<Double-Button-1>',self._double)
+        for k,d in [('Left',-1),('Right',1),('Up',-1),('Down',1)]:
+            self.canvas.bind('<'+k+'>',lambda e,d=d,k=k:self._step(d,k in ('Up','Down')))
+        self.canvas.bind('<Return>',lambda e:self.app.go())
+        self.canvas.bind('<MouseWheel>',self._wheel)
+        self.canvas.bind('<Button-4>',lambda e:self.canvas.yview_scroll(-2,'units'))
+        self.canvas.bind('<Button-5>',lambda e:self.canvas.yview_scroll(2,'units'))
+        self.canvas.configure(yscrollcommand=self.scroll.set,yscrollincrement=24)
+        self.native.configure(yscrollcommand=self.scroll.set)
+        self.scroll.configure(command=self.canvas.yview)
+
+    def set_mode(self,mode):
+        if mode==self.mode:return
+        self.mode=mode
+        if mode=='grid':
+            self.native.pack_forget();self.canvas.pack(side='left',fill='both',expand=True)
+            self.scroll.configure(command=self.canvas.yview)
+            self.schedule()
+        else:
+            self.canvas.pack_forget();self.native.pack(side='left',fill='both',expand=True)
+            self.scroll.configure(command=self.native.yview)
+            sel=self.curselection()
+            if sel:self.native.see(sel[0])
+
+    def set_size(self,value):
+        self.target=int(float(value));self.schedule()
+
+    def delete(self,*a):
+        self.native.delete(*a);self.canvas.yview_moveto(0);self.schedule()
+    def insert(self,*a):
+        self.native.insert(*a);self.schedule()
+    def selection_set(self,*a):
+        self.native.selection_set(*a);self.schedule()
+        if self.curselection():self.see(self.curselection()[0])
+    def selection_clear(self,*a):
+        self.native.selection_clear(*a);self.schedule()
+    def curselection(self):
+        return self.native.curselection()
+    def see(self,index):
+        self.native.see(index)
+        if self.mode!='grid':return
+        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target)
+        total=max(1,math.ceil(self.native.size()/cols)*(rh+12)+12)
+        top=12+(int(index)//cols)*(rh+12)
+        cur=self.canvas.canvasy(0);height=self.canvas.winfo_height()
+        if top<cur:self.canvas.yview_moveto(top/total)
+        elif top+rh>cur+height:self.canvas.yview_moveto(max(0,(top+rh-height)/total))
+    def mark_live(self,row,index):
+        self.live_row=row;self.live_index=index;self.schedule()
+    def schedule(self):
+        if self.pending is None:self.pending=self.after_idle(self.render)
+    def _notify(self,e=None):
+        self.event_generate('<<ListboxSelect>>')
+        self.schedule()
+    def _select(self,i):
+        if not 0<=i<self.native.size():return False
+        self.native.selection_clear(0,'end');self.native.selection_set(i)
+        self.see(i);self._notify();return True
+    def _at(self,e):
+        tags=self.canvas.gettags('current')
+        for tag in tags:
+            if tag.startswith('slide-'):return int(tag[6:])
+        return None
+    def _click(self,e):
+        self.canvas.focus_set()
+        i=self._at(e)
+        if i is not None:self._select(i)
+    def _double(self,e):
+        i=self._at(e)
+        if i is not None and self._select(i):self.app.go()
+    def _step(self,d,vertical):
+        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target)
+        sel=self.curselection()
+        if self.native.size():self._select(max(0,min(self.native.size()-1,(sel[0] if sel else 0)+d*(cols if vertical else 1))))
+        return 'break'
+    def _wheel(self,e):
+        if e.delta:self.canvas.yview_scroll(-max(1,abs(e.delta)//120)*(1 if e.delta>0 else -1),'units')
+        return 'break'
+
+    def render(self):
+        self.pending=None
+        if self.mode!='grid':return
+        c=self.canvas;c.delete('all')
+        width=c.winfo_width()
+        if width<20:return
+        cols,tile,rh=grid_metrics(width,self.target)
+        n=self.native.size()
+        height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)
+        c.configure(scrollregion=(0,0,width,height))
+        if not n:
+            c.create_text(width/2,80,text='Wähle einen Programmpunkt,\\num seine Folien zu sehen.',fill='#a5a5bf',justify='center')
+            return
+        selected=self.curselection()
+        rowidx=self.app.idx()
+        row=self.app.rows[rowidx] if rowidx is not None else None
+        bg,fg=self.app.colors()
+        self.photo=None
+        if row and row.get('kind')=='image':
+            try:
+                from PIL import Image,ImageTk,ImageOps
+                with Image.open(row['path']) as im:
+                    im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((tile-6,rh-34))
+                    self.photo=ImageTk.PhotoImage(im,master=c)
+            except Exception:pass
+        for i,(h,t) in enumerate(self.app.slides[:n]):
+            x=12+(i%cols)*(tile+12);y=12+(i//cols)*(rh+12);bottom=y+rh-30
+            tag='slide-'+str(i);live=row is not None and row is self.live_row and i==self.live_index
+            sel=bool(selected and selected[0]==i)
+            outline='#65d6a5' if live else '#a48aff' if sel else '#34344a'
+            c.create_rectangle(x,y,x+tile,bottom,fill=bg,outline=outline,width=3 if live or sel else 1,tags=tag)
+            if self.photo is not None:
+                c.create_image(x+tile/2,(y+bottom)/2,image=self.photo,tags=tag)
+            else:
+                sample=t[:260]+('…' if len(t)>260 else '')
+                # Fit a readable sample inside each thumbnail, without
+                # changing the actual slide text or projection.
+                item=None
+                for size in range(max(9,min(18,tile//15)),7,-1):
+                    if item:c.delete(item)
+                    item=c.create_text(x+tile/2,(y+bottom)/2,text=sample,fill=fg,width=max(8,tile-20),
+                                       font=('TkDefaultFont',-size),justify='center',tags=tag)
+                    bounds=c.bbox(item)
+                    if bounds and bounds[3]-bounds[1]<=rh-48:break
+                if bounds and bounds[3]-bounds[1]>rh-48:
+                    c.itemconfigure(item,text=t[:80]+'…')
+            c.create_rectangle(x,bottom,x+tile,y+rh,fill=section_color(h),outline=outline,tags=tag)
+            label=f'{i+1:02d}  {h or "Folie"}'+('  ·  LIVE' if live else '')
+            c.create_text(x+7,bottom+15,anchor='w',text=label[:max(8,(tile-12)//7)],fill='white',font=('TkDefaultFont',9,'bold'),tags=tag)
