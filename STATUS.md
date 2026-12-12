@@ -1,6 +1,9 @@
-# Worship Studio 0.9.3 – interne Testversion
+# Worship Studio 0.10 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.10
+Einheitliches Dialogdesign mit Studio-Kopf, Hell-/Dunkel-Farben, Eingabefeldern und Aktionsleiste. Überarbeitet: Liededitor und Liedbibliothek, Medienbibliothek, Bibelmodule, Überschriften, Abschnittsfarben, Ausgabe- und Designeinstellungen, Ablaufprüfung, fehlende Lieddateien, Infofenster und Eingabedialoge. Bibelauswahl mit allen 66 Büchern des bisherigen Datenmodells, Buchsuche, Übersetzung, Kapitel-Dropdown und scrollbar lesbaren Versen; zusammenhängende Bereiche per Mausziehen oder Umschalt+Pfeiltasten markieren. Auswahl speichert die Übersetzung explizit, direkte Referenzeingabe bleibt möglich. Nur lokal importierte Bibeltexte sind verfügbar; fehlende Verse werden nicht erfunden. Native Datei-/Farbwähler und Sicherheitsmeldungen bleiben systemabhängig. Tests ergänzt; reale Darstellung und Installationspakete noch zu prüfen.
 
 ## Neu in 0.9.3
 Build-Fix: verbliebenen doppelten, syntaktisch ungültigen Quellcode am Ende des Importers entfernt. Die Node.js-24-Umstellung ist in allen drei Build-Jobs bereits bestätigt. Syntaxprüfung und sämtliche Funktionstests bleiben verpflichtend. Keine Änderung der Nutzerdaten.
