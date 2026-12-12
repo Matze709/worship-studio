@@ -1,6 +1,9 @@
-# Worship Studio 0.9.2 – interne Testversion
+# Worship Studio 0.9.3 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.9.3
+Build-Fix: verbliebenen doppelten, syntaktisch ungültigen Quellcode am Ende des Importers entfernt. Die Node.js-24-Umstellung ist in allen drei Build-Jobs bereits bestätigt. Syntaxprüfung und sämtliche Funktionstests bleiben verpflichtend. Keine Änderung der Nutzerdaten.
 
 ## Neu in 0.9.2
 Build-Korrektur: abgeschnittenen regulären Ausdruck und fehlende Funktionsdefinitionen im ChurchTools-Importer wiederhergestellt. GitHub Actions auf Node.js-24-kompatible Versionen (checkout v6, setup-python v6, upload-artifact v6) aktualisiert; explizite Syntaxprüfung vor den unveränderten Funktionstests. Keine Änderungen an Benutzerdaten oder Bedienfunktionen. Erfolgreicher Plattform-Build noch zu bestätigen.
