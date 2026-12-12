@@ -1,15 +1,16 @@
-"""Worship Studio 0.3 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.4 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key
+from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 
 HOME=Path.home()/'.worship-studio'
 BOOKS='1. Mose|2. Mose|3. Mose|4. Mose|5. Mose|Josua|Richter|Rut|1. Samuel|2. Samuel|1. Könige|2. Könige|1. Chronik|2. Chronik|Esra|Nehemia|Ester|Hiob|Psalm|Sprüche|Prediger|Hohelied|Jesaja|Jeremia|Klagelieder|Hesekiel|Daniel|Hosea|Joel|Amos|Obadja|Jona|Micha|Nahum|Habakuk|Zefanja|Haggai|Sacharja|Maleachi|Matthäus|Markus|Lukas|Johannes|Apostelgeschichte|Römer|1. Korinther|2. Korinther|Galater|Epheser|Philipper|Kolosser|1. Thessalonicher|2. Thessalonicher|1. Timotheus|2. Timotheus|Titus|Philemon|Hebräer|Jakobus|1. Petrus|2. Petrus|1. Johannes|2. Johannes|3. Johannes|Judas|Offenbarung'.split('|')
 ALIASES={x.casefold():i+1 for i,x in enumerate(BOOKS)}
 ALIASES.update({'joh':43,'röm':45,'ps':19,'psalmen':19,'mt':40,'mk':41,'lk':42})
-THEMES={'Dunkel':['#101820','#ffffff'],'Hell':['#f3eee4','#242424'],'Blau':['#193b62','#ffffff'],'Grün':['#16483e','#ffffff']}
+THEMES={'Dunkel':['#101820','#ffffff'],'Hell':['#f3eee4','#242424'],'Blau':['#193b62','#ffffff'],'Grün':['#16483e','#ffffff'],'Violett':['#211938','#ffffff'],'Mitternacht':['#0e1223','#f7f5ff'],'Editorial':['#eee8df','#292536']}
 OUTPUTS=('Beamer','Stage','Zusatz')
 def paste(raw):
     lines=raw.strip().splitlines()
@@ -43,13 +44,17 @@ def load_json(p,default):
     except (OSError,ValueError):return default
 def atomic(p,data):
     q=p.with_suffix('.tmp'); q.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8'); q.replace(p)
-class App:
+class App(StudioUI):
+    data_home=HOME
+    theme_names=tuple(THEMES)
+    section_key=staticmethod(section_key)
+    def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
     def __init__(self,r):
         self.r=r; HOME.mkdir(exist_ok=True)
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.3 – Testversion');r.geometry('1150x740')
+        r.title('Worship Studio 0.4 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -57,26 +62,7 @@ class App:
         self.font=tk.StringVar(value=self.cfg.get('font','Arial'));self.size=tk.IntVar(value=self.cfg.get('size',48))
         self.bg=tk.StringVar(value=self.cfg.get('bg','#101820'));self.fg=tk.StringVar(value=self.cfg.get('fg','#ffffff'))
         self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in OUTPUTS}
-        top=ttk.Frame(r,padding=8);top.pack(fill='x')
-        for label,fn in [('Öffnen ZIP/COL',self.open),('Speichern',self.save),('Neues Lied',self.new),('Liedbibliothek',self.library),('Bibelstelle',self.add_bible),('Bibelmodule',self.modules),('Kamera',self.add_camera),('Bildschirme',self.settings),('Design',self.design),('Schwarz',self.black)]:
-            ttk.Button(top,text=label,command=fn).pack(side='left',padx=2)
-        p=ttk.Panedwindow(r,orient='horizontal');p.pack(fill='both',expand=True,padx=10,pady=8)
-        l=ttk.Frame(p);right=ttk.Frame(p);p.add(l,weight=1);p.add(right,weight=2)
-        ttk.Label(l,text='Ablaufplan').pack(anchor='w')
-        self.list=tk.Listbox(l,exportselection=False,font=('Arial',13));self.list.pack(fill='both',expand=True);self.list.bind('<<ListboxSelect>>',self.select)
-        bar=ttk.Frame(l);bar.pack(fill='x')
-        for label,fn in [('Text',self.note),('Entfernen',self.remove),('↑',lambda:self.move(-1)),('↓',lambda:self.move(1))]:ttk.Button(bar,text=label,command=fn).pack(side='left')
-        opts=ttk.Frame(right);opts.pack(fill='x');ttk.Label(opts,text='Ausgabe:').pack(side='left')
-        for n,v in self.targets.items():ttk.Checkbutton(opts,text=n,variable=v,command=self.route).pack(side='left')
-        self.override=tk.StringVar(value='Standard')
-        ttk.Label(opts,text='Überschriften:').pack(side='left',padx=6)
-        c=ttk.Combobox(opts,textvariable=self.override,values=['Standard','Ein','Aus'],width=9,state='readonly');c.pack(side='left');c.bind('<<ComboboxSelected>>',lambda e:self.route())
-        self.preview=tk.Label(right,text='Vorschau',bg='#152331',fg='white',font=('Arial',22),wraplength=620,height=8);self.preview.pack(fill='x',pady=8)
-        self.parts=tk.Listbox(right,exportselection=False,font=('Arial',13));self.parts.pack(fill='both',expand=True);self.parts.bind('<<ListboxSelect>>',self.preview_slide);self.parts.bind('<Double-Button-1>',lambda e:self.go())
-        bar=ttk.Frame(right);bar.pack(fill='x')
-        ttk.Button(bar,text='Live anzeigen (F5)',command=self.go).pack(side='left');ttk.Button(bar,text='Nächste Folie (F6)',command=self.next).pack(side='left')
-        c=ttk.Combobox(bar,textvariable=self.theme,values=list(THEMES)+['Eigenes'],width=12,state='readonly');c.pack(side='right');c.bind('<<ComboboxSelected>>',lambda e:self.route())
-        ttk.Label(r,textvariable=self.status,padding=8).pack(fill='x')
+        self.build_ui()
         r.bind('<F5>',lambda e:self.go());r.bind('<F6>',lambda e:self.next());r.protocol('WM_DELETE_WINDOW',self.close)
         self.refresh()
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
@@ -89,11 +75,15 @@ class App:
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
-        for row in self.rows:self.list.insert('end',('⚠ ' if row.get('warning') else '')+row.get('title',''))
+        for n,row in enumerate(self.rows):
+            marker='! ' if row.get('warning') else ''
+            self.list.insert('end',f"{n+1:02d}  {marker}{KINDS.get(row.get('kind'),'—')}  ·  {row.get('title','')}")
+        self.plan_count.set(f'{len(self.rows)} Positionen')
         self.autosave()
-        if i is not None and 0<=i<len(self.rows):self.list.selection_set(i)
+        if i is not None and 0<=i<len(self.rows):self.list.selection_set(i);self.list.see(i)
         self.select()
-    def append(self,row):self.rows.append(row);self.refresh(len(self.rows)-1)
+    def append(self,row):
+        self.undo_rows=None;self.rows.append(row);self.refresh(len(self.rows)-1)
     def open(self):
         p=fd.askopenfilename(filetypes=[('Ablaufplan','*.zip *.col *.json')])
         if p:self.open_path(p)
@@ -107,27 +97,30 @@ class App:
                     title=row.get('title','').removesuffix(' - Standard-Arrangement')
                     hit=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
                     if hit:row['song']=json.loads(hit[0]);row.pop('warning',None)
-            self.rows=rows;self.refresh(0);self.status.set(f'{len(rows)} Positionen geladen')
+            self.undo_rows=None;self.rows=rows;self.refresh(0);self.status.set(f'{len(rows)} Positionen geladen')
         self.guarded(run)
     def save(self):
         p=fd.asksaveasfilename(defaultextension='.json')
         if p:self.guarded(lambda:atomic(Path(p),self.rows))
     def remove(self):
         i=self.idx()
-        if i is not None:self.rows.pop(i);self.refresh(min(i,len(self.rows)-1))
+        if i is not None:
+            import copy
+            self.undo_rows=copy.deepcopy(self.rows);self.rows.pop(i);self.refresh(min(i,len(self.rows)-1))
     def move(self,d):
         i=self.idx()
-        if i is not None and 0<=i+d<len(self.rows):self.rows[i],self.rows[i+d]=self.rows[i+d],self.rows[i];self.refresh(i+d)
+        if i is not None and 0<=i+d<len(self.rows):self.undo_rows=None;self.rows[i],self.rows[i+d]=self.rows[i+d],self.rows[i];self.refresh(i+d)
     def route(self):
         i=self.idx()
-        if i is not None:self.rows[i].update(outputs=[n for n,v in self.targets.items() if v.get()],heading=self.override.get(),theme=self.theme.get());self.autosave()
+        if i is not None:self.undo_rows=None;self.rows[i].update(outputs=[n for n,v in self.targets.items() if v.get()],heading=self.override.get(),theme=self.theme.get());self.autosave()
         self.preview_slide()
     def select(self,e=None):
-        i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.config(text='Vorschau')
-        if i is None:return
+        i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
+        if i is None:self.selection_title.set('Wähle einen Programmpunkt');return
         row=self.rows[i]
+        self.selection_title.set(row.get('title',''))
         for n,v in self.targets.items():v.set(n in row.get('outputs',OUTPUTS))
-        self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme','Dunkel'))
+        self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme','Violett'))
         try:
             if row.get('song'):
                 s=row['song'];parts={section_key(x['label']):x for x in s['sections']}
@@ -135,45 +128,89 @@ class App:
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
                     lines=x['text'].splitlines();self.slides.extend((x['label'],'\n'.join(lines[j:j+6])) for j in range(0,len(lines),6))
-            elif row['kind']=='bible_reference':self.slides=bible(self.db,row['reference'],self.version.get())
+            elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
+            elif row['kind']=='image':
+                if not Path(row.get('path','')).is_file():raise ValueError('Bilddatei fehlt')
+                self.slides=[('',row['title'])]
+            elif row['kind']=='countdown':
+                seconds=int(row.get('seconds',0))
+                if not 1<=seconds<=86400:raise ValueError('Ungültige Timerdauer')
+                self.slides=[('',format_timer(seconds))]
             elif row.get('warning'):raise ValueError(row['warning'])
             elif row['kind']=='media':raise ValueError('Dieses Medienformat ist noch nicht verfügbar.')
             else:self.slides=[('',row['title'])]
-            for h,t in self.slides:self.parts.insert('end',h+' · '+t.replace('\n',' ')[:80])
+            for j,(h,t) in enumerate(self.slides):
+                self.parts.insert('end',f'{j+1:02d}  '+(h+' · ' if h else '')+t.replace('\n',' ')[:100])
+            self.slide_count.set(f'{len(self.slides)} Folien')
             if self.slides:self.parts.selection_set(0);self.preview_slide()
             self.status.set(row['title'])
-        except Exception as e:self.preview.config(text='Nicht verfügbar');self.status.set(str(e))
+        except Exception as e:self.preview.clear('Nicht verfügbar');self.status.set(str(e))
     def colors(self):return [self.bg.get(),self.fg.get()] if self.theme.get()=='Eigenes' else THEMES.get(self.theme.get(),THEMES['Dunkel'])
     def preview_slide(self,e=None):
-        if self.parts.curselection():
-            h,t=self.slides[self.parts.curselection()[0]];bg,fg=self.colors();self.preview.config(text=h+'\n\n'+t,bg=bg,fg=fg)
+        i=self.idx();sel=self.parts.curselection()
+        if i is None or not sel or sel[0]>=len(self.slides):return
+        row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
+        try:
+            if row['kind']=='image':self.draw_image(self.preview,row['path'])
+            else:
+                show=slide_heading(row['kind'],self.override.get(),self.headers['Beamer'].get())
+                self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'])
+        except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def window(self,n):
         if n not in self.windows or not self.windows[n][0].winfo_exists():
-            w=tk.Toplevel(self.r);w.title(n);w.geometry(self.geometry[n].get());label=tk.Label(w,bg='black',fg='white');label.pack(fill='both',expand=True)
-            w.bind('<F11>',lambda e:w.attributes('-fullscreen',not w.attributes('-fullscreen')));w.bind('<Escape>',lambda e:w.attributes('-fullscreen',False));self.windows[n]=(w,label)
+            w=tk.Toplevel(self.r);w.title(n);w.geometry(self.geometry[n].get())
+            view=SlideSurface(w);view.pack(fill='both',expand=True);view.clear()
+            w.bind('<F11>',lambda e:w.attributes('-fullscreen',not w.attributes('-fullscreen')))
+            w.bind('<Escape>',lambda e:w.attributes('-fullscreen',False))
+            def close():
+                w.destroy()
+                if n=='Beamer':self.live.clear();self.live_name.set('Keine Ausgabe')
+            w.protocol('WM_DELETE_WINDOW',close);self.windows[n]=(w,view)
         return self.windows[n]
     def stop_camera(self):
         if self.job is not None:self.r.after_cancel(self.job);self.job=None
         if self.cam is not None:self.cam.release();self.cam=None
     def go(self):
         i=self.idx();sel=self.parts.curselection()
-        if i is None or not sel:return
-        self.stop_camera();row=self.rows[i];h,t=self.slides[sel[0]];active=[n for n,v in self.targets.items() if v.get()];bg,fg=self.colors()
+        if i is None or not sel or sel[0]>=len(self.slides):return
+        row=self.rows[i];h,t=self.slides[sel[0]];active=[n for n,v in self.targets.items() if v.get()];bg,fg=self.colors()
+        if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
+        # Decode an image before changing the current live output.
+        image=None
+        if row['kind']=='image':
+            try:
+                from PIL import Image,ImageOps
+                with Image.open(row['path']) as im:image=ImageOps.exif_transpose(im).convert('RGB');image.thumbnail((4096,4096))
+            except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
+        self.stop_camera();self.stop_timer()
         for n in OUTPUTS:
             if n not in active:
-                if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].config(text='',image='',bg='black')
+                if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
+                if n=='Beamer' and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz')
                 continue
-            w,l=self.window(n);w.update_idletasks();show=row['kind']=='bible_reference' or self.override.get()=='Ein' or (self.override.get()=='Standard' and self.headers[n].get())
-            l.config(image='',bg=bg,fg=fg,wraplength=max(200,w.winfo_width()-60),font=(self.font.get(),max(14,min(self.size.get(),w.winfo_width()//20))),text=(h+'\n\n' if h and show else '')+t)
-        if row['kind']=='camera' and active:self.start_camera(row.get('device',0),active)
+            w,v=self.window(n);w.update_idletasks()
+            show=slide_heading(row['kind'],self.override.get(),self.headers[n].get())
+            footer=''
+            if n=='Stage' and row['kind']=='song' and sel[0]+1<len(self.slides):
+                nh,nt=self.slides[sel[0]+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
+            if image is not None:v.image_slide(image)
+            else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'],footer)
+            if n=='Beamer':
+                if image is not None:self.live.image_slide(image)
+                else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),92 if row['kind']=='countdown' else self.size.get(),row['kind'])
+                self.live_name.set(row.get('title','Live'))
+        if row['kind']=='camera':self.start_camera(row.get('device',0),active)
+        elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
+        self.status.set('Live: '+row.get('title','')+' · '+', '.join(active))
     def next(self):
         sel=self.parts.curselection()
         if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.preview_slide();self.go()
     def black(self):
-        self.stop_camera()
-        for w,l in self.windows.values():
-            if w.winfo_exists():l.config(text='',image='',bg='black')
+        self.stop_camera();self.stop_timer()
+        for w,v in self.windows.values():
+            if w.winfo_exists():v.clear()
+        self.live.clear();self.live_name.set('Schwarz');self.status.set('Ausgaben schwarz')
     def note(self):
         t=sd.askstring('Text','Programmpunkt / Text')
         if t:self.append({'title':t,'kind':'note'})
@@ -186,19 +223,30 @@ class App:
     def start_camera(self,d,active):
         try:
             import cv2
-            from PIL import Image,ImageTk
+            from PIL import Image
             self.cam=cv2.VideoCapture(d)
             if not self.cam.isOpened():raise ValueError('Kamera nicht verfügbar (ggf. durch OBS belegt)')
             def tick():
                 self.job=None;ok,frame=self.cam.read()
-                if not ok:self.black();self.status.set('Kamera unterbrochen');return
+                if not ok:
+                    self.stop_camera()
+                    for n in active:
+                        if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
+                    if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera unterbrochen')
+                    self.status.set('Kamera unterbrochen');return
+                im=Image.fromarray(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
                 for n in active:
-                    w,l=self.windows[n]
-                    if w.winfo_exists():
-                        im=Image.fromarray(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB));im.thumbnail((max(1,w.winfo_width()),max(1,w.winfo_height())));self.images[n]=ImageTk.PhotoImage(im);l.config(image=self.images[n],text='',bg='black')
+                    w,v=self.windows[n]
+                    if w.winfo_exists():v.image_slide(im)
+                if 'Beamer' in active and self.windows['Beamer'][0].winfo_exists():self.live.image_slide(im)
                 self.job=self.r.after(40,tick)
             tick()
-        except Exception as e:self.black();self.status.set(str(e))
+        except Exception as e:
+            self.stop_camera()
+            for n in active:
+                if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
+            if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar')
+            self.status.set(str(e))
     def settings(self):
         w=tk.Toplevel(self.r);w.title('Bildschirme')
         for n in OUTPUTS:
@@ -217,10 +265,10 @@ class App:
         ttk.Label(w,text='Schriftart').pack();ttk.Entry(w,textvariable=self.font).pack()
         ttk.Label(w,text='Maximale Schriftgröße').pack();ttk.Spinbox(w,from_=18,to=90,textvariable=self.size).pack()
         ttk.Button(w,text='Anwenden',command=lambda:(self.theme.set('Eigenes'),self.route(),self.prefs(),w.destroy())).pack(pady=8)
-    def store(self,s):
+    def store(self,s,overwrite=False):
         title=s['metadata'].get('Title','').strip()
         if not title:raise ValueError('Titel fehlt')
-        with self.db:self.db.execute('INSERT OR REPLACE INTO songs VALUES(?,?)',(title,json.dumps(s,ensure_ascii=False)))
+        with self.db:self.db.execute(('INSERT OR REPLACE' if overwrite else 'INSERT OR IGNORE')+' INTO songs VALUES(?,?)',(title,json.dumps(s,ensure_ascii=False)))
     def new(self):
         w=tk.Toplevel(self.r);w.title('Lied einfügen');t=tk.Text(w,width=75,height=22);t.pack(padx=10,pady=10)
         ttk.Label(w,text='Titel in erster Zeile, dann Abschnitte und Metadaten.').pack()
@@ -234,12 +282,13 @@ class App:
         order=tk.StringVar(value=', '.join(s['order']));ttk.Label(w,text='Reihenfolge (mit Komma)').pack();ttk.Entry(w,textvariable=order,width=65).pack()
         def save():
             x=paste(variables['Title'].get()+'\n'+t.get('1.0','end'));x['metadata'].update(s['metadata']);x['metadata'].update({k:v.get() for k,v in variables.items()});x['order']=[a.strip() for a in order.get().split(',') if a.strip()]
-            self.store(x);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
+            if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
+            self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
         ttk.Button(w,text='Speichern & hinzufügen',command=lambda:self.guarded(save)).pack(pady=8)
     def library(self):
         w=tk.Toplevel(self.r);w.title('Liedbibliothek');q=tk.StringVar();ttk.Entry(w,textvariable=q).pack(fill='x');l=tk.Listbox(w,width=65,height=18);l.pack();data=[]
         def refresh(*a):
-            data[:]=self.db.execute('SELECT title,data FROM songs WHERE title LIKE ? ORDER BY title',('%'+q.get()+'%',)).fetchall();l.delete(0,'end')
+            data[:]=self.db.execute('SELECT title,data FROM songs WHERE title LIKE ? OR data LIKE ? ORDER BY title',('%'+q.get()+'%','%'+q.get()+'%')).fetchall();l.delete(0,'end')
             for x in data:l.insert('end',x[0])
         def imp():
             for p in fd.askopenfilenames(filetypes=[('SongBeamer','*.sng')]):
@@ -266,6 +315,6 @@ class App:
             with self.db:self.db.execute('DELETE FROM verses WHERE version=?',(v,));self.db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',rows)
             c['values']=versions();self.version.set(v);self.prefs();self.select()
         ttk.Button(w,text='Übersetzung importieren',command=lambda:self.guarded(imp)).pack(pady=8);ttk.Button(w,text='Übernehmen',command=lambda:(self.prefs(),self.select(),w.destroy())).pack()
-    def close(self):self.stop_camera();self.autosave();self.prefs();self.db.close();self.r.destroy()
+    def close(self):self.stop_camera();self.stop_timer();self.autosave();self.prefs();self.db.close();self.r.destroy()
 if __name__=='__main__':
     root=tk.Tk();App(root);root.mainloop()
