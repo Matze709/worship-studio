@@ -29,7 +29,14 @@ def song(data):
 def song_marker(props, churchtools=False):
     """Known export markers; blue is a ChurchTools-specific heuristic."""
     title=props.get('Caption','')
-    if re.search(r'\s[-–]\s[^\r\n]*\barrangement\s*
+    if re.search(r'\s[-–]\s[^\r\n]*\barrangement\s*$',title,re.I):return True
+    if churchtools and not props.get('FileName','').strip() and props.get('Color','').strip().casefold() in ('clblue','16711680','$00ff0000'):return True
+    return False
+
+def missing_songs(rows):
+    return [row for row in rows if row.get('kind')=='song' and not row.get('song')]
+
+def schedule(data, lookup, churchtools=False):
     text=decode(data); entries=[]
     for block in re.findall(r'^\s*item\s*\n(.*?)^\s*end\s*>?\s*$',text,re.M|re.S):
         props={}
