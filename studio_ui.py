@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.11.2."""
+"""Independent presentation UI for Worship Studio 0.11.3."""
 import copy
 import math
 import shutil
@@ -122,7 +122,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.11.2')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.11.3')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -175,10 +175,11 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.11.2  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.11.3  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
+        Action(header,'Neuer Ablauf',self.new_plan,p).pack(side='right',padx=4)
 
         # A short, task-focused navigation strip.
         toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=7);toolbar.grid(row=1,column=0,sticky='ew',pady=(0,14))
@@ -208,11 +209,6 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
         self.list=PlanBrowser(plan,self);self.list.pack(fill='both',expand=True)
         self.list.bind('<<ListboxSelect>>',self.select)
         bind_context(self.list.canvas,self.context_plan)
-        actions=tk.Frame(plan,bg=PANEL);actions.pack(fill='x',pady=(10,0))
-        for label,fn in [('↑',lambda:self.move(-1)),('↓',lambda:self.move(1)),('−',self.remove),('↶',self.undo)]:
-            Action(actions,label,fn,p,width=34).pack(side='left',padx=2)
-        Action(plan,'+ Überschrift',self.heading_dialog,p).pack(fill='x',pady=(8,0))
-        Action(plan,'+ Neuer Ablauf',self.new_plan,p).pack(fill='x',pady=(8,0))
 
         tk.Label(work,text='PRÄSENTATION',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
         title=tk.Label(work,textvariable=self.selection_title,bg=PANEL,fg=INK,font=('TkDefaultFont',19,'bold'),anchor='w',justify='left',wraplength=390)
@@ -326,7 +322,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.11.2',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.11.3',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
