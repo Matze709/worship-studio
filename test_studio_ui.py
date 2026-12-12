@@ -5,7 +5,7 @@ import app
 from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
 from workspace_style import palette, PlanBrowser
-from plan_groups import group_start, group_end, insertion_index, move_entry
+from plan_groups import group_start, group_end, insertion_index, move_entry, drag_entry, drag_boundary
 from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
@@ -62,6 +62,24 @@ class StudioFeatures(unittest.TestCase):
         self.assertEqual([r['title'] for r in rows],['Vorher','B','Text','A','Lied','Bild'])
         self.assertEqual(move_entry(rows,3,-1),1)
         self.assertEqual([r['title'] for r in rows],['Vorher','A','Lied','Bild','B','Text'])
+    def test_drag_entry(self):
+        rows=[{'kind':'note','title':'Vorher'},{'kind':'heading','title':'A'},{'kind':'song','title':'Lied'},{'kind':'image','title':'Bild'},{'kind':'heading','title':'B'},{'kind':'note','title':'Text'}]
+        live=rows[2]
+        self.assertEqual(drag_entry(rows,2,6),5)
+        self.assertIs(rows[5],live)
+        self.assertEqual(group_start(rows,5),3)
+        self.assertEqual(drag_entry(rows,5,2),2)
+        self.assertIs(rows[2],live)
+        self.assertEqual(drag_boundary(rows,1,0),1)
+        self.assertEqual(drag_entry(rows,1,6),3)
+        self.assertEqual([r['title'] for r in rows],['Vorher','B','Text','A','Lied','Bild'])
+        self.assertIs(rows[4],live)
+        self.assertEqual(drag_entry(rows,3,5),3)
+        self.assertEqual(drag_entry(rows,3,1),1)
+        self.assertEqual([r['title'] for r in rows],['Vorher','A','Lied','Bild','B','Text'])
+        self.assertEqual(drag_entry(rows,2,3),2)
+        self.assertEqual(drag_entry(rows,5,0),0)
+        self.assertEqual(rows[0]['title'],'Text')
     def test_edit_song(self):
         original={'metadata':{'Title':'Test','Unknown':'retain'},'sections':[{'label':'Vers 1','text':'alt'},{'label':'Chorus','text':'alt'}],'order':['Vers 1','Chorus']}
         sections=[{'label':'Vers 1','text':'neu'},{'label':'Refrain','text':'neu 2'}]

@@ -1,10 +1,10 @@
-"""Worship Studio 0.11.1 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.11.2 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
-from plan_groups import insertion_index, move_entry
+from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
 from song_folder import init_folder_index, scan_folder, library_entries
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version
@@ -60,7 +60,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.11.1 – Testversion')
+        r.title('Worship Studio 0.11.2 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -135,6 +135,13 @@ class App(StudioUI):
             import copy
             previous=copy.deepcopy(self.rows);j=move_entry(self.rows,i,d)
             if j!=i:self.undo_rows=previous;self.refresh(j)
+    def drag_move(self,i,slot):
+        import copy
+        previous=copy.deepcopy(self.rows)
+        j=drag_entry(self.rows,i,slot)
+        if j!=i:
+            self.undo_rows=previous;self.refresh(j)
+            self.status.set('Position verschoben · Live-Ausgabe unverändert')
     def route(self):
         i=self.idx()
         if i is not None:self.undo_rows=None;self.rows[i].update(outputs=[n for n,v in self.targets.items() if v.get()],heading=self.override.get(),theme=self.theme.get());self.autosave()
