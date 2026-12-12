@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+release/
+*.spec
+*.sqlite
+*.sng
+*.col
+.env
+*.zip
+*.exe
+*.dmg
