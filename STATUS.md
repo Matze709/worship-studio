@@ -1,6 +1,11 @@
-# Worship Studio 0.7 – interne Testversion
+# Worship Studio 0.8 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.8
+ChurchTools-Ablauf: Bei Schedule.col (auch in ZIP) werden alle Positionen außer Liedern und Bibelstellen zu farbigen, nicht projizierten Überschriften. Exakt gleiche Überschriften (Groß-/Kleinschreibung und Leerraum ignoriert) werden innerhalb eines zusammenhängenden Blocks von Überschriften zusammengefasst; Lieder und Bibelstellen bilden Blockgrenzen und bleiben vollständig erhalten, auch bei fehlender Lieddatei. Ursprüngliche Eigenschaften zusammengefasster Einträge bleiben in merged_properties erhalten. Menüpunkte Import > ChurchTools und SongBeamer unverändert erlauben die explizite Wahl des Importmodus. JSON-Pläne bleiben unverändert. Bestehende Pläne werden nicht automatisch umgeschrieben.
+
+Kupferfarbenes Nutzerlogo: eine prüfsummengeschützte 320px WebP-Ableitung des bereitgestellten Originals liegt in assets/logo.webp.b64. Build erzeugt PNG-Logo, Bildmarke, Windows-ICO, macOS-ICNS und Installationsgrafiken. Windows Setup, Programm-EXE, Verknüpfungen, App-Fenster und Über-Dialog sowie macOS-App erhalten die Bildmarke bzw. das Logo. Die Bildmarke ist für kleine Icons aus dem Original ausgeschnitten; keine neue Gestaltung. Benutzer können das Oberflächenlogo ausdrücklich ändern oder zurücksetzen. Bestehende lokale Logodateien werden nicht gelöscht; das neue Standardlogo hat bis zur nächsten ausdrücklichen Auswahl Vorrang. Das Logo wird nicht ungefragt auf Gottesdienstfolien eingeblendet. Build und tatsächliche Betriebssystemdarstellung noch zu prüfen.
 
 ## Neu in 0.7
 Liededitor per Rechtsklick im Ablauf, auf Folienkacheln und in der Liedbibliothek (auch per Bearbeiten-Schaltfläche). Einzelne Abschnitte, Metadaten und wiederholbare Abspielreihenfolge bearbeiten. Ablaufänderungen optional in der Bibliothek speichern; Originaldateien bleiben unverändert. Farbige Überschriften vor einem Programmpunkt einfügen, Text und Farben bearbeiten; standardmäßig nur Ablaufgliederung, optional projizierbare Folie mit Schriftgröße. Abschnittsbalken mit frei einstellbaren Farben für Vers, Refrain, Bridge, Pre-Chorus, Intro, Outro und Sonstige. Farben werden lokal gespeichert, ohne die Live-Ausgabe zu ändern. Tests ergänzt; Builds und Bedienung auf realen Systemen noch zu prüfen.
