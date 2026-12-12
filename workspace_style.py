@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, font as tkfont
 from editing_tools import safe_color
+from plan_groups import drag_boundary, group_end
 
 PALETTES={
     'light':dict(bg='#F3F5F7',panel='#FFFFFF',well='#F3F6F7',raised='#E9EEF0',
@@ -61,6 +62,7 @@ class PlanBrowser(tk.Frame):
         self.app=app;self.p=app.ui_palette;p=self.p
         super().__init__(parent,bg=p['panel'])
         self.items=[];self.selected=None;self.pending=None;self.row_height=56
+        self.drag_origin=None;self.drag_start=None;self.dragging=False;self.drop_slot=None;self.drag_pointer=None;self.drag_scroll=None;self.double_pending=False
         self.title_font=tkfont.Font(root=self,family='TkDefaultFont',size=11,weight='bold')
         self.meta_font=tkfont.Font(root=self,family='TkDefaultFont',size=9)
         self.canvas=tk.Canvas(self,bg=p['panel'],highlightthickness=0,takefocus=True,width=210,height=160,yscrollincrement=28)
@@ -69,13 +71,17 @@ class PlanBrowser(tk.Frame):
         self.canvas.bind('<Configure>',lambda e:self.schedule())
         self.canvas.bind('<Button-1>',self.click)
         self.canvas.bind('<Double-Button-1>',self.double)
+        self.canvas.bind('<B1-Motion>',self.drag_motion)
+        self.canvas.bind('<ButtonRelease-1>',self.drop)
+        self.canvas.bind('<Escape>',self.cancel_drag)
+        self.canvas.bind('<Destroy>',self.cancel_drag)
         self.canvas.bind('<Up>',lambda e:self.step(-1));self.canvas.bind('<Down>',lambda e:self.step(1))
         self.canvas.bind('<Return>',lambda e:self.app.go())
         self.canvas.bind('<MouseWheel>',self.wheel)
         self.canvas.bind('<Button-4>',lambda e:self.canvas.yview_scroll(-2,'units'))
         self.canvas.bind('<Button-5>',lambda e:self.canvas.yview_scroll(2,'units'))
     def delete(self,*a):
-        self.items.clear();self.selected=None;self.canvas.yview_moveto(0);self.schedule()
+        self.cancel_drag();self.items.clear();self.selected=None;self.canvas.yview_moveto(0);self.schedule()
     def insert(self,index,text):
         if index=='end':self.items.append(text)
         else:self.items.insert(int(index),text)
@@ -99,9 +105,62 @@ class PlanBrowser(tk.Frame):
         if not 0<=i<len(self.items):return False
         self.selection_set(i);self.see(i);self.event_generate('<<ListboxSelect>>');return True
     def click(self,e):
-        self.canvas.focus_set();self.choose(int(self.canvas.canvasy(e.y)//self.row_height))
+        self.cancel_drag();self.canvas.focus_set()
+        i=int(self.canvas.canvasy(e.y)//self.row_height)
+        if self.choose(i):
+            self.drag_origin=self.app.rows[i]
+            self.drag_start=(e.x,e.y)
+        return 'break'
     def double(self,e):
-        if self.choose(int(self.canvas.canvasy(e.y)//self.row_height)):self.app.go()
+        self.click(e);self.double_pending=self.drag_origin is not None
+        return 'break'
+    def source_index(self):
+        return next((i for i,row in enumerate(self.app.rows) if row is self.drag_origin),None)
+    def update_drop(self):
+        i=self.source_index()
+        if i is None or self.drag_pointer is None:self.drop_slot=None;return
+        x,y=self.drag_pointer
+        if not -24<=x<=self.canvas.winfo_width()+24:self.drop_slot=None;self.schedule();return
+        pos=self.canvas.canvasy(max(0,min(self.canvas.winfo_height(),y)))
+        slot=int((pos+self.row_height/2)//self.row_height)
+        self.drop_slot=drag_boundary(self.app.rows,i,slot)
+        self.schedule()
+    def scroll_drag(self):
+        self.drag_scroll=None
+        if not self.dragging or self.drag_pointer is None:return
+        x,y=self.drag_pointer;h=self.canvas.winfo_height()
+        if 0<=x<=self.canvas.winfo_width():
+            if y<24:self.canvas.yview_scroll(-1,'units')
+            elif y>h-24:self.canvas.yview_scroll(1,'units')
+        self.update_drop()
+        self.drag_scroll=self.after(75,self.scroll_drag)
+    def drag_motion(self,e):
+        if self.drag_origin is None or self.drag_start is None:return 'break'
+        if not self.dragging:
+            if max(abs(e.x-self.drag_start[0]),abs(e.y-self.drag_start[1]))<6:return 'break'
+            self.dragging=True;self.double_pending=False;self.canvas.configure(cursor='fleur')
+        self.drag_pointer=(e.x,e.y);self.update_drop()
+        if self.drag_scroll is None:self.drag_scroll=self.after(75,self.scroll_drag)
+        return 'break'
+    def drop(self,e):
+        if self.dragging:
+            self.drag_pointer=(e.x,e.y);self.update_drop()
+            i=self.source_index();slot=self.drop_slot
+            inside=0<=e.x<=self.canvas.winfo_width() and 0<=e.y<=self.canvas.winfo_height()
+            self.cancel_drag()
+            if inside and i is not None and slot is not None:self.app.guarded(lambda:self.app.drag_move(i,slot))
+        else:
+            activate=self.double_pending and self.drag_origin is not None
+            self.cancel_drag()
+            if activate:self.app.go()
+        return 'break'
+    def cancel_drag(self,e=None):
+        if self.drag_scroll is not None:
+            self.after_cancel(self.drag_scroll);self.drag_scroll=None
+        self.drag_origin=None;self.drag_start=None;self.dragging=False;self.drop_slot=None;self.drag_pointer=None;self.double_pending=False
+        if self.canvas.winfo_exists():
+            self.canvas.configure(cursor='');self.schedule()
+        return 'break'
     def step(self,d):
         if self.items:self.choose(max(0,min(len(self.items)-1,(self.selected if self.selected is not None else 0)+d)))
         return 'break'
@@ -120,8 +179,10 @@ class PlanBrowser(tk.Frame):
                 grouped=True
                 bg=safe_color(row.get('heading_bg'),'#E7D1B9');fg=safe_color(row.get('heading_fg'),'#51352A')
                 rounded(c,2,y+4,w-3,y+self.row_height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=2 if selected else 1)
-                c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,w-24),anchor='w',fill=fg,font=self.title_font)
+                c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,max(0,w-46)),anchor='w',fill=fg,font=self.title_font)
                 c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
+                for dx in (0,5):
+                    for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=fg,outline='')
                 continue
             indent=22 if grouped else 0
             error=row.get('kind')=='song' and not row.get('song')
@@ -132,8 +193,19 @@ class PlanBrowser(tk.Frame):
                 rounded(c,2+indent,y+2,w-3,y+self.row_height-3,10,fill=p['danger'] if error else p['selected'],outline=p['red'] if error and selected else '')
                 rounded(c,3+indent,y+10,7+indent,y+self.row_height-10,2,fill=p['red'] if error else p['accent'],outline='')
             c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=p['red'] if error else p['accent'] if selected else p['muted'],font=self.meta_font)
-            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,w-48-indent),anchor='w',fill=p['red'] if error else p['ink'],font=self.title_font)
+            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error else p['ink'],font=self.title_font)
             desc=names.get(row.get('kind'),'Eintrag')
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
-            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,w-48-indent),anchor='w',fill=p['red'] if error or row.get('warning') else p['muted'],font=self.meta_font)
+            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else p['muted'],font=self.meta_font)
+            for dx in (0,5):
+                for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
+        if self.dragging:
+            source=self.source_index()
+            if source is not None:
+                end=group_end(self.app.rows,source) if self.app.rows[source].get('kind')=='heading' else source+1
+                c.create_rectangle(2,source*self.row_height+2,w-3,end*self.row_height-2,outline=p['accent'],dash=(4,3),width=2)
+            if self.drop_slot is not None:
+                y=self.drop_slot*self.row_height
+                c.create_line(5,y+2,w-5,y+2,fill=p['accent'],width=3)
+                c.create_oval(2,y-2,10,y+6,fill=p['accent'],outline='')
