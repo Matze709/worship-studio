@@ -136,7 +136,9 @@ class EditingTools:
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
                 else:items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
-            elif row.get('kind')=='heading':items.append(('Bearbeiten','Überschrift bearbeiten …',lambda:self.heading_dialog(row)))
+            elif row.get('kind')=='heading':
+                items.append(('Bearbeiten','Überschrift bearbeiten …',lambda:self.heading_dialog(row)))
+                if 'imported_kind' in row:items.append(('Bearbeiten','Als Lied (.sng) zuordnen …',lambda:self.assign_song(row)))
             items.append(('Hinzufügen','Überschrift davor …',lambda:self.heading_dialog(before=row)))
         else:items.append(('Hinzufügen','Überschrift hinzufügen …',self.heading_dialog))
         items.extend([('Hinzufügen','Bild hinzufügen …',self.add_image),
@@ -178,7 +180,9 @@ class EditingTools:
             self.store(s)
             self.undo_rows=copy.deepcopy(self.rows)
             i=next(i for i,x in enumerate(self.rows) if x is row)
-            replacement=dict(row,song=s);replacement.pop('warning',None)
+            replacement=dict(row,kind='song',song=s);replacement.pop('warning',None)
+            if row.get('kind')=='heading':
+                for key in ('heading_bg','heading_fg','heading_size','project','imported_kind'):replacement.pop(key,None)
             replacement['resolved_file']=str(Path(p))
             self.rows[i]=replacement;self.refresh(i);self.status.set('Lieddatei zugeordnet · Live-Ausgabe unverändert')
         self.guarded(save)
