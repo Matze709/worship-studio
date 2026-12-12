@@ -1,6 +1,9 @@
-# Worship Studio 0.9.1 – interne Testversion
+# Worship Studio 0.9.2 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.9.2
+Build-Korrektur: abgeschnittenen regulären Ausdruck und fehlende Funktionsdefinitionen im ChurchTools-Importer wiederhergestellt. GitHub Actions auf Node.js-24-kompatible Versionen (checkout v6, setup-python v6, upload-artifact v6) aktualisiert; explizite Syntaxprüfung vor den unveränderten Funktionstests. Keine Änderungen an Benutzerdaten oder Bedienfunktionen. Erfolgreicher Plattform-Build noch zu bestätigen.
 
 ## Neu in 0.9.1
 Sicherheitsabfrage beim Beenden des Hauptprogramms, auch über die üblichen Tastenkürzel. Abbrechen ist voreingestellt; laufende Ausgabe, Kamera und Timer bleiben dabei unverändert. Erst nach Bestätigung werden Ablauf und Einstellungen gespeichert und die Anwendung geschlossen. Bei Speicherfehler bleibt sie geöffnet. Erzwungenes Beenden durch das Betriebssystem kann nicht verhindert werden. Tests ergänzt; Plattform-Build noch zu prüfen.
