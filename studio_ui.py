@@ -158,7 +158,7 @@ class StudioUI:
 
         # Compact top command strip. More space remains for actual slides.
         toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=8);toolbar.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,10))
-        for label,fn in [('Öffnen',self.open),('Speichern',self.save),('Lieder',self.library),('Bibelstelle',self.add_bible)]:
+        for label,fn in [('Öffnen',self.open),('Speichern',self.save),('Lieder',self.library),('Medien',self.media_library),('Bibelstelle',self.add_bible)]:
             ttk.Button(toolbar,text=label,command=fn).pack(side='left',padx=(0,5))
         def menu_button(label,items):
             button=ttk.Menubutton(toolbar,text=label)
@@ -270,18 +270,77 @@ class StudioUI:
         if self.undo_rows is None:return
         self.rows,self.undo_rows=self.undo_rows,None;self.refresh(0);self.status.set('Letzte Entfernung rückgängig gemacht')
 
+    def import_image(self,p):
+        from PIL import Image
+        src=Path(p)
+        if src.suffix.lower() not in IMAGE_SUFFIXES:raise ValueError('Bildformat nicht unterstützt')
+        with Image.open(src) as im:im.verify()
+        media=self.data_home/'media';media.mkdir(exist_ok=True)
+        dst=media/(uuid.uuid4().hex+src.suffix.lower());shutil.copy2(src,dst)
+        import json
+        meta=media/(dst.name+'.json')
+        meta.write_text(json.dumps({'title':src.stem},ensure_ascii=False),encoding='utf-8')
+        return dst
+    def media_title(self,p):
+        import json
+        meta=p.parent/(p.name+'.json')
+        try:return json.loads(meta.read_text(encoding='utf-8'))['title']
+        except (OSError,ValueError,KeyError,TypeError):
+            for row in self.rows:
+                if row.get('kind')=='image' and row.get('path')==str(p):return row.get('title',p.stem)
+            return p.stem
     def add_image(self):
         p=fd.askopenfilename(parent=self.r,title='Bild hinzufügen',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
         if not p:return
         def add():
-            from PIL import Image
-            src=Path(p)
-            if src.suffix.lower() not in IMAGE_SUFFIXES:raise ValueError('Bildformat nicht unterstützt')
-            with Image.open(src) as im:im.verify()
-            media=self.data_home/'media';media.mkdir(exist_ok=True)
-            dst=media/(uuid.uuid4().hex+src.suffix.lower());shutil.copy2(src,dst)
-            self.append({'title':src.stem,'kind':'image','path':str(dst)})
+            dst=self.import_image(p);self.append({'title':Path(p).stem,'kind':'image','path':str(dst)})
         self.guarded(add)
+    def media_library(self):
+        from PIL import Image,ImageTk,ImageOps
+        w=tk.Toplevel(self.r);w.title('Medienbibliothek');w.geometry('780x580')
+        w.columnconfigure(0,weight=1);w.rowconfigure(2,weight=1)
+        tk.Label(w,text='Lokale Medienbibliothek',bg=PANEL,fg=INK,font=('TkDefaultFont',17,'bold')).grid(row=0,column=0,sticky='w',padx=14,pady=12)
+        top=ttk.Frame(w,padding=(14,0,14,10));top.grid(row=1,column=0,sticky='ew')
+        query=tk.StringVar()
+        ttk.Label(top,text='Suchen').pack(side='left',padx=(0,8))
+        ttk.Entry(top,textvariable=query).pack(side='left',fill='x',expand=True)
+        holder=ttk.Frame(w,padding=(14,0,14,10));holder.grid(row=2,column=0,sticky='nsew')
+        canvas=tk.Canvas(holder,bg=WELL,highlightthickness=0)
+        canvas.pack(side='left',fill='both',expand=True)
+        scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y')
+        canvas.configure(yscrollcommand=scroll.set)
+        grid=ttk.Frame(canvas)
+        win=canvas.create_window(0,0,anchor='nw',window=grid)
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+        grid.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        photos=[]
+        def add(p):
+            self.append({'title':self.media_title(p),'kind':'image','path':str(p)});w.destroy()
+        def refresh(*args):
+            for child in grid.winfo_children():child.destroy()
+            photos.clear()
+            media=self.data_home/'media';media.mkdir(exist_ok=True)
+            files=sorted((p for p in media.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES),key=lambda p:self.media_title(p).casefold())
+            files=[p for p in files if query.get().casefold() in self.media_title(p).casefold()]
+            if not files:ttk.Label(grid,text='Noch keine passenden Bilder vorhanden.').grid(row=0,column=0,padx=12,pady=18)
+            for i,p in enumerate(files):
+                try:
+                    with Image.open(p) as im:
+                        im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((200,110))
+                        photo=ImageTk.PhotoImage(im,master=w)
+                except Exception:continue
+                photos.append(photo)
+                button=ttk.Button(grid,text=self.media_title(p)[:32],image=photo,compound='top',command=lambda p=p:add(p))
+                button.grid(row=i//3,column=i%3,sticky='nsew',padx=5,pady=5)
+            for i in range(3):grid.columnconfigure(i,weight=1)
+        def imp():
+            paths=fd.askopenfilenames(parent=w,title='Bilder importieren',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
+            for p in paths:self.import_image(p)
+            refresh()
+        bottom=ttk.Frame(w,padding=(14,0,14,12));bottom.grid(row=3,column=0,sticky='ew')
+        ttk.Button(bottom,text='Bilder importieren',command=lambda:self.guarded(imp),style='Accent.TButton').pack(side='left')
+        ttk.Label(bottom,text='Bild anklicken, um es zum Ablauf hinzuzufügen.').pack(side='right')
+        query.trace_add('write',refresh);refresh()
 
     def add_countdown(self):
         n=sd.askinteger('Countdown','Dauer in Minuten',initialvalue=5,minvalue=1,maxvalue=1440,parent=self.r)
