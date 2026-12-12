@@ -238,7 +238,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
         # Keep the actual output visually distinct from the operator workspace.
         monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(4,weight=1)
-        tk.Label(monitor,text='Live-Ausgabe',bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold')).grid(row=0,column=0,sticky='w',pady=(0,10))
+        self.live_monitor_title=tk.StringVar(value='Live · '+self.output_name(self.monitor_output))
+        tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=0,column=0,sticky='w',pady=(0,10))
         self.live=SlideSurface(monitor,preview=True,width=245,height=115);self.live.grid(row=1,column=0,sticky='nsew');self.live.clear()
         tk.Label(monitor,textvariable=self.live_name,bg=PANEL,fg=GREEN,anchor='w',wraplength=240,justify='left').grid(row=2,column=0,sticky='ew',pady=(7,12))
         tk.Label(monitor,text='VORSCHAU',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
