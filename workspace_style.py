@@ -1,6 +1,7 @@
 """Visual primitives for the independent Worship Studio workspace."""
 import tkinter as tk
 from tkinter import ttk, font as tkfont
+from editing_tools import safe_color
 
 PALETTES={
     'light':dict(bg='#F3F5F7',panel='#FFFFFF',well='#F3F6F7',raised='#E9EEF0',
@@ -114,6 +115,12 @@ class PlanBrowser(tk.Frame):
         names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium'}
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=i*self.row_height;selected=self.selected==i
+            if row.get('kind')=='heading':
+                bg=safe_color(row.get('heading_bg'),'#E7D1B9');fg=safe_color(row.get('heading_fg'),'#51352A')
+                rounded(c,2,y+4,w-3,y+self.row_height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=2 if selected else 1)
+                c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,w-24),anchor='w',fill=fg,font=self.title_font)
+                c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
+                continue
             if selected:
                 rounded(c,2,y+2,w-3,y+self.row_height-3,10,fill=p['selected'],outline='')
                 rounded(c,3,y+10,7,y+self.row_height-10,2,fill=p['accent'],outline='')

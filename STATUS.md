@@ -1,6 +1,9 @@
-# Worship Studio 0.6 – interne Testversion
+# Worship Studio 0.7 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.7
+Liededitor per Rechtsklick im Ablauf, auf Folienkacheln und in der Liedbibliothek (auch per Bearbeiten-Schaltfläche). Einzelne Abschnitte, Metadaten und wiederholbare Abspielreihenfolge bearbeiten. Ablaufänderungen optional in der Bibliothek speichern; Originaldateien bleiben unverändert. Farbige Überschriften vor einem Programmpunkt einfügen, Text und Farben bearbeiten; standardmäßig nur Ablaufgliederung, optional projizierbare Folie mit Schriftgröße. Abschnittsbalken mit frei einstellbaren Farben für Vers, Refrain, Bridge, Pre-Chorus, Intro, Outro und Sonstige. Farben werden lokal gespeichert, ohne die Live-Ausgabe zu ändern. Tests ergänzt; Builds und Bedienung auf realen Systemen noch zu prüfen.
 
 ## Neu in 0.6
 Eigenständige helle Oberfläche mit Weiß, kühlem Grau und Petrol; optionaler dunkler Graphitmodus (Umschalten beim nächsten Start); größere Typografie, abgerundete Folienkacheln und Hauptaktionen, zweizeilige Ablaufpositionen, verschiebbare Trennleisten, kompakte Navigation und eine gemeinsame Live-Steuerungsleiste. Neue Präsentationsvorlagen Studio, Küstenlicht und Sandstein; alte Vorlagen und Benutzerdaten bleiben erhalten. Tests und Builds müssen erfolgreich abgeschlossen werden; keine Freigabe für produktive Gottesdienste.

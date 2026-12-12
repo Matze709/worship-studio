@@ -8,13 +8,14 @@ import uuid
 from pathlib import Path
 from slide_browser import SlideBrowser
 from workspace_style import palette, Action, PlanBrowser
+from editing_tools import EditingTools, bind_context
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
 BG='#101019'; PANEL='#191925'; WELL='#12121d'; RAISED='#26263a'
 EDGE='#34344a'; INK='#f4f3fc'; MUTED='#a5a5bf'; ACCENT='#795be8'; ACTIVE='#6548ca'
 GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
-KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM'}
+KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
 def slide_heading(kind, override, default):
@@ -26,6 +27,7 @@ def check_plan(rows, resolve_bible, key):
     for i,row in enumerate(rows):
         kind=row.get('kind')
         try:
+            if kind=='heading' and not row.get('project',False):continue
             if row.get('warning'): raise ValueError(row['warning'])
             if kind=='song':
                 s=row.get('song')
@@ -106,14 +108,14 @@ class SlideSurface(tk.Canvas):
         # Keep the named font alive for the lifetime of the canvas item.
         self.render_font=font
 
-class StudioUI:
+class StudioUI(EditingTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.6')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.7')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -164,7 +166,7 @@ class StudioUI:
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.6  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.7  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -179,8 +181,8 @@ class StudioUI:
             menu=tk.Menu(button,tearoff=False)
             for name,fn in items:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
-        menu_button(toolbar,'Einrichten',[('Bildschirme',self.settings),('Präsentationsdesign',self.design),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'Einrichten',[('Bildschirme',self.settings),('Präsentationsdesign',self.design),('Abschnittsfarben',self.section_color_settings),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo)])
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
 
         # Resizable workspace, with the content as the main visual focus.
@@ -194,9 +196,11 @@ class StudioUI:
         tk.Label(plan,textvariable=self.plan_count,bg=PANEL,fg=MUTED).pack(anchor='w',pady=(3,14))
         self.list=PlanBrowser(plan,self);self.list.pack(fill='both',expand=True)
         self.list.bind('<<ListboxSelect>>',self.select)
+        bind_context(self.list.canvas,self.context_plan)
         actions=tk.Frame(plan,bg=PANEL);actions.pack(fill='x',pady=(10,0))
         for label,fn in [('↑',lambda:self.move(-1)),('↓',lambda:self.move(1)),('−',self.remove),('↶',self.undo)]:
             Action(actions,label,fn,p,width=34).pack(side='left',padx=2)
+        Action(plan,'+ Überschrift',self.heading_dialog,p).pack(fill='x',pady=(8,0))
         Action(plan,'+ Neuer Ablauf',self.new_plan,p).pack(fill='x',pady=(8,0))
 
         tk.Label(work,text='PRÄSENTATION',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
@@ -204,11 +208,13 @@ class StudioUI:
         title.pack(fill='x',pady=(4,0));work.bind('<Configure>',lambda e:title.configure(wraplength=max(180,e.width-36)))
         h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
         tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
+        Action(h,'Bearbeiten',self.edit_selected,p,height=30).pack(side='left',padx=6)
         self.slide_mode=tk.StringVar(value='Kacheln')
         for label,mode in [('Liste','list'),('Kacheln','grid')]:
             ttk.Radiobutton(h,text=label,value=label,variable=self.slide_mode,command=lambda m=mode:self.parts.set_mode(m)).pack(side='right',padx=3)
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
         self.parts.bind('<<ListboxSelect>>',self.preview_slide)
+        for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
         zoom=tk.Frame(work,bg=PANEL);zoom.pack(fill='x',pady=(12,0))
         tk.Label(zoom,text='Kachelgröße',bg=PANEL,fg=MUTED).pack(side='left')
         self.zoom=tk.DoubleVar(value=200)
@@ -243,6 +249,14 @@ class StudioUI:
         self.r.bind('<Control-z>',lambda e:self.undo())
         if sys.platform=='darwin':
             self.r.bind('<Command-o>',lambda e:self.open());self.r.bind('<Command-s>',lambda e:self.save());self.r.bind('<Command-z>',lambda e:self.undo())
+
+    def edit_selected(self):
+        i=self.idx()
+        if i is None:return
+        row=self.rows[i]
+        if row.get('song'):self.edit_existing(row)
+        elif row.get('kind')=='heading':self.heading_dialog(row)
+        else:self.status.set('Wähle ein Lied oder eine Überschrift zum Bearbeiten')
 
     def switch_appearance(self):
         mode='dark' if self.appearance=='light' else 'light'

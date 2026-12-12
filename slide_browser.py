@@ -6,13 +6,7 @@ from pathlib import Path
 from workspace_style import rounded, ellipsis
 from tkinter import font as tkfont
 
-def section_color(label):
-    label=label.casefold().strip()
-    if label.startswith(('refrain','chorus')):return '#BB7650'
-    if label.startswith(('bridge','brücke','zwischenspiel')):return '#8B6AB0'
-    if label.startswith(('intro','outro','tag','schluss')):return '#218674'
-    if label.startswith(('vers','strophe')):return '#3987A7'
-    return '#78909B'
+from editing_tools import section_color, contrast
 
 def grid_metrics(width, target):
     cols=max(1,int((max(1,width)-12)/(target+12)))
@@ -171,7 +165,8 @@ class SlideBrowser(tk.Frame):
                     if bounds and bounds[3]-bounds[1]<=rh-66:break
                 if bounds and bounds[3]-bounds[1]>rh-66:
                     c.itemconfigure(item,text=t[:80]+'…')
-            c.create_oval(x+11,bottom+12,x+20,bottom+21,fill=section_color(h),outline='',tags=tag)
+            bar=section_color(h,self.app.cfg.get('section_colors',{}))
+            rounded(c,x+6,bottom+5,x+tile-6,y+rh-6,7,fill=bar,outline='',tags=tag)
             label=f'{i+1:02d}  {h or "Folie"}'
             if live:label+=' · LIVE'
-            c.create_text(x+27,bottom+17,anchor='w',text=ellipsis(label,self.label_font,max(1,tile-35)),fill=p['green'] if live else p['ink'],font=self.label_font,tags=tag)
+            c.create_text(x+13,bottom+20,anchor='w',text=ellipsis(label,self.label_font,max(1,tile-26)),fill=contrast(bar),font=self.label_font,tags=tag)
