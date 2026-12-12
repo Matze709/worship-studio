@@ -11,10 +11,14 @@ on:
     paths:
       - '**.py'
       - 'packaging/**'
+      - 'assets/**'
       - 'requirements-build.txt'
       - '.github/workflows/installers.yml'
 permissions:
   contents: read
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-2022
@@ -41,7 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Worship-Studio-Setup-0.3-Windows-x64
+          name: Worship-Studio-Setup-0.4-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30
@@ -63,10 +67,10 @@ jobs:
           mkdir -p staging release
           ditto 'dist/Worship Studio.app' 'staging/Worship Studio.app'
           ln -s /Applications staging/Applications
-          hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO 'release/Worship-Studio-0.3-macOS.dmg'
+          hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO 'release/Worship-Studio-0.4-macOS.dmg'
       - uses: actions/upload-artifact@v4
         with:
-          name: Worship-Studio-0.3-macOS
+          name: Worship-Studio-0.4-macOS
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 30
