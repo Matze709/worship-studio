@@ -1,6 +1,9 @@
-# Worship Studio 0.10.1 – interne Testversion
+# Worship Studio 0.10.2 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.10.2
+Versnummern werden direkt vor dem Bibeltext auf jeder Präsentationsfolie angezeigt, einschließlich Kacheln, Vorschau, Beamer, Stage und Zusatzausgabe. Bestehende Bibelübersetzungen und gespeicherte Referenzen werden unverändert weiterverwendet; keine Datenmigration oder erneuter XML-Import nötig. Regressionstests für Einzelvers, Versbereich, Kapitel und explizite Übersetzung ergänzt.
 
 ## Neu in 0.10.1
 Bibel-XML-Import für Zefania und nummerierte book/chapter/verse-Dateien. Übersetzungsname wird aus Metadaten vorgeschlagen; Rechtehinweise werden lokal erhalten. Import vollständig in bestehender library.sqlite gespeichert, Standardübersetzung sofort in settings.json gesichert; beim Start wird eine installierte Übersetzung gewählt, falls die vorherige fehlt. Ersetzen nur mit Bestätigung und transaktionalem Rollback. Lokaler Test mit der bereitgestellten Schlachter-2000-Datei: 66 Bücher, 1189 XML-Kapitel (davon 1 leer), 31150 Verse, erneutes Öffnen der Datenbank und Versabfrage erfolgreich. Originaldatei und Bibeltexte werden nicht ins Repository übernommen. Synthetische Regressionstests ergänzt. Installer-Build noch zu bestätigen.
