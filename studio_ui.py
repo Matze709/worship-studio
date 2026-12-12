@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.11.3."""
+"""Independent presentation UI for Worship Studio 0.12."""
 import copy
 import math
 import shutil
@@ -10,6 +10,7 @@ from slide_browser import SlideBrowser
 from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
+from display_tools import DisplayTools
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
 import tkinter as tk
@@ -115,14 +116,14 @@ class SlideSurface(tk.Canvas):
         # Keep the named font alive for the lifetime of the canvas item.
         self.render_font=font
 
-class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
+class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.11.3')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.12')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -175,7 +176,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.11.3  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.12  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -193,7 +194,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
             button.configure(menu=menu);button.pack(side='left',padx=4)
         menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         menu_button(toolbar,'Import',[('ChurchTools (Überschriften)',lambda:self.open(True)),('SongBeamer unverändert',lambda:self.open(False))])
-        menu_button(toolbar,'Einrichten',[('Bildschirme',self.settings),('Präsentationsdesign',self.design),('Abschnittsfarben',self.section_color_settings),('Bibelmodule',self.modules),('Eigenes Logo',self.choose_logo),('Standardlogo wiederherstellen',self.reset_logo),('Über Worship Studio',self.about)])
+        Action(toolbar,'Einstellungen',self.software_settings,p).pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
 
         # Resizable workspace, with the content as the main visual focus.
@@ -224,9 +225,17 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
         for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
         zoom=tk.Frame(work,bg=PANEL);zoom.pack(fill='x',pady=(12,0))
         tk.Label(zoom,text='Kachelgröße',bg=PANEL,fg=MUTED).pack(side='left')
-        self.zoom=tk.DoubleVar(value=200)
-        ttk.Scale(zoom,from_=140,to=320,variable=self.zoom,command=self.parts.set_size).pack(side='left',fill='x',expand=True,padx=10)
-        self.parts.set_size(200)
+        sizes={'Klein':140,'Mittel':200,'Groß':300}
+        initial=self.cfg.get('tile_size','Mittel')
+        self.tile_size=tk.StringVar(value=initial if initial in sizes else 'Mittel')
+        self.tile_checks={name:tk.BooleanVar(value=name==self.tile_size.get()) for name in sizes}
+        def choose_size(name):
+            self.tile_size.set(name)
+            for key,check in self.tile_checks.items():check.set(key==name)
+            self.parts.set_size(sizes[name]);self.cfg['tile_size']=name;self.prefs()
+        for name,check in self.tile_checks.items():
+            ttk.Checkbutton(zoom,text=name,variable=check,command=lambda name=name:choose_size(name)).pack(side='left',padx=6)
+        self.parts.set_size(sizes[self.tile_size.get()])
         tk.Label(work,text='Ein Klick bereitet vor. Doppelklick sendet live.',bg=PANEL,fg=MUTED,anchor='w').pack(fill='x',pady=(8,0))
 
         # Keep the actual output visually distinct from the operator workspace.
@@ -322,7 +331,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools):
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.11.3',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.12',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
