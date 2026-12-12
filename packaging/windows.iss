@@ -1,0 +1,29 @@
+#define AppName "Worship Studio"
+#define AppVersion "0.3"
+[Setup]
+AppId=WorshipStudio.Prototype
+AppName={#AppName}
+AppVersion={#AppVersion}
+DefaultDirName={localappdata}\Programs\Worship Studio
+DefaultGroupName={#AppName}
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\release
+OutputBaseFilename=Worship-Studio-Setup-0.3-Windows-x64
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+UninstallDisplayIcon={app}\Worship Studio.exe
+[Languages]
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+[Tasks]
+Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"; Flags: unchecked
+[Files]
+Source: "..\dist\Worship Studio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+[Icons]
+Name: "{autoprograms}\Worship Studio"; Filename: "{app}\Worship Studio.exe"
+Name: "{autodesktop}\Worship Studio"; Filename: "{app}\Worship Studio.exe"; Tasks: desktopicon
+[Run]
+Filename: "{app}\Worship Studio.exe"; Description: "Worship Studio starten"; Flags: nowait postinstall skipifsilent
