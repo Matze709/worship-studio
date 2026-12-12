@@ -66,7 +66,7 @@ def churchtools_headings(entries):
         if key in seen:
             seen[key].setdefault('merged_properties',[]).append(row.get('properties',{}))
             continue
-        row.update(kind='heading',title=title,project=False,outputs=[],
+        row.update(kind='heading',title=title,project=False,outputs=['Beamer'],
                    heading_bg='#E7D1B9',heading_fg='#51352A',heading_size=56,
                    imported_kind=entry['kind'])
         row.pop('warning',None)
