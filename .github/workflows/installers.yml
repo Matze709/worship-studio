@@ -88,7 +88,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.9.3' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          lipo -verify_arch "$ARCH" "$APP/Contents/MacOS/Worship Studio"
+          lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
           mkdir -p staging release
           ditto "$APP" 'staging/Worship Studio.app'
           ln -s /Applications staging/Applications
