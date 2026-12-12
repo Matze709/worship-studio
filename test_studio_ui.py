@@ -5,8 +5,27 @@ import app
 from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
 from workspace_style import palette, PlanBrowser
+from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_edit_song(self):
+        original={'metadata':{'Title':'Test','Unknown':'retain'},'sections':[{'label':'Vers 1','text':'alt'},{'label':'Chorus','text':'alt'}],'order':['Vers 1','Chorus']}
+        sections=[{'label':'Vers 1','text':'neu'},{'label':'Refrain','text':'neu 2'}]
+        result=validate_song(original,{'Title':'Test'},sections,['Refrain','Vers 1','Refrain'],app.section_key)
+        self.assertEqual(result['order'],['Refrain','Vers 1','Refrain'])
+        self.assertEqual(result['metadata']['Unknown'],'retain')
+        self.assertEqual(original['sections'][0]['text'],'alt')
+        with self.assertRaises(ValueError):validate_song(original,{'Title':'Test'},sections,['Fehlt'],app.section_key)
+        with self.assertRaises(ValueError):validate_song(original,{'Title':'Test'},sections+[{'label':'Chorus','text':'x'}],['Refrain'],app.section_key)
+    def test_section_colors(self):
+        self.assertEqual(section_category('Pre-Chorus'),'prechorus')
+        self.assertEqual(section_color('Chorus',{'chorus':'#123456'}),'#123456')
+        self.assertEqual(section_color('Refrain',{'chorus':'invalid'}),section_color('Refrain'))
+        self.assertEqual(contrast('#FFFFFF'),'#111111')
+        self.assertEqual(contrast('#000000'),'#FFFFFF')
+    def test_heading_preflight(self):
+        self.assertEqual(check_plan([{'kind':'heading','title':'Lobpreis','project':False,'outputs':[]}],lambda x:[],app.section_key),[])
+        self.assertEqual(len(check_plan([{'kind':'heading','title':'Lobpreis','project':True,'outputs':[]}],lambda x:[],app.section_key)),1)
     def test_appearance(self):
         light,dark=palette('light'),palette('dark')
         self.assertNotEqual(light['bg'],dark['bg'])
@@ -56,6 +75,17 @@ class StudioFeatures(unittest.TestCase):
                     a.append({'title':'Second','kind':'note','outputs':['Beamer']})
                     self.assertEqual(a.preview.payload[1],'Second')
                     self.assertEqual(a.live.payload[1],'First')
+                    a.append({'kind':'heading','title':'Nur Ablauf','project':False,'outputs':[]})
+                    self.assertEqual(a.slides,[])
+                    a.go()
+                    self.assertEqual(a.live.payload[1],'First')
+                    a.append({'kind':'heading','title':'Titel','project':True,'outputs':['Beamer'],'heading_bg':'#123456','heading_fg':'#FFFFFF','heading_size':60})
+                    self.assertEqual(a.preview.payload[1],'Titel')
+                    self.assertEqual(a.preview.payload[2],'#123456')
+                    self.assertEqual(a.live.payload[1],'First')
+                    a.cfg['section_colors']={'chorus':'#123456'}
+                    a.prefs()
+                    self.assertEqual(app.load_json(Path(d)/'settings.json',{})['section_colors']['chorus'],'#123456')
                     a.black()
                     self.assertIsNone(a.parts.live_row)
                     self.assertEqual(a.live.payload[1],'')
