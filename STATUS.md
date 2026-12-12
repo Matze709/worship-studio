@@ -1,6 +1,9 @@
-# Worship Studio 0.11.3 – interne Testversion
+# Worship Studio 0.12 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.12
+Zentrale Einstellungen statt Einrichten-Menü. Bildschirm-/Beamerauswahl über native Windows-Monitor-API bzw. macOS NSScreen; Name, Auflösung und Desktopposition, Aktualisieren, getrennte persistente Zuordnung für Beamer/Stage/Zusatz, manuelle Fensterposition als Alternative. Automatisches randloses Anzeigen auf zugeordnetem Display bei nächster Ausgabe; bei nicht verbundenem Ziel keine neue Live-Ausgabe auf einem anderen Bildschirm. Schutz vor doppelter Zuordnung und Warnung bei Hauptbildschirm. Kachelgrößen Klein (140), Mittel (200), Groß (300) als exklusiv auswählbare Checkboxen; Auswahl lokal gespeichert. Tests ergänzt. Hardware, DPI, Anordnung mehrerer Monitore und tatsächliche Darstellung müssen auf Zielsystemen geprüft werden.
 
 ## Neu in 0.11.3
 Beim Öffnen eines Ablaufs werden nicht aufgelöste Lieder vor dem Fehlerdialog im verknüpften Liederordner gesucht (Index wird zuvor aktualisiert). Eindeutiger relativer Pfad, Dateiname oder exakter Titel/Dateistamm, einschließlich bekannter Standard-Arrangement-Endung; keine unscharfe Zuordnung, mehrdeutige Treffer bleiben Fehler. Bei nicht erreichbarem Ordner steht der letzte Index zur Verfügung. Bereits vorhandene Lieder bleiben unverändert. Rechtsklick bietet erneute Ordnersuche. Untere Ablauf-Schaltflächen entfernt; Neuer Ablauf neben Ablauf öffnen im oberen Kopfbereich. Überschrift hinzufügen über Hauptmenü oder Kontextmenü, Löschen/Rückgängig im Kontextmenü; Tastatur-Undo bleibt erhalten. Regressionstest ergänzt; Plattform-Build und visuelle Bedienung noch zu bestätigen.
