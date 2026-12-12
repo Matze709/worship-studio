@@ -1,0 +1,124 @@
+"""Visual primitives for the independent Worship Studio workspace."""
+import tkinter as tk
+from tkinter import ttk, font as tkfont
+
+PALETTES={
+    'light':dict(bg='#F3F5F7',panel='#FFFFFF',well='#F3F6F7',raised='#E9EEF0',
+                 edge='#DCE4E7',ink='#142B35',muted='#526A73',accent='#087F83',
+                 active='#076669',selected='#DDF3EF',green='#08755E',
+                 red='#AE344B',danger='#FBE9ED',danger_hover='#F5D4DD',white='#FFFFFF'),
+    'dark':dict(bg='#10191E',panel='#18252C',well='#142127',raised='#23363E',
+                edge='#344951',ink='#EEF6F5',muted='#A3B9C1',accent='#15868A',
+                active='#107276',selected='#244C50',green='#76DEB9',
+                red='#FFA6B6',danger='#493039',danger_hover='#62404B',white='#FFFFFF')
+}
+
+def palette(mode):
+    return dict(PALETTES.get(mode,PALETTES['light']))
+
+def rounded(c,x1,y1,x2,y2,r=10,**kw):
+    r=min(r,(x2-x1)/2,(y2-y1)/2)
+    return c.create_polygon(x1+r,y1,x2-r,y1,x2,y1,x2,y1+r,x2,y2-r,x2,y2,
+        x2-r,y2,x1+r,y2,x1,y2,x1,y2-r,x1,y1+r,x1,y1,
+        smooth=True,splinesteps=20,**kw)
+
+def ellipsis(text,font,width):
+    if font.measure(text)<=width:return text
+    if width<=font.measure('…'):return ''
+    while text and font.measure(text+'…')>width:text=text[:-1]
+    return text+'…'
+
+class Action(tk.Canvas):
+    """Rounded, keyboard-operable toolbar/control button."""
+    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36):
+        super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,takefocus=True,height=height,cursor='hand2')
+        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False
+        self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold' if variant=='primary' else 'normal')
+        self.configure(width=width or self.f.measure(text)+30)
+        self.bind('<Configure>',lambda e:self.draw())
+        self.bind('<Enter>',lambda e:self.set_hover(True));self.bind('<Leave>',lambda e:self.set_hover(False))
+        self.bind('<FocusIn>',lambda e:self.set_focus(True));self.bind('<FocusOut>',lambda e:self.set_focus(False))
+        self.bind('<Button-1>',self.press)
+        self.bind('<Return>',self.press);self.bind('<space>',self.press)
+    def set_hover(self,b):self.hover=b;self.draw()
+    def set_focus(self,b):self.focused=b;self.draw()
+    def press(self,e=None):
+        self.focus_set();self.command();return 'break'
+    def draw(self):
+        self.delete('all');w=self.winfo_width();h=self.winfo_height()
+        if w<4 or h<4:return
+        p=self.p
+        if self.variant=='primary':bg=p['active'] if self.hover else p['accent'];fg=p['white']
+        elif self.variant=='danger':bg=p['danger_hover'] if self.hover else p['danger'];fg=p['red']
+        else:bg=p['raised'] if self.hover else p['well'];fg=p['ink']
+        rounded(self,2,2,w-2,h-2,9,fill=bg,outline=p['accent'] if self.focused else bg,width=2 if self.focused else 1)
+        self.create_text(w/2,h/2,text=self.text,fill=fg,font=self.f)
+
+class PlanBrowser(tk.Frame):
+    """Large, readable service-plan rows; compatible with existing selection API."""
+    def __init__(self,parent,app):
+        self.app=app;self.p=app.ui_palette;p=self.p
+        super().__init__(parent,bg=p['panel'])
+        self.items=[];self.selected=None;self.pending=None;self.row_height=56
+        self.title_font=tkfont.Font(root=self,family='TkDefaultFont',size=11,weight='bold')
+        self.meta_font=tkfont.Font(root=self,family='TkDefaultFont',size=9)
+        self.canvas=tk.Canvas(self,bg=p['panel'],highlightthickness=0,takefocus=True,width=210,height=160,yscrollincrement=28)
+        sb=ttk.Scrollbar(self,orient='vertical',command=self.canvas.yview)
+        sb.pack(side='right',fill='y');self.canvas.pack(side='left',fill='both',expand=True);self.canvas.configure(yscrollcommand=sb.set)
+        self.canvas.bind('<Configure>',lambda e:self.schedule())
+        self.canvas.bind('<Button-1>',self.click)
+        self.canvas.bind('<Double-Button-1>',self.double)
+        self.canvas.bind('<Up>',lambda e:self.step(-1));self.canvas.bind('<Down>',lambda e:self.step(1))
+        self.canvas.bind('<Return>',lambda e:self.app.go())
+        self.canvas.bind('<MouseWheel>',self.wheel)
+        self.canvas.bind('<Button-4>',lambda e:self.canvas.yview_scroll(-2,'units'))
+        self.canvas.bind('<Button-5>',lambda e:self.canvas.yview_scroll(2,'units'))
+    def delete(self,*a):
+        self.items.clear();self.selected=None;self.canvas.yview_moveto(0);self.schedule()
+    def insert(self,index,text):
+        if index=='end':self.items.append(text)
+        else:self.items.insert(int(index),text)
+        self.schedule()
+    def curselection(self):return () if self.selected is None else (self.selected,)
+    def selection_set(self,index,*a):
+        i=int(index)
+        if 0<=i<len(self.items):self.selected=i;self.schedule()
+    def selection_clear(self,*a):self.selected=None;self.schedule()
+    def see(self,index):
+        total=max(1,len(self.items)*self.row_height+4);top=int(index)*self.row_height
+        pos=self.canvas.canvasy(0);h=self.canvas.winfo_height()
+        if top<pos:self.canvas.yview_moveto(top/total)
+        elif top+self.row_height>pos+h:self.canvas.yview_moveto(max(0,(top+self.row_height-h)/total))
+    def schedule(self):
+        if self.pending is None:self.pending=self.after_idle(self.render)
+    def wheel(self,e):
+        if e.delta:self.canvas.yview_scroll(-max(1,abs(e.delta)//120)*(1 if e.delta>0 else -1),'units')
+        return 'break'
+    def choose(self,i):
+        if not 0<=i<len(self.items):return False
+        self.selection_set(i);self.see(i);self.event_generate('<<ListboxSelect>>');return True
+    def click(self,e):
+        self.canvas.focus_set();self.choose(int(self.canvas.canvasy(e.y)//self.row_height))
+    def double(self,e):
+        if self.choose(int(self.canvas.canvasy(e.y)//self.row_height)):self.app.go()
+    def step(self,d):
+        if self.items:self.choose(max(0,min(len(self.items)-1,(self.selected if self.selected is not None else 0)+d)))
+        return 'break'
+    def render(self):
+        self.pending=None;c=self.canvas;c.delete('all');w=c.winfo_width();p=self.p
+        if w<35:return
+        c.configure(scrollregion=(0,0,w,max(c.winfo_height(),len(self.items)*self.row_height+4)))
+        if not self.items:
+            c.create_text(w/2,50,text='Noch kein Ablauf',fill=p['muted'],font=self.meta_font)
+            return
+        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium'}
+        for i,row in enumerate(self.app.rows[:len(self.items)]):
+            y=i*self.row_height;selected=self.selected==i
+            if selected:
+                rounded(c,2,y+2,w-3,y+self.row_height-3,10,fill=p['selected'],outline='')
+                rounded(c,3,y+10,7,y+self.row_height-10,2,fill=p['accent'],outline='')
+            c.create_text(15,y+17,text=f'{i+1:02d}',anchor='w',fill=p['accent'] if selected else p['muted'],font=self.meta_font)
+            c.create_text(40,y+17,text=ellipsis(row.get('title',''),self.title_font,w-48),anchor='w',fill=p['ink'],font=self.title_font)
+            desc=names.get(row.get('kind'),'Eintrag')
+            if row.get('warning'):desc+=' · Hinweis'
+            c.create_text(40,y+37,text=desc,anchor='w',fill=p['red'] if row.get('warning') else p['muted'],font=self.meta_font)
