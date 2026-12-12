@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-Setup-0.9.2-Windows-x64
+          name: Worship-Studio-Setup-0.9.3-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30
@@ -85,7 +85,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --hidden-import PIL.ImageTk app.py
           APP='dist/Worship Studio.app'
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.9.2' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.9.3' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo -verify_arch "$ARCH" "$APP/Contents/MacOS/Worship Studio"
@@ -94,12 +94,12 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.9.2-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.9.3-macOS-${ARCH}.dmg"
           hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"
           hdiutil verify "$DMG"
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-0.9.2-macOS-${{ matrix.arch }}
+          name: Worship-Studio-0.9.3-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 30
