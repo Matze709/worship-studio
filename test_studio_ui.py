@@ -5,9 +5,21 @@ import app
 from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
 from workspace_style import palette, PlanBrowser
+from plan_groups import group_start, group_end, insertion_index, move_entry
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_grouping(self):
+        rows=[{'kind':'note','title':'Vorher'},{'kind':'heading','title':'A'},{'kind':'song','title':'Lied'},{'kind':'image','title':'Bild'},{'kind':'heading','title':'B'},{'kind':'note','title':'Text'}]
+        self.assertIsNone(group_start(rows,0))
+        self.assertEqual(group_start(rows,3),1)
+        self.assertEqual(group_end(rows,1),4)
+        self.assertEqual(insertion_index(rows,1),4)
+        self.assertEqual(insertion_index(rows,2),3)
+        self.assertEqual(move_entry(rows,1,1),3)
+        self.assertEqual([r['title'] for r in rows],['Vorher','B','Text','A','Lied','Bild'])
+        self.assertEqual(move_entry(rows,3,-1),1)
+        self.assertEqual([r['title'] for r in rows],['Vorher','A','Lied','Bild','B','Text'])
     def test_edit_song(self):
         original={'metadata':{'Title':'Test','Unknown':'retain'},'sections':[{'label':'Vers 1','text':'alt'},{'label':'Chorus','text':'alt'}],'order':['Vers 1','Chorus']}
         sections=[{'label':'Vers 1','text':'neu'},{'label':'Refrain','text':'neu 2'}]
@@ -82,6 +94,11 @@ class StudioFeatures(unittest.TestCase):
                     a.append({'kind':'heading','title':'Titel','project':True,'outputs':['Beamer'],'heading_bg':'#123456','heading_fg':'#FFFFFF','heading_size':60})
                     self.assertEqual(a.preview.payload[1],'Titel')
                     self.assertEqual(a.preview.payload[2],'#123456')
+                    self.assertEqual(a.live.payload[1],'First')
+                    a.list.selection_clear(0,'end');a.list.selection_set(2);a.select()
+                    a.append({'kind':'image','title':'Bild','path':str(Path(d)/'missing.png')})
+                    self.assertEqual(a.rows[3]['kind'],'image')
+                    self.assertEqual(a.rows[4]['title'],'Titel')
                     self.assertEqual(a.live.payload[1],'First')
                     a.cfg['section_colors']={'chorus':'#123456'}
                     a.prefs()
