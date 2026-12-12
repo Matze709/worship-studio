@@ -19,13 +19,17 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
       - run: python packaging/prepare_branding.py
+      - name: Python-Syntax prüfen
+        run: python -m compileall -q app.py importer.py studio_ui.py workspace_style.py slide_browser.py editing_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --collect-all cv2 --hidden-import PIL.ImageTk app.py
       - name: Setup erstellen
@@ -39,9 +43,9 @@ jobs:
           if (!$iscc -or !(Test-Path $iscc)) { throw 'Inno Setup nicht gefunden' }
           & $iscc packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-Setup-0.9.1-Windows-x64
+          name: Worship-Studio-Setup-0.9.2-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30
@@ -58,8 +62,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           architecture: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
@@ -68,6 +74,8 @@ jobs:
           python -c "import platform; assert platform.machine() == '${{ matrix.arch }}', platform.machine()"
       - run: python -m pip install -r requirements-build.txt
       - run: python packaging/prepare_branding.py
+      - name: Python-Syntax prüfen
+        run: python -m compileall -q app.py importer.py studio_ui.py workspace_style.py slide_browser.py editing_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - name: App und DMG erstellen
         env:
@@ -77,7 +85,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --hidden-import PIL.ImageTk app.py
           APP='dist/Worship Studio.app'
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.9.1' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.9.2' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo -verify_arch "$ARCH" "$APP/Contents/MacOS/Worship Studio"
@@ -86,12 +94,12 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.9.1-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.9.2-macOS-${ARCH}.dmg"
           hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"
           hdiutil verify "$DMG"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-0.9.1-macOS-${{ matrix.arch }}
+          name: Worship-Studio-0.9.2-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 30
