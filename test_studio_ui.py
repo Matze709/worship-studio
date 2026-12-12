@@ -1,6 +1,6 @@
 import tempfile, unittest, tkinter as tk
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import app
 from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
@@ -9,6 +9,35 @@ from plan_groups import group_start, group_end, insertion_index, move_entry
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_close_confirmation(self):
+        a=Mock()
+        a.close_pending=False
+        with patch.object(app.mb,'askokcancel',return_value=False) as confirm:
+            self.assertFalse(app.App.close(a))
+            self.assertEqual(confirm.call_args.kwargs['default'],app.mb.CANCEL)
+        a.autosave.assert_not_called()
+        a.stop_camera.assert_not_called()
+        a.stop_timer.assert_not_called()
+        a.r.destroy.assert_not_called()
+        self.assertFalse(a.close_pending)
+        with patch.object(app.mb,'askokcancel',return_value=True):
+            self.assertTrue(app.App.close(a))
+        a.autosave.assert_called_once()
+        a.prefs.assert_called_once()
+        a.stop_camera.assert_called_once()
+        a.stop_timer.assert_called_once()
+        a.db.close.assert_called_once()
+        a.r.destroy.assert_called_once()
+    def test_close_save_failure(self):
+        a=Mock()
+        a.close_pending=False
+        a.autosave.side_effect=OSError('disk')
+        with patch.object(app.mb,'askokcancel',return_value=True),patch.object(app.mb,'showerror') as error:
+            self.assertFalse(app.App.close(a))
+        error.assert_called_once()
+        a.stop_camera.assert_not_called()
+        a.r.destroy.assert_not_called()
+        self.assertFalse(a.close_pending)
     def test_grouping(self):
         rows=[{'kind':'note','title':'Vorher'},{'kind':'heading','title':'A'},{'kind':'song','title':'Lied'},{'kind':'image','title':'Bild'},{'kind':'heading','title':'B'},{'kind':'note','title':'Text'}]
         self.assertIsNone(group_start(rows,0))
@@ -108,9 +137,14 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(a.live.payload[1],'')
                     a.cfg['appearance']='dark';a.prefs()
                     self.assertEqual(app.load_json(Path(d)/'settings.json',{})['appearance'],'dark')
-                    a.close();a=None
+                    with patch.object(app.mb,'askokcancel',return_value=False):
+                        self.assertFalse(a.close())
+                        self.assertTrue(root.winfo_exists())
+                    with patch.object(app.mb,'askokcancel',return_value=True):a.close()
+                    a=None
         finally:
-            if a is not None:a.close()
+            if a is not None:
+                with patch.object(app.mb,'askokcancel',return_value=True):a.close()
             else:
                 try:root.destroy()
                 except tk.TclError:pass

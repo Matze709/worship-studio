@@ -1,6 +1,9 @@
-# Worship Studio 0.9 – interne Testversion
+# Worship Studio 0.9.1 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.9.1
+Sicherheitsabfrage beim Beenden des Hauptprogramms, auch über die üblichen Tastenkürzel. Abbrechen ist voreingestellt; laufende Ausgabe, Kamera und Timer bleiben dabei unverändert. Erst nach Bestätigung werden Ablauf und Einstellungen gespeichert und die Anwendung geschlossen. Bei Speicherfehler bleibt sie geöffnet. Erzwungenes Beenden durch das Betriebssystem kann nicht verhindert werden. Tests ergänzt; Plattform-Build noch zu prüfen.
 
 ## Neu in 0.9
 Fehlende oder ungültige SNG-Dateien bleiben Liedpositionen, rot markiert, mit Fehlerdialog beim Import und direkter Zuordnung per Rechtsklick. Song-Erkennung: SNG-Dateiendung, Arrangement-Titel oder bei ChurchTools fehlender Dateiname plus blauer Farbmarker aus dem bekannten Export. Nicht eindeutig gekennzeichnete Lieder können nicht sicher von sonstigen Positionen unterschieden werden. Keine stille Ersetzung aus der Bibliothek. Ablaufgruppen: Jede Überschrift umfasst die folgenden Einträge bis zur nächsten Überschrift; alle Kindpositionen eingerückt, neue Inhalte bei Auswahl einer Überschrift am Gruppenende, bei Auswahl eines Kindes dahinter. Verschieben einer Überschrift bewegt die Gruppe als Ganzes. Kontextmenü mit eigener hell/dunkel angepasster Gestaltung, Tastaturbedienung und Einfügeaktionen. Originaldateien, bestehende Daten und Branding bleiben unverändert. Tests ergänzt; Plattform-Build und visuelle Bedienung noch zu prüfen.

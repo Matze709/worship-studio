@@ -1,4 +1,4 @@
-"""Worship Studio 0.9 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.9.1 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -52,11 +52,11 @@ class App(StudioUI):
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
     def __init__(self,r):
-        self.r=r; HOME.mkdir(exist_ok=True)
+        self.r=r; self.close_pending=False; HOME.mkdir(exist_ok=True)
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.9 – Testversion')
+        r.title('Worship Studio 0.9.1 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -66,6 +66,11 @@ class App(StudioUI):
         self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in OUTPUTS}
         self.build_ui()
         r.bind('<F5>',lambda e:self.go());r.bind('<F6>',lambda e:self.next());r.protocol('WM_DELETE_WINDOW',self.close)
+        if sys.platform=='darwin':
+            r.createcommand('tk::mac::Quit',self.close)
+            r.bind('<Command-q>',self.request_close)
+        else:
+            r.bind('<Control-q>',self.request_close)
         self.refresh()
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
     def guarded(self,fn):
@@ -370,6 +375,30 @@ class App(StudioUI):
             with self.db:self.db.execute('DELETE FROM verses WHERE version=?',(v,));self.db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',rows)
             c['values']=versions();self.version.set(v);self.prefs();self.select()
         ttk.Button(w,text='Übersetzung importieren',command=lambda:self.guarded(imp)).pack(pady=8);ttk.Button(w,text='Übernehmen',command=lambda:(self.prefs(),self.select(),w.destroy())).pack()
-    def close(self):self.stop_camera();self.stop_timer();self.autosave();self.prefs();self.db.close();self.r.destroy()
+    def request_close(self,event=None):
+        self.close()
+        return 'break'
+    def close(self):
+        # Do not stop a running presentation until the operator confirms.
+        if self.close_pending:return False
+        self.close_pending=True
+        try:
+            if not mb.askokcancel('Worship Studio beenden?',
+                    'Möchtest du Worship Studio wirklich beenden?\n\nAlle geöffneten Ausgabefenster werden geschlossen. Der aktuelle Ablauf und die Einstellungen werden automatisch gespeichert.',
+                    icon=mb.WARNING,default=mb.CANCEL,parent=self.r):
+                return False
+            try:
+                self.autosave()
+                self.prefs()
+            except Exception as e:
+                mb.showerror('Speichern fehlgeschlagen','Worship Studio bleibt geöffnet.\n\n'+str(e),parent=self.r)
+                return False
+            self.stop_camera()
+            self.stop_timer()
+            self.db.close()
+            self.r.destroy()
+            return True
+        finally:
+            self.close_pending=False
 if __name__=='__main__':
     root=tk.Tk();App(root);root.mainloop()
