@@ -1,6 +1,9 @@
-# Worship Studio 0.11 – interne Testversion
+# Worship Studio 0.11.1 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.11.1
+Lokalen Liederordner dauerhaft in der Liedbibliothek verknüpfen, beim Start und beim Öffnen der Bibliothek automatisch rekursiv nach SNG-Dateien durchsuchen; manuell aktualisieren oder Verknüpfung lösen. Getrennter SQLite-Index, bei nicht erreichbarem Ordner bleibt der letzte erfolgreiche Index verfügbar. Interne Lieder haben bei gleichem Titel Vorrang; Ordnerdateien bleiben unverändert, Bearbeitungen werden intern gespeichert. Intel-Mac-Kamerabibliothek: PyObjC 11.1 statt 13.1 wegen fehlender Swift-CoreMedia-Bibliothek unter macOS 15 Intel; neuer Build muss Korrektur bestätigen.
 
 ## Neu in 0.11
 Mehrzeiliger Texteditor mit optionalem Ablauftitel, Fett, Kursiv, Durchgestrichen und Schriftgröße pro markiertem Textbereich (ohne Markierung ganzer Text). Formatierung wird im Ablauf gespeichert und auf Kacheln, Vorschau und Ausgaben dargestellt. Lange Texte auf mehrere Programmpunkte verteilen. Rechtsklick zum erneuten Bearbeiten. Live-Kamera: native Geräteliste über DirectShow unter Windows und AVFoundation unter macOS, Aktualisierung ohne Kameraaufnahme, Auswahl nach Gerätenamen, erneute Geräteauflösung vor Ausgabe, RTSP optional. Kamera wird erst bei Live-Ausgabe geöffnet. OS-Berechtigungen und Belegung durch OBS können Nutzung verhindern. Plattformtests mit realer Hardware stehen aus.

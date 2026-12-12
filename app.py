@@ -1,4 +1,4 @@
-"""Worship Studio 0.11 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.11.1 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -6,6 +6,7 @@ from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry
 from camera_tools import camera_source
+from song_folder import init_folder_index, scan_folder, library_entries
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
@@ -57,8 +58,9 @@ class App(StudioUI):
         self.r=r; self.close_pending=False; HOME.mkdir(exist_ok=True)
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
+        init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.11 – Testversion')
+        r.title('Worship Studio 0.11.1 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -74,13 +76,14 @@ class App(StudioUI):
         else:
             r.bind('<Control-q>',self.request_close)
         self.refresh()
+        if self.cfg.get('song_folder'):self.r.after_idle(self.refresh_song_folder)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
     def guarded(self,fn):
         try:return fn()
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -361,18 +364,45 @@ class App(StudioUI):
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
         ttk.Button(w,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(anchor='e',padx=20,pady=12)
+    def refresh_song_folder(self):
+        folder=self.cfg.get('song_folder','')
+        if not folder:return 'Kein Ordner verknüpft'
+        try:
+            count,errors=scan_folder(self.db,folder)
+            message=f'{count} Ordnerlieder eingelesen'+(f' · {len(errors)} Dateien nicht lesbar' if errors else '')
+        except (OSError,ValueError) as e:message=str(e)
+        self.status.set(message);return message
     def library(self):
-        w=self.dialog_window('Liedbibliothek','Lieder nach Titel oder Text suchen, bearbeiten und hinzufügen.',(780,620));f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True);q=tk.StringVar();ttk.Label(f,text='Suchen',style='DialogSection.TLabel').pack(anchor='w');ttk.Entry(f,textvariable=q).pack(fill='x',ipady=3,pady=(6,12));box=ttk.Frame(f);box.pack(fill='both',expand=True);l=tk.Listbox(box,width=65,height=12,exportselection=False,activestyle='none');sb=ttk.Scrollbar(box,command=l.yview);sb.pack(side='right',fill='y');l.pack(side='left',fill='both',expand=True);l.configure(yscrollcommand=sb.set);data=[]
+        w=self.dialog_window('Liedbibliothek','Lieder nach Titel oder Text suchen, bearbeiten und hinzufügen.',(960,720));f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True);q=tk.StringVar();folder=tk.StringVar(master=w,value=self.cfg.get('song_folder',''));info=tk.StringVar(master=w)
+        folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
+        ttk.Label(folderbar,text='VERKNÜPFTER LIEDERORDNER',style='DialogSection.TLabel').pack(anchor='w')
+        line=ttk.Frame(folderbar);line.pack(fill='x',pady=5)
+        ttk.Entry(line,textvariable=folder,state='readonly').pack(side='left',fill='x',expand=True)
+        ttk.Button(line,text='Ordner wählen …',command=lambda:self.guarded(choose_folder)).pack(side='left',padx=5)
+        ttk.Button(line,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='left')
+        ttk.Button(folderbar,text='Verknüpfung lösen',command=lambda:self.guarded(unlink)).pack(anchor='e')
+        ttk.Label(folderbar,textvariable=info,style='DialogMuted.TLabel',wraplength=700).pack(anchor='w')
+        ttk.Label(f,text='Suchen',style='DialogSection.TLabel').pack(anchor='w');ttk.Entry(f,textvariable=q).pack(fill='x',ipady=3,pady=(6,12));box=ttk.Frame(f);box.pack(fill='both',expand=True);l=tk.Listbox(box,width=65,height=12,exportselection=False,activestyle='none');sb=ttk.Scrollbar(box,command=l.yview);sb.pack(side='right',fill='y');l.pack(side='left',fill='both',expand=True);l.configure(yscrollcommand=sb.set);data=[]
         def refresh(*a):
-            data[:]=self.db.execute('SELECT title,data FROM songs WHERE title LIKE ? OR data LIKE ? ORDER BY title',('%'+q.get()+'%','%'+q.get()+'%')).fetchall();l.delete(0,'end')
-            for x in data:l.insert('end',x[0])
+            data[:]=library_entries(self.db,folder.get(),q.get());l.delete(0,'end')
+            for title,_,source in data:l.insert('end',title+'  ·  '+source)
+        def sync():
+            info.set(self.refresh_song_folder());refresh()
+        def choose_folder():
+            p=fd.askdirectory(parent=w,title='Liederordner auswählen',initialdir=folder.get() or str(Path.home()))
+            if not p:return
+            p=str(Path(p).resolve());count,errors=scan_folder(self.db,p)
+            self.cfg['song_folder']=p;self.prefs();folder.set(p)
+            info.set(f'{count} Ordnerlieder eingelesen'+(f' · {len(errors)} Dateien nicht lesbar' if errors else ''));refresh()
+        def unlink():
+            self.cfg['song_folder']='';self.prefs();folder.set('');info.set('Ordnerverknüpfung gelöst. Originaldateien bleiben unverändert.');refresh()
         def imp():
             for p in fd.askopenfilenames(filetypes=[('SongBeamer','*.sng')]):
                 s=song(Path(p).read_bytes());s['metadata'].setdefault('Title',Path(p).stem);self.store(s)
             refresh()
         def add():
             if l.curselection():
-                title,d=data[l.curselection()[0]];self.append({'title':title,'kind':'song','song':json.loads(d)});w.destroy()
+                title,d,_=data[l.curselection()[0]];self.append({'title':title,'kind':'song','song':json.loads(d)});w.destroy()
         def edit():
             if l.curselection():self.edit_existing(library_song=json.loads(data[l.curselection()[0]][1]),on_saved=refresh)
         def context(e):
@@ -382,7 +412,7 @@ class App(StudioUI):
             return self.modern_menu(e,l,[('Bearbeiten','Lied bearbeiten …',edit),('Hinzufügen','Zum Ablauf hinzufügen',add)],title=data[l.curselection()[0]][0])
         bind_context(l,context)
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
-        ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right');ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8);l.bind('<Double-Button-1>',lambda e:add());q.trace_add('write',refresh);refresh()
+        ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right');ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8);l.bind('<Double-Button-1>',lambda e:add());q.trace_add('write',refresh);sync()
     def modules(self):
         w=self.dialog_window('Bibelmodule','Übersetzungen einmal importieren und dauerhaft offline verwenden.',(700,500))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
