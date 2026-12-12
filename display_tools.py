@@ -161,7 +161,7 @@ class DisplayTools:
         name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);heading=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w)
         ttk.Label(right,text='ANZEIGENAME',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Entry(right,textvariable=name).pack(fill='x',pady=(4,12))
-        ttk.Label(right,text='ANGEPASSTER BILDSCHIRM',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Label(right,text='ZUGEORDNETER BILDSCHIRM',style='DialogSection.TLabel').pack(anchor='w')
         combo=ttk.Combobox(right,state='readonly');combo.pack(fill='x',pady=(4,8))
         ttk.Checkbutton(right,text='Standardmäßig für neue Positionen verwenden',variable=default).pack(anchor='w',pady=4)
         ttk.Checkbutton(right,text='Abschnittsüberschriften anzeigen',variable=heading).pack(anchor='w',pady=4)
