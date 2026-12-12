@@ -1,6 +1,8 @@
 """Read-only linked song folder with a separate persistent SQLite index."""
 import json
 import os
+import re
+import unicodedata
 from pathlib import Path
 from importer import song
 
@@ -43,3 +45,56 @@ def library_entries(db,folder,query=''):
         for path,title,data in db.execute('SELECT path,title,data FROM folder_songs WHERE root=?',(folder,)):
             if title.casefold() not in local_titles:results.append((title,data,path))
     return sorted((r for r in results if not q or q in r[0].casefold() or q in r[1].casefold() or q in r[2].casefold()),key=lambda r:(r[0].casefold(),r[2].casefold()))
+
+def match_key(value):
+    return ' '.join(unicodedata.normalize('NFC',value).casefold().split())
+
+def path_key(value):
+    return match_key(value.replace('\\','/').strip('/'))
+
+def recover_missing_songs(db,folder,rows):
+    """Use only the configured folder's index, never a fuzzy lyric match.
+
+    Prefer a unique relative path, then basename, then exact title or stem.
+    Standard-Arrangement is a known export suffix; named arrangements
+    otherwise require an exact title match. Ambiguity stays an error.
+    """
+    if not folder:return 0
+    entries=db.execute('SELECT path,title,data FROM folder_songs WHERE root=?',(folder,)).fetchall()
+    paths={};names={};titles={}
+    def add(index,key,entry):
+        if key:index.setdefault(key,[]).append(entry)
+    for entry in entries:
+        path,title,_=entry
+        normalized=path_key(path)
+        basename=normalized.rsplit('/',1)[-1]
+        add(paths,normalized,entry)
+        add(names,basename,entry)
+        for key in {match_key(title),basename[:-4] if basename.endswith('.sng') else basename}:
+            add(titles,key,entry)
+    count=0
+    for row in rows:
+        if row.get('kind')!='song' or row.get('song'):continue
+        filename=path_key(str(row.get('properties',{}).get('FileName','')))
+        candidates=[]
+        if filename.endswith('.sng'):
+            candidates=paths.get(filename,[]) or names.get(filename.rsplit('/',1)[-1],[])
+        if not candidates:
+            title=match_key(row.get('title',''))
+            candidates=titles.get(title,[])
+            if not candidates:
+                base=re.sub(r'\s+[-–]\s+standard[- ]arrangement$','',title)
+                if base!=title:candidates=titles.get(base,[])
+        if len(candidates)>1:
+            row['warning']='Mehrere passende .sng-Dateien im Liederordner – bitte zuordnen'
+            continue
+        if not candidates:continue
+        path,_,data=candidates[0]
+        item=json.loads(data)
+        if not item.get('sections') or not any(p['text'].strip() for p in item['sections']):continue
+        row['song']=item
+        row['resolved_file']=str(Path(folder)/path)
+        row['resolved_source']='song_folder'
+        row.pop('warning',None)
+        count+=1
+    return count

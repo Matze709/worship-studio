@@ -135,7 +135,9 @@ class EditingTools:
         if row is not None:
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
-                else:items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
+                else:
+                    items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))
+                    items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
             elif row.get('kind')=='note':items.append(('Bearbeiten','Text bearbeiten …',lambda:self.note_editor(row)))
             elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
             elif row.get('kind')=='heading':
@@ -152,13 +154,14 @@ class EditingTools:
                       ('Hinzufügen','Live-Kamera …',self.add_camera)])
         if row is not None:
             items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Position entfernen',self.remove)])
+        if self.undo_rows is not None:items.append(('Verlauf','Rückgängig',self.undo))
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf')
 
     def missing_song_dialog(self,rows):
-        w=self.dialog_window('Fehlende Lieddateien','Ordne fehlenden Liedern eine gültige .sng-Datei zu.',(690,460))
+        w=self.dialog_window('Fehlende Lieddateien','Nicht automatisch zugeordnete Lieder können manuell ergänzt werden.',(690,460))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text=f'{len(rows)} fehlende oder ungültige Lieddatei(en)',font=('TkDefaultFont',16,'bold'),foreground=self.ui_palette['red']).pack(anchor='w')
-        ttk.Label(f,text='Die Lieder bleiben als Liedpositionen im Ablauf. Bitte ordne eine gültige .sng-Datei zu.',wraplength=530).pack(anchor='w',pady=8)
+        ttk.Label(f,text='Die Lieder bleiben als Liedpositionen im Ablauf. Im verknüpften Liederordner wurde keine eindeutige passende Datei gefunden, oder es ist kein Ordner verknüpft.',wraplength=530).pack(anchor='w',pady=8)
         l=tk.Listbox(f,exportselection=False);l.pack(fill='both',expand=True)
         for row in rows:l.insert('end',row.get('title','')+' — '+row.get('warning','Lieddatei fehlt'))
         if rows:l.selection_set(0)

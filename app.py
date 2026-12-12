@@ -1,4 +1,4 @@
-"""Worship Studio 0.11.2 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.11.3 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -6,7 +6,7 @@ from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
-from song_folder import init_folder_index, scan_folder, library_entries
+from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
@@ -60,7 +60,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.11.2 – Testversion')
+        r.title('Worship Studio 0.11.3 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -106,19 +106,23 @@ class App(StudioUI):
         def run():
             rows=json.loads(Path(p).read_text(encoding='utf8')) if p.lower().endswith('.json') else import_path(p,churchtools=churchtools)
             if not isinstance(rows,list) or any(not isinstance(x,dict) or 'kind' not in x for x in rows):raise ValueError('Ungültiger Ablauf')
+            recovered=0
+            if missing_songs(rows) and self.cfg.get('song_folder'):
+                self.refresh_song_folder()
+                recovered=recover_missing_songs(self.db,self.cfg['song_folder'],rows)
             for row in rows:
                 if row.get('song'):
                     row['song']['metadata'].setdefault('Title',row['title'])
-                    self.store(row['song'])
+                    if row.get('resolved_source')!='song_folder':self.store(row['song'])
                 elif row.get('kind')=='song':
                     row.setdefault('warning','Keine .sng-Lieddatei hinterlegt')
             self.undo_rows=None;self.rows=rows;self.refresh(0)
             headings=sum(row.get('kind')=='heading' for row in rows)
             merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
-            self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else ''))
+            self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else '')+(f' · {recovered} Lieder aus Liederordner ergänzt' if recovered else ''))
             missing=missing_songs(rows)
             if missing:
-                self.status.set(f'{len(missing)} Lieddatei(en) fehlen · Rechtsklick zum Zuordnen')
+                self.status.set(f'{len(missing)} Lieddatei(en) fehlen'+(f' · {recovered} aus Liederordner ergänzt' if recovered else '')+' · Rechtsklick zum Zuordnen')
                 self.missing_song_dialog(missing)
         self.guarded(run)
     def save(self):
@@ -371,6 +375,18 @@ class App(StudioUI):
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
         ttk.Button(w,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(anchor='e',padx=20,pady=12)
+    def retry_missing_song(self,row):
+        import copy
+        folder=self.cfg.get('song_folder','')
+        if not folder:
+            mb.showinfo('Liederordner','Bitte zuerst in der Liedbibliothek einen Liederordner auswählen.',parent=self.r);return
+        self.refresh_song_folder()
+        candidate=copy.deepcopy(row)
+        if not recover_missing_songs(self.db,folder,[candidate]):
+            mb.showwarning('Lied nicht gefunden',candidate.get('warning','Keine eindeutige Datei im Liederordner gefunden.'),parent=self.r);return
+        i=next(i for i,x in enumerate(self.rows) if x is row)
+        self.undo_rows=copy.deepcopy(self.rows);self.rows[i]=candidate;self.refresh(i)
+        self.status.set('Lied aus Liederordner ergänzt · Live-Ausgabe unverändert')
     def refresh_song_folder(self):
         folder=self.cfg.get('song_folder','')
         if not folder:return 'Kein Ordner verknüpft'
