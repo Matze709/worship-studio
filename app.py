@@ -53,7 +53,7 @@ class App(StudioUI):
         self.r=r; HOME.mkdir(exist_ok=True)
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.job=None; self.images={}
+        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
         r.title('Worship Studio 0.4 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
@@ -143,8 +143,8 @@ class App(StudioUI):
             for j,(h,t) in enumerate(self.slides):
                 self.parts.insert('end',f'{j+1:02d}  '+(h+' · ' if h else '')+t.replace('\n',' ')[:100])
             self.slide_count.set(f'{len(self.slides)} Folien')
-            if self.slides:self.parts.selection_set(0);self.preview_slide()
-            self.status.set(row['title'])
+            if self.slides:self.parts.selection_set(0);self.status.set(row['title']);self.preview_slide()
+            else:self.status.set('Keine präsentierbaren Folien')
         except Exception as e:self.preview.clear('Nicht verfügbar');self.status.set(str(e))
     def colors(self):return [self.bg.get(),self.fg.get()] if self.theme.get()=='Eigenes' else THEMES.get(self.theme.get(),THEMES['Dunkel'])
     def preview_slide(self,e=None):
@@ -170,7 +170,7 @@ class App(StudioUI):
         return self.windows[n]
     def stop_camera(self):
         if self.job is not None:self.r.after_cancel(self.job);self.job=None
-        if self.cam is not None:self.cam.release();self.cam=None
+        if self.cam_stop is not None:self.cam_stop.set();self.cam_stop=None
     def go(self):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -221,32 +221,50 @@ class App(StudioUI):
         t=sd.askstring('Kamera','Kamera-Index (0) oder RTSP-Adresse',initialvalue='0')
         if t:self.append({'title':'Live-Kamera','kind':'camera','device':int(t) if t.isdecimal() else t})
     def start_camera(self,d,active):
-        try:
-            import cv2
-            from PIL import Image
-            self.cam=cv2.VideoCapture(d)
-            if not self.cam.isOpened():raise ValueError('Kamera nicht verfügbar (ggf. durch OBS belegt)')
-            def tick():
-                self.job=None;ok,frame=self.cam.read()
-                if not ok:
-                    self.stop_camera()
-                    for n in active:
-                        if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
-                    if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera unterbrochen')
-                    self.status.set('Kamera unterbrochen');return
-                im=Image.fromarray(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
+        import threading, queue
+        stop=threading.Event();self.cam_stop=stop
+        frames=queue.Queue(maxsize=1)
+        def publish(value):
+            if stop.is_set():return
+            try:frames.get_nowait()
+            except queue.Empty:pass
+            try:frames.put_nowait(value)
+            except queue.Full:pass
+        def read():
+            cap=None
+            try:
+                import cv2
+                from PIL import Image
+                cap=cv2.VideoCapture(d)
+                if not cap.isOpened():raise ValueError('Kamera nicht verfügbar (ggf. durch OBS belegt)')
+                while not stop.is_set():
+                    ok,frame=cap.read()
+                    if not ok:raise ValueError('Kamera unterbrochen')
+                    if frame.shape[1]>1920:
+                        h,w=frame.shape[:2];frame=cv2.resize(frame,(1920,max(1,h*1920//w)))
+                    publish(('frame',Image.fromarray(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))))
+            except Exception as e:publish(('error',str(e)))
+            finally:
+                if cap is not None:cap.release()
+        threading.Thread(target=read,daemon=True,name='worship-camera').start()
+        def tick():
+            self.job=None
+            if stop.is_set():return
+            try:kind,data=frames.get_nowait()
+            except queue.Empty:kind=None;data=None
+            if kind=='error':
+                self.stop_camera()
+                for n in active:
+                    if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
+                if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar')
+                self.status.set(data);return
+            if kind=='frame':
                 for n in active:
                     w,v=self.windows[n]
-                    if w.winfo_exists():v.image_slide(im)
-                if 'Beamer' in active and self.windows['Beamer'][0].winfo_exists():self.live.image_slide(im)
-                self.job=self.r.after(40,tick)
-            tick()
-        except Exception as e:
-            self.stop_camera()
-            for n in active:
-                if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
-            if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar')
-            self.status.set(str(e))
+                    if w.winfo_exists():v.image_slide(data)
+                if 'Beamer' in active and self.windows['Beamer'][0].winfo_exists():self.live.image_slide(data)
+            self.job=self.r.after(40,tick)
+        tick()
     def settings(self):
         w=tk.Toplevel(self.r);w.title('Bildschirme')
         for n in OUTPUTS:
