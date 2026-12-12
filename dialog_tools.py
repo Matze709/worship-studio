@@ -46,7 +46,8 @@ class DialogTools:
             w.destroy()
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text='Übernehmen',command=save,style='Accent.TButton').pack(side='right')
-        w.bind('<Return>',save);entry.focus_set();w.wait_visibility();w.grab_set();w.wait_window()
+        w.bind('<Return>',save);w.update_idletasks();w.wait_visibility() if not w.winfo_viewable() else None
+        w.grab_set();entry.focus_set();w.wait_window()
         return result[0]
 
     def bible_browser(self,books):
@@ -92,6 +93,7 @@ class DialogTools:
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         add=ttk.Button(actions,text='Zum Ablauf hinzufügen',style='Accent.TButton',state='disabled');add.pack(side='right')
         ttk.Button(actions,text='Ganzes Kapitel',command=lambda:select_range(0,len(rows)-1)).pack(side='left')
+        ttk.Button(actions,text='Direkteingabe',command=lambda:manual()).pack(side='left',padx=6)
         visible=[];available=set();rows=[];spans=[];state={'book':None,'anchor':None,'end':None,'ref':None,'drag':False}
         def refresh_books(*args):
             available.clear()
@@ -167,6 +169,14 @@ class DialogTools:
             ref=state['ref']
             if not ref:return
             self.guarded(lambda:commit(ref))
+        def manual():
+            def validate(raw):
+                # Preserve manual entry of references and explicit translation.
+                ref=raw if '(' in raw or not version.get() else raw+' ('+version.get()+')'
+                self.resolve_bible(ref)
+                return ref
+            ref=self.dialog_input('Bibelstelle eingeben','Zum Beispiel Johannes 3,16-18 oder Psalm 23.',validate=validate,parent=w)
+            if ref:self.guarded(lambda:commit(ref))
         def commit(ref):
             self.resolve_bible(ref)
             self.append({'title':ref,'kind':'bible_reference','reference':ref});w.destroy()
