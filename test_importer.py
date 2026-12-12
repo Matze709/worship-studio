@@ -1,6 +1,6 @@
 import unittest, tempfile, zipfile
 from pathlib import Path
-from importer import import_path, song, schedule, churchtools_headings
+from importer import import_path, song, schedule, churchtools_headings, missing_songs
 class Tests(unittest.TestCase):
     def test_song(self):
         s=song(b'#Title=Test\n#VerseOrder=Chorus,Vers 1,Chorus\n---\nChorus\nRefrain:\nText\n---\nVers 1\nVers 1:\nWorte')
@@ -45,6 +45,12 @@ class Tests(unittest.TestCase):
             with zipfile.ZipFile(z,'w') as archive:archive.writestr('Service/Schedule.col',col)
             self.assertEqual(len(import_path(z)),1)
             self.assertEqual(import_path(z)[0]['kind'],'heading')
+    def test_missing_arrangement_and_blue_song(self):
+        col="item\n Caption = 'Lied A - Sonder-Arrangement'\n end\n item\n Caption = 'Lied B'\n Color = clBlue\n end\n item\n Caption = 'Predigt'\n Color = clBlack\n end\n item\n Caption = 'Bild'\n Color = clBlue\n FileName = 'bild.png'\n end\n item\n Caption = 'Lied C'\n FileName = 'bad.sng'\n end>"
+        rows=churchtools_headings(schedule(col.encode(),lambda n:b'not a song',churchtools=True))
+        self.assertEqual([r['kind'] for r in rows],['song','song','heading','heading','song'])
+        self.assertEqual(len(missing_songs(rows)),3)
+        self.assertTrue(all('warning' in r for r in missing_songs(rows)))
     def test_missing(self):
         r=schedule(b"item\n Caption = 'Test'\n FileName = 'missing.sng'\n end",lambda n:None); self.assertIn('warning',r[0])
 if __name__=='__main__': unittest.main()

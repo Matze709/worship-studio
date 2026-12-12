@@ -113,19 +113,27 @@ class PlanBrowser(tk.Frame):
             c.create_text(w/2,50,text='Noch kein Ablauf',fill=p['muted'],font=self.meta_font)
             return
         names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium'}
+        grouped=False
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=i*self.row_height;selected=self.selected==i
             if row.get('kind')=='heading':
+                grouped=True
                 bg=safe_color(row.get('heading_bg'),'#E7D1B9');fg=safe_color(row.get('heading_fg'),'#51352A')
                 rounded(c,2,y+4,w-3,y+self.row_height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=2 if selected else 1)
                 c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,w-24),anchor='w',fill=fg,font=self.title_font)
                 c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
                 continue
-            if selected:
-                rounded(c,2,y+2,w-3,y+self.row_height-3,10,fill=p['selected'],outline='')
-                rounded(c,3,y+10,7,y+self.row_height-10,2,fill=p['accent'],outline='')
-            c.create_text(15,y+17,text=f'{i+1:02d}',anchor='w',fill=p['accent'] if selected else p['muted'],font=self.meta_font)
-            c.create_text(40,y+17,text=ellipsis(row.get('title',''),self.title_font,w-48),anchor='w',fill=p['ink'],font=self.title_font)
+            indent=22 if grouped else 0
+            error=row.get('kind')=='song' and not row.get('song')
+            if grouped:
+                c.create_line(14,y,14,y+self.row_height,fill=p['edge'],width=1)
+                c.create_line(14,y+18,23,y+18,fill=p['edge'],width=1)
+            if selected or error:
+                rounded(c,2+indent,y+2,w-3,y+self.row_height-3,10,fill=p['danger'] if error else p['selected'],outline=p['red'] if error and selected else '')
+                rounded(c,3+indent,y+10,7+indent,y+self.row_height-10,2,fill=p['red'] if error else p['accent'],outline='')
+            c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=p['red'] if error else p['accent'] if selected else p['muted'],font=self.meta_font)
+            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,w-48-indent),anchor='w',fill=p['red'] if error else p['ink'],font=self.title_font)
             desc=names.get(row.get('kind'),'Eintrag')
-            if row.get('warning'):desc+=' · Hinweis'
-            c.create_text(40,y+37,text=desc,anchor='w',fill=p['red'] if row.get('warning') else p['muted'],font=self.meta_font)
+            if error:desc='Lied · .sng fehlt / ungültig'
+            elif row.get('warning'):desc+=' · Hinweis'
+            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,w-48-indent),anchor='w',fill=p['red'] if error or row.get('warning') else p['muted'],font=self.meta_font)

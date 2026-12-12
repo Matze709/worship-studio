@@ -1,9 +1,10 @@
-"""Worship Studio 0.8 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.9 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
-from importer import import_path, song, section_key
+from importer import import_path, song, section_key, missing_songs
+from plan_groups import insertion_index, move_entry
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup
 
@@ -55,7 +56,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.8 – Testversion')
+        r.title('Worship Studio 0.9 – Testversion')
         self.version=tk.StringVar(value=self.cfg.get('version','')); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
@@ -84,7 +85,9 @@ class App(StudioUI):
         if i is not None and 0<=i<len(self.rows):self.list.selection_set(i);self.list.see(i)
         self.select()
     def append(self,row):
-        self.undo_rows=None;self.rows.append(row);self.refresh(len(self.rows)-1)
+        import copy
+        self.undo_rows=copy.deepcopy(self.rows)
+        i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
     def open(self,churchtools=None):
         types=[('Ablaufplan','*.zip *.col *.json')] if churchtools is None else [('ChurchTools / SongBeamer','*.zip *.col')]
         p=fd.askopenfilename(filetypes=types)
@@ -94,15 +97,19 @@ class App(StudioUI):
             rows=json.loads(Path(p).read_text(encoding='utf8')) if p.lower().endswith('.json') else import_path(p,churchtools=churchtools)
             if not isinstance(rows,list) or any(not isinstance(x,dict) or 'kind' not in x for x in rows):raise ValueError('Ungültiger Ablauf')
             for row in rows:
-                if row.get('song'):self.store(row['song'])
+                if row.get('song'):
+                    row['song']['metadata'].setdefault('Title',row['title'])
+                    self.store(row['song'])
                 elif row.get('kind')=='song':
-                    title=row.get('title','').removesuffix(' - Standard-Arrangement')
-                    hit=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
-                    if hit:row['song']=json.loads(hit[0]);row.pop('warning',None)
+                    row.setdefault('warning','Keine .sng-Lieddatei hinterlegt')
             self.undo_rows=None;self.rows=rows;self.refresh(0)
             headings=sum(row.get('kind')=='heading' for row in rows)
             merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
             self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else ''))
+            missing=missing_songs(rows)
+            if missing:
+                self.status.set(f'{len(missing)} Lieddatei(en) fehlen · Rechtsklick zum Zuordnen')
+                self.missing_song_dialog(missing)
         self.guarded(run)
     def save(self):
         p=fd.asksaveasfilename(defaultextension='.json')
@@ -114,7 +121,10 @@ class App(StudioUI):
             self.undo_rows=copy.deepcopy(self.rows);self.rows.pop(i);self.refresh(min(i,len(self.rows)-1))
     def move(self,d):
         i=self.idx()
-        if i is not None and 0<=i+d<len(self.rows):self.undo_rows=None;self.rows[i],self.rows[i+d]=self.rows[i+d],self.rows[i];self.refresh(i+d)
+        if i is not None:
+            import copy
+            previous=copy.deepcopy(self.rows);j=move_entry(self.rows,i,d)
+            if j!=i:self.undo_rows=previous;self.refresh(j)
     def route(self):
         i=self.idx()
         if i is not None:self.undo_rows=None;self.rows[i].update(outputs=[n for n,v in self.targets.items() if v.get()],heading=self.override.get(),theme=self.theme.get());self.autosave()
@@ -133,6 +143,7 @@ class App(StudioUI):
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
                     lines=x['text'].splitlines();self.slides.extend((x['label'],'\n'.join(lines[j:j+6])) for j in range(0,len(lines),6))
+            elif row['kind']=='song':raise ValueError(row.get('warning','Keine .sng-Lieddatei hinterlegt'))
             elif row['kind']=='heading':
                 if not row.get('project',False):
                     self.preview.clear('Nur Ablauf · keine Ausgabe');self.status.set('Überschrift – nur Ablauf');return
@@ -154,7 +165,8 @@ class App(StudioUI):
             self.slide_count.set(f'{len(self.slides)} Folien')
             if self.slides:self.parts.selection_set(0);self.status.set(row['title']);self.preview_slide()
             else:self.status.set('Keine präsentierbaren Folien')
-        except Exception as e:self.preview.clear('Nicht verfügbar');self.status.set(str(e))
+        except Exception as e:
+            self.slides=[];self.parts.delete(0,'end');self.slide_count.set('0 Folien');self.preview.clear('Nicht verfügbar');self.status.set(str(e))
     def colors(self):
         i=self.idx()
         if i is not None and self.rows[i].get('kind')=='heading':
@@ -337,8 +349,7 @@ class App(StudioUI):
             if getattr(e,'type',None)!=tk.EventType.KeyPress and data:
                 i=l.nearest(e.y);l.selection_clear(0,'end');l.selection_set(i)
             if not l.curselection():return 'break'
-            menu=tk.Menu(w,tearoff=False);menu.add_command(label='Lied bearbeiten …',command=edit);menu.add_command(label='Zum Ablauf hinzufügen',command=add)
-            return popup(menu,e,l)
+            return self.modern_menu(e,l,[('Bearbeiten','Lied bearbeiten …',edit),('Hinzufügen','Zum Ablauf hinzufügen',add)],title=data[l.curselection()[0]][0])
         bind_context(l,context)
         ttk.Button(w,text='Lied bearbeiten',command=edit).pack()
         ttk.Button(w,text='SNG importieren',command=lambda:self.guarded(imp)).pack();ttk.Button(w,text='Zum Ablauf hinzufügen',command=add).pack();q.trace_add('write',refresh);refresh()
