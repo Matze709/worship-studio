@@ -1,4 +1,4 @@
-"""Worship Studio 0.12 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.13 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -8,6 +8,7 @@ from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
+from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
@@ -61,14 +62,15 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.12 – Testversion')
+        r.title('Worship Studio 0.13 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
-        self.targets={n:tk.BooleanVar(value=True) for n in OUTPUTS}
-        self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in OUTPUTS}
+        self.output_profiles=load_outputs(self.cfg)
+        self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
+        self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in self.targets}
         self.behavior=tk.StringVar(value=self.cfg.get('behavior','Schwarz'))
         self.font=tk.StringVar(value=self.cfg.get('font','Arial'));self.size=tk.IntVar(value=self.cfg.get('size',48))
         self.bg=tk.StringVar(value=self.cfg.get('bg','#101820'));self.fg=tk.StringVar(value=self.cfg.get('fg','#ffffff'))
-        self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in OUTPUTS}
+        self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in self.targets}
         self.build_ui()
         r.bind('<F5>',lambda e:self.go());r.bind('<F6>',lambda e:self.next());r.protocol('WM_DELETE_WINDOW',self.close)
         if sys.platform=='darwin':
@@ -84,7 +86,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -147,16 +149,54 @@ class App(StudioUI):
         if j!=i:
             self.undo_rows=previous;self.refresh(j)
             self.status.set('Position verschoben · Live-Ausgabe unverändert')
+    def output_name(self,n):
+        return next((p['name'] for p in self.output_profiles if p['id']==n),n)
+    @property
+    def monitor_output(self):
+        return 'Beamer' if 'Beamer' in self.targets else next(iter(self.targets))
+    def row_outputs(self,row):
+        return selected_outputs(row,self.output_profiles)
+    def row_output_hint(self,row):
+        return output_hint(row,self.output_profiles)
+    def configure_outputs(self,profiles,headers,coords):
+        self.output_profiles=profiles
+        self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in profiles}
+        self.headers={n:tk.BooleanVar(value=headers.get(n,False)) for n in self.targets}
+        self.geometry={n:tk.StringVar(value=coords.get(n,'960x540+0+0')) for n in self.targets}
+        for n,(w,_) in self.windows.items():
+            if n in self.targets and w.winfo_exists():w.title(self.output_name(n))
+        self.select();self.list.schedule()
+    def update_output_summary(self,row=None):
+        if row is None:
+            self.output_summary.set('Position auswählen');return
+        if row.get('kind')=='heading' and not row.get('project',False):
+            self.output_summary.set('Nur Ablauf · keine Ausgabe');return
+        ids=self.row_outputs(row)
+        self.output_summary.set('Alle Ausgaben' if len(ids)==len(self.output_profiles) else (' + '.join(output_names(ids,self.output_profiles)) if ids else 'Keine Ausgabe'))
+    def set_row_outputs(self,row,chosen):
+        import copy
+        i=next((i for i,r in enumerate(self.rows) if r is row),None)
+        if i is None:raise ValueError('Ablauf wurde inzwischen geändert.')
+        self.undo_rows=copy.deepcopy(self.rows)
+        if chosen is None:row.pop('outputs',None)
+        else:save_selection(row,chosen,self.output_profiles)
+        self.autosave()
+        if self.idx()==i:
+            for n,v in self.targets.items():v.set(n in self.row_outputs(row))
+            self.update_output_summary(row)
+        self.list.schedule();self.status.set('Ausgabeauswahl gespeichert · Live-Ausgabe unverändert')
     def route(self):
         i=self.idx()
-        if i is not None:self.undo_rows=None;self.rows[i].update(outputs=[n for n,v in self.targets.items() if v.get()],heading=self.override.get(),theme=self.theme.get());self.autosave()
+        if i is not None:
+            self.undo_rows=None;self.rows[i].update(heading=self.override.get(),theme=self.theme.get());self.autosave()
         self.preview_slide();self.parts.schedule()
     def select(self,e=None):
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
-        if i is None:self.selection_title.set('Wähle einen Programmpunkt');return
+        if i is None:self.selection_title.set('Wähle einen Programmpunkt');self.update_output_summary();return
         row=self.rows[i]
         self.selection_title.set(row.get('title',''))
-        for n,v in self.targets.items():v.set(n in row.get('outputs',OUTPUTS))
+        for n,v in self.targets.items():v.set(n in self.row_outputs(row))
+        self.update_output_summary(row)
         self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme','Studio'))
         try:
             if row.get('song'):
@@ -205,16 +245,21 @@ class App(StudioUI):
         try:
             if row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
-                show=slide_heading(row['kind'],self.override.get(),self.headers['Beamer'].get())
+                show=slide_heading(row['kind'],self.override.get(),self.headers[self.monitor_output].get())
                 self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def output_screens(self,active):
         assignments=self.cfg.get('display_assignments',{})
-        return resolve_outputs(assignments,active,list_displays()) if any(assignments.get(n) for n in active) else {}
+        try:return resolve_outputs(assignments,active,list_displays()) if any(assignments.get(n) for n in active) else {}
+        except ValueError as exc:
+            message=str(exc)
+            for n in active:
+                if message.startswith(n+':'):message=self.output_name(n)+message[len(n):];break
+            raise ValueError(message) from exc
     def window(self,n,screen=None,checked=False):
         if not checked:screen=self.output_screens([n]).get(n)
         if n not in self.windows or not self.windows[n][0].winfo_exists():
-            w=tk.Toplevel(self.r);w.title(n);w.geometry(self.geometry[n].get())
+            w=tk.Toplevel(self.r);w.title(self.output_name(n));w.geometry(self.geometry[n].get())
             view=SlideSurface(w);view.pack(fill='both',expand=True);view.clear()
             def leave_full(e=None):
                 w.attributes('-fullscreen',False);w.overrideredirect(False);w.geometry(self.geometry[n].get())
@@ -231,7 +276,7 @@ class App(StudioUI):
             w.assigned_screen=None
             def close():
                 w.destroy()
-                if n=='Beamer':self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+                if n==self.monitor_output:self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
             w.protocol('WM_DELETE_WINDOW',close);self.windows[n]=(w,view)
         w,v=self.windows[n]
         if screen is not None and getattr(w,'assigned_screen',None)!=screen:
@@ -245,7 +290,7 @@ class App(StudioUI):
     def go(self):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
-        row=self.rows[i];h,t=self.slides[sel[0]];active=[n for n,v in self.targets.items() if v.get()];bg,fg=self.colors()
+        row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
@@ -261,10 +306,10 @@ class App(StudioUI):
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.stop_camera();self.stop_timer()
-        for n in OUTPUTS:
+        for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
-                if n=='Beamer' and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
+                if n==self.monitor_output and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
             w,v=prepared[n];w.update_idletasks()
             show=slide_heading(row['kind'],self.override.get(),self.headers[n].get())
@@ -273,13 +318,13 @@ class App(StudioUI):
                 nh,nt=self.slides[sel[0]+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
             if image is not None:v.image_slide(image)
             else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer,rich_runs=row.get('rich_runs'))
-            if n=='Beamer':
+            if n==self.monitor_output:
                 if image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
-        self.status.set('Live: '+row.get('title','')+' · '+', '.join(active))
+        self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         sel=self.parts.curselection()
         if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.preview_slide();self.go()
@@ -332,13 +377,13 @@ class App(StudioUI):
                 self.stop_camera()
                 for n in active:
                     if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
-                if 'Beamer' in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar');self.parts.mark_live(None,None)
+                if self.monitor_output in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar');self.parts.mark_live(None,None)
                 self.status.set(data);return
             if kind=='frame':
                 for n in active:
                     w,v=self.windows[n]
                     if w.winfo_exists():v.image_slide(data)
-                if 'Beamer' in active and self.windows['Beamer'][0].winfo_exists():self.live.image_slide(data)
+                if self.monitor_output in active and self.windows[self.monitor_output][0].winfo_exists():self.live.image_slide(data)
             self.job=self.r.after(40,tick)
         tick()
     def settings(self):self.display_settings()
