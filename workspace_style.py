@@ -158,6 +158,9 @@ class PlanBrowser(tk.Frame):
         if self.drag_scroll is not None:
             self.after_cancel(self.drag_scroll);self.drag_scroll=None
         self.drag_origin=None;self.drag_start=None;self.dragging=False;self.drop_slot=None;self.drag_pointer=None;self.double_pending=False
+        if getattr(e,'type',None)==tk.EventType.Destroy:
+            if self.pending is not None:self.after_cancel(self.pending);self.pending=None
+            return 'break'
         if self.canvas.winfo_exists():
             self.canvas.configure(cursor='');self.schedule()
         return 'break'
