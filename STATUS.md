@@ -1,6 +1,9 @@
-# Worship Studio 0.11.2 – interne Testversion
+# Worship Studio 0.11.3 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.11.3
+Beim Öffnen eines Ablaufs werden nicht aufgelöste Lieder vor dem Fehlerdialog im verknüpften Liederordner gesucht (Index wird zuvor aktualisiert). Eindeutiger relativer Pfad, Dateiname oder exakter Titel/Dateistamm, einschließlich bekannter Standard-Arrangement-Endung; keine unscharfe Zuordnung, mehrdeutige Treffer bleiben Fehler. Bei nicht erreichbarem Ordner steht der letzte Index zur Verfügung. Bereits vorhandene Lieder bleiben unverändert. Rechtsklick bietet erneute Ordnersuche. Untere Ablauf-Schaltflächen entfernt; Neuer Ablauf neben Ablauf öffnen im oberen Kopfbereich. Überschrift hinzufügen über Hauptmenü oder Kontextmenü, Löschen/Rückgängig im Kontextmenü; Tastatur-Undo bleibt erhalten. Regressionstest ergänzt; Plattform-Build und visuelle Bedienung noch zu bestätigen.
 
 ## Neu in 0.11.2
 Drag-and-drop im Ablaufplan: einzelne Positionen per Maus verschieben, Überschriften zusammen mit ihren Gruppen an gültige Gruppengrenzen ziehen. Einfügelinie, Drag-Griff, automatisches Scrollen am Rand, Escape oder Loslassen außerhalb der Liste bricht ab. Reihenfolge wird erst beim Ablegen gespeichert; Rückgängig bleibt verfügbar und Live-Zeilen behalten ihre Identität. Pfeile bleiben als alternative Bedienung erhalten. Regressionstest für Reihenfolge und Gruppengrenzen; tatsächliche Mausbedienung auf den Zielsystemen noch zu prüfen.
