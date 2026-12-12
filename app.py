@@ -256,13 +256,17 @@ class App(StudioUI):
                 from PIL import Image,ImageOps
                 with Image.open(row['path']) as im:image=ImageOps.exif_transpose(im).convert('RGB');image.thumbnail((4096,4096))
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
+        try:
+            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+        except Exception as e:
+            self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.stop_camera();self.stop_timer()
         for n in OUTPUTS:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
                 if n=='Beamer' and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
-            w,v=self.window(n,screens.get(n),checked=True);w.update_idletasks()
+            w,v=prepared[n];w.update_idletasks()
             show=slide_heading(row['kind'],self.override.get(),self.headers[n].get())
             footer=''
             if n=='Stage' and row['kind']=='song' and sel[0]+1<len(self.slides):
