@@ -3,8 +3,15 @@ from pathlib import Path
 from unittest.mock import patch
 import app
 from studio_ui import check_plan, format_timer, slide_heading
+from slide_browser import grid_metrics, section_color
 
 class StudioFeatures(unittest.TestCase):
+    def test_grid_metrics(self):
+        cols,tile,h=grid_metrics(600,175)
+        self.assertEqual(cols,3)
+        self.assertGreater(tile,100)
+        self.assertEqual(grid_metrics(150,280)[0],1)
+        self.assertNotEqual(section_color('Vers 1'),section_color('Refrain'))
     def test_timer(self):
         self.assertEqual(format_timer(60.1),'01:01')
         self.assertEqual(format_timer(-1),'00:00')
@@ -34,10 +41,13 @@ class StudioFeatures(unittest.TestCase):
                     a.append({'title':'First','kind':'note','outputs':['Beamer']})
                     a.go()
                     self.assertEqual(a.live.payload[1],'First')
+                    self.assertIs(a.parts.live_row,a.rows[0])
+                    a.parts.set_mode('list');a.parts.set_mode('grid')
                     a.append({'title':'Second','kind':'note','outputs':['Beamer']})
                     self.assertEqual(a.preview.payload[1],'Second')
                     self.assertEqual(a.live.payload[1],'First')
                     a.black()
+                    self.assertIsNone(a.parts.live_row)
                     self.assertEqual(a.live.payload[1],'')
                     a.close();a=None
         finally:
