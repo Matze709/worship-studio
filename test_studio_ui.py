@@ -218,6 +218,23 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(a.live_status_label.cget('fg'),a.ui_palette['red'])
                     a.parts.render()
                     self.assertEqual(a.parts.native.itemcget(0,'foreground'),a.ui_palette['red'])
+                    live,preview,parts,plan=a.live,a.preview,a.parts,a.list
+                    payload=live.payload
+                    selection=plan.curselection()
+                    for mode in ('dark','light'):
+                        a.switch_appearance()
+                        self.assertEqual(a.appearance,mode)
+                        self.assertEqual(a.r.cget('bg'),palette(mode)['bg'])
+                        self.assertEqual(a.list.canvas.cget('bg'),palette(mode)['panel'])
+                        self.assertEqual(a.parts.native.cget('bg'),palette(mode)['well'])
+                        self.assertEqual(a.live_frame.cget('bg'),palette(mode)['red'])
+                        self.assertEqual(a.live_status_label.cget('fg'),palette(mode)['red'])
+                        self.assertEqual(a.appearance_button.text,'Helle Ansicht' if mode=='dark' else 'Dunkle Ansicht')
+                        self.assertEqual(app.load_json(Path(d)/'settings.json',{})['appearance'],mode)
+                        self.assertEqual((a.live,a.preview,a.parts,a.list),(live,preview,parts,plan))
+                        self.assertEqual(live.payload,payload)
+                        self.assertEqual(plan.curselection(),selection)
+
                     from slide_browser import draw_slide_footer
                     footer=tk.Canvas(root)
                     draw_slide_footer(footer,10,10,180,100,142,'01','#287DA1',True,a.ui_palette,a.parts.label_font,'test-slide')
