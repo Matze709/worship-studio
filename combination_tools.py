@@ -11,9 +11,10 @@ def compatible(a,b):
             (b.get('kind') in VISUAL and a.get('kind') in TEXT))
 
 def transparency_value(value):
-    value=int(value)
+    value=float(value)
     if not 0<=value<=100:raise ValueError('Transparenz muss zwischen 0 und 100 liegen.')
-    return value
+    # Round half up; older saved percentages remain readable.
+    return int((value+5)//10)*10
 
 def blend_text_background(image,rect,color,transparency):
     """Composite only the text background onto an RGB frame; glyphs stay opaque."""
@@ -195,7 +196,7 @@ class CombinationTools:
         ratio=tk.IntVar(master=w,value=row.get('ratio',50) if editing else 50)
         reverse=tk.BooleanVar(master=w,value=row.get('reverse',False) if editing else False)
         title=tk.StringVar(master=w,value=row.get('title','') if editing else '')
-        transparency=tk.IntVar(master=w,value=row.get('transparency',0) if editing else 0)
+        transparency=tk.IntVar(master=w,value=transparency_value(row.get('transparency',0)) if editing else 0)
         ttk.Label(f,text='LAYOUT',style='DialogSection.TLabel').pack(anchor='w')
         examples=ttk.Frame(f);examples.pack(fill='x',pady=(5,4))
         cards={}
@@ -263,10 +264,10 @@ class CombinationTools:
         ttk.Label(alpha_line,text='0 % · deckend').pack(side='left')
         alpha_label=ttk.Label(alpha_line,text=f'{transparency.get()} %')
         alpha_label.pack(side='right',padx=(8,0))
-        def set_alpha(value):
-            transparency.set(round(float(value)));alpha_label.configure(text=f'{transparency.get()} %')
-        alpha_slider=ttk.Scale(alpha_line,from_=0,to=100,orient='horizontal',command=set_alpha)
-        alpha_slider.set(transparency.get());alpha_slider.pack(side='left',fill='x',expand=True,padx=8)
+        def set_alpha(*args):alpha_label.configure(text=f'{transparency.get()} %')
+        alpha_slider=tk.Scale(alpha_line,from_=0,to=100,resolution=10,orient='horizontal',variable=transparency,showvalue=False,bg=p['panel'],fg=p['ink'],troughcolor=p['raised'],highlightthickness=0,activebackground=p['accent'],sliderrelief='flat')
+        alpha_slider.pack(side='left',fill='x',expand=True,padx=8)
+        transparency.trace_add('write',set_alpha)
         ttk.Label(alpha_panel,text='100 % = kein Hintergrund. Die Schrift bleibt deckend.',style='DialogMuted.TLabel').pack(anchor='w')
         title_label=ttk.Label(f,text='Titel (optional)');title_label.pack(anchor='w')
         def show_alpha(*args):
