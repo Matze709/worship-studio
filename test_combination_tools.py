@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 import tkinter as tk
 
-from combination_tools import compatible, make_combination, combination_parts, combination_slides, regions
+from combination_tools import compatible, make_combination, combination_parts, combination_slides, regions, group_positions, child_rows, release_combination, migrate_combinations, replace_combination_content
 from importer import section_key
 from studio_ui import format_timer, check_plan
 
@@ -48,6 +48,59 @@ class CombinationTests(unittest.TestCase):
                         self.assertFalse(cover)
                         self.assertTrue(visual[0]+visual[2]<=text[0] or text[0]+text[2]<=visual[0])
                     else:self.assertTrue(cover)
+    def test_group_release_and_move(self):
+        import copy
+        from plan_groups import drag_entry
+        cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
+        heading={'kind':'heading','title':'Lobpreis'}
+        other={'kind':'note','title':'Ansage'}
+        rows=[heading,song,other,cam]
+        group=make_combination(cam,song)
+        self.assertEqual(group_positions(rows,cam,song,group),1)
+        self.assertEqual(rows,[heading,group,other])
+        self.assertIs(child_rows(group)[0],song)
+        self.assertIs(child_rows(group)[1],cam)
+        self.assertEqual(drag_entry(rows,1,3),2)
+        self.assertEqual(rows,[heading,other,group])
+        self.assertEqual(release_combination(rows,group),2)
+        self.assertIs(rows[2],song);self.assertIs(rows[3],cam)
+        self.assertEqual(rows,[heading,other,song,cam])
+    def test_legacy_migration(self):
+        import copy
+        cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
+        old=make_combination(cam,song)
+        rows=[cam,old,song]
+        self.assertEqual(migrate_combinations(rows),1)
+        self.assertEqual(rows,[old])
+        self.assertTrue(old['grouped'])
+        self.assertEqual(migrate_combinations(rows),0)
+        restored=json.loads(json.dumps(rows))
+        release_combination(restored,restored[0])
+        self.assertEqual(restored,[cam,song])
+        # Ambiguous duplicates are not silently consumed.
+        old=make_combination(cam,song)
+        rows=[cam,old,song,copy.deepcopy(song)]
+        self.assertEqual(migrate_combinations(rows),0)
+        release_combination(rows,old)
+        self.assertEqual(rows,[cam,song,song])
+        # Missing original is restored from its snapshot.
+        old=make_combination(cam,song)
+        rows=[old,song]
+        release_combination(rows,old)
+        self.assertEqual(rows,[cam,song])
+    def test_replace_child(self):
+        import copy
+        cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
+        new={'kind':'note','title':'Neuer Text'}
+        rows=[cam,song,new]
+        group=make_combination(cam,song)
+        group_positions(rows,cam,song,group)
+        revised=make_combination(cam,new,'pip',30)
+        self.assertEqual(replace_combination_content(rows,group,new,revised),0)
+        self.assertIs(rows[1],song)
+        self.assertIs(revised['content'],new)
+        release_combination(rows,revised)
+        self.assertEqual(rows,[cam,new,song])
     def test_live_camera_reused_across_slides(self):
         import app
         from PIL import Image
@@ -59,7 +112,15 @@ class CombinationTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 with patch.object(app,'HOME',Path(d)),patch.object(app.App,'data_home',Path(d)):
                     a=app.App(root)
-                    a.append(make_combination(CAM,SONG,'split',50))
+                    import copy
+                    cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
+                    a.append(cam);a.append(song)
+                    group=make_combination(cam,song,'split',50)
+                    index=group_positions(a.rows,cam,song,group);a.refresh(index)
+                    self.assertEqual(len(a.rows),1)
+                    self.assertEqual(a.list.row_offsets(),[0,173])
+                    self.assertEqual(a.list.row_at(125),0)
+                    self.assertEqual(len(child_rows(group)),2)
                     self.assertEqual(a.preview.mode,'combination')
                     self.assertEqual(a.preview.payload[1],'Erste Zeile')
                     callbacks=[]
@@ -87,6 +148,11 @@ class CombinationTests(unittest.TestCase):
                         self.assertEqual(a.live.payload[1],'Andere Position')
                     a.black()
                     self.assertIsNone(a.combo_session)
+                    a.list.selection_clear(0,'end');a.list.selection_set(0);a.select()
+                    a.remove()
+                    self.assertIs(a.rows[0],cam)
+                    self.assertIs(a.rows[1],song)
+                    self.assertEqual(len(a.rows),3)
                     a.close_all_outputs()
                     with patch.object(app.mb,'askokcancel',return_value=True):a.close()
                     a=None
