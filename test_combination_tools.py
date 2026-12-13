@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 import tkinter as tk
 
-from combination_tools import compatible, make_combination, combination_parts, combination_slides, regions, group_positions, child_rows, release_combination, migrate_combinations, replace_combination_content, position_label
+from combination_tools import compatible, make_combination, combination_parts, combination_slides, regions, group_positions, child_rows, release_combination, migrate_combinations, replace_combination_content, position_label, blend_text_background, transparency_value
 from importer import section_key
 from studio_ui import format_timer, check_plan
 
@@ -48,6 +48,18 @@ class CombinationTests(unittest.TestCase):
                         self.assertFalse(cover)
                         self.assertTrue(visual[0]+visual[2]<=text[0] or text[0]+text[2]<=visual[0])
                     else:self.assertTrue(cover)
+    def test_transparency(self):
+        from PIL import Image
+        frame=Image.new('RGB',(8,8),(200,100,50))
+        for alpha,expected in [(0,(0,0,0)),(50,(100,50,25)),(100,(200,100,50))]:
+            result=blend_text_background(frame,(2,2,4,4),'#000000',alpha)
+            self.assertEqual(result.getpixel((3,3)),expected)
+            self.assertEqual(result.getpixel((0,0)),(200,100,50))
+            self.assertEqual(frame.getpixel((3,3)),(200,100,50))
+        group=make_combination(CAM,SONG,'overlay',50,transparency=65)
+        self.assertEqual(json.loads(json.dumps(group))['transparency'],65)
+        with self.assertRaises(ValueError):transparency_value(101)
+        with self.assertRaises(ValueError):make_combination(CAM,SONG,transparency=-1)
     def test_position_labels(self):
         import copy
         cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
@@ -130,13 +142,14 @@ class CombinationTests(unittest.TestCase):
                     import copy
                     cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
                     a.append(cam);a.append(song)
-                    group=make_combination(cam,song,'split',50)
+                    group=make_combination(cam,song,'overlay',50,transparency=65)
                     index=group_positions(a.rows,cam,song,group);a.refresh(index)
                     self.assertEqual(len(a.rows),1)
                     self.assertEqual(a.list.row_offsets(),[0,173])
                     self.assertEqual(a.list.row_at(125),0)
                     self.assertEqual(len(child_rows(group)),2)
                     self.assertEqual(a.preview.mode,'combination')
+                    self.assertEqual(a.preview.combo_transparency,65)
                     self.assertEqual(a.preview.payload[1],'Erste Zeile')
                     callbacks=[]
                     def camera(device,active,on_frame=None,on_error=None):
@@ -147,12 +160,15 @@ class CombinationTests(unittest.TestCase):
                         self.assertEqual(start.call_count,1)
                         self.assertEqual(a.windows['Beamer'][1].mode,'combination')
                         self.assertEqual(a.live.payload[1],'Erste Zeile')
+                        self.assertEqual(a.live.combo_transparency,65)
+                        self.assertEqual(a.windows['Beamer'][1].combo_transparency,65)
                         frame=Image.new('RGB',(320,180),'red')
                         callbacks[0][0](frame)
                         self.assertIs(a.live.original,frame)
                         a.next()
                         self.assertEqual(start.call_count,1)
                         self.assertEqual(a.live.payload[1],'Zweite Zeile')
+                        self.assertEqual(a.live.combo_transparency,65)
                         self.assertIs(a.live.original,frame)
                         self.assertFalse(callbacks[0][2].is_set())
                         a.append({'kind':'note','title':'Andere Position','outputs':['Beamer']})
