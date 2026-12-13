@@ -1,6 +1,9 @@
-# Worship Studio 0.14.5 – interne Testversion
+# Worship Studio 0.14.6 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14.6
+Der Button unten rechts heißt jetzt Ausblenden statt Schwarz. Die bisherige Schwarzschaltung bleibt unverändert.
 
 ## Neu in 0.14.5
 Aktive Folien behalten die ursprüngliche Abschnittsfarbe im unteren Balken. Nur das Wort LIVE erhält einen kleinen roten Hintergrund mit weißer Schrift; rote Rahmen um Live-Folie und Live-Ansicht bleiben bestehen. Regressionstest prüft Balkenfarbe und separates LIVE-Feld.
