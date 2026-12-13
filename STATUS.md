@@ -1,6 +1,9 @@
-# Worship Studio 0.15.1 – interne Testversion
+# Worship Studio 0.15.2 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.15.2
+Der separate Import-Button entfällt. Ablauf öffnen ist ein Dropdown mit automatischer Dateierkennung, Import aus ChurchTools ZIP / COL (mit Überschriften) und SongBeamer unverändert. Die vorhandene Importlogik und Dateiformate bleiben erhalten; Dateidialoge sind passend beschriftet. Menütests ergänzt.
 
 ## Neu in 0.15.1
 Ablaufplan: Lieder blau, Bilder grün und PowerPoint-/PDF-Präsentationen orange. Eigene Farben im hellen und dunklen Design, auch für eingebettete Unterpositionen. Die aktive Auswahl behält die Typfarbe und erhält eine türkisfarbene Umrandung. Das vorhandene gebündelte Worship-Studio-Logo wird unter macOS explizit als natives Dock-/App-Symbol gesetzt und im App-Bundle geprüft. Windows erhält eine konsistente AppUserModelID und explizite Verknüpfungssymbole. Das bestehende Logo-Motiv bleibt unverändert. Die tatsächliche Darstellung im Dock und der Taskleiste muss auf installierten Systemen geprüft werden. Violette Kombinationen, Überschriftenfarben und rote Liedfehler bleiben erhalten. Der Listen-/Kachel-Umschalter im mittleren Bereich entfällt; die Kacheln und die drei Kachelgrößen bleiben verfügbar. Tests ergänzt.

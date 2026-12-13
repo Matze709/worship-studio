@@ -1,4 +1,4 @@
-"""Worship Studio 0.15.1 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.15.2 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -141,7 +141,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.15.1 – Testversion')
+        r.title('Worship Studio 0.15.2 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -184,8 +184,13 @@ class App(StudioUI):
         self.undo_rows=copy.deepcopy(self.rows)
         i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
     def open(self,churchtools=None):
-        types=[('Ablaufplan','*.zip *.col *.json')] if churchtools is None else [('ChurchTools / SongBeamer','*.zip *.col')]
-        p=fd.askopenfilename(filetypes=types)
+        if churchtools is True:
+            title='Ablauf aus ChurchTools öffnen';types=[('ChurchTools ZIP','*.zip'),('ChurchTools Ablauf','*.col')]
+        elif churchtools is False:
+            title='SongBeamer-Ablauf öffnen';types=[('SongBeamer Ablauf','*.col *.zip')]
+        else:
+            title='Ablauf öffnen';types=[('Ablaufplan','*.zip *.col *.json')]
+        p=fd.askopenfilename(parent=self.r,title=title,filetypes=types)
         if p:self.open_path(p,churchtools)
     def open_path(self,p,churchtools=None):
         def run():
