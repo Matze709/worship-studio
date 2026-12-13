@@ -114,3 +114,26 @@ jobs:
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 30
+  publish-preview:
+    if: github.ref == 'refs/heads/feature/license-management'
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.16.1-preview
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Preview already exists; refusing to overwrite immutable version."
+            exit 1
+          fi
+          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.16.1 Preview" --notes "License HTTPS certificate fix, countdown and song file import. Test version."
