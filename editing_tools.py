@@ -155,7 +155,7 @@ class EditingTools:
             items.append(('Ausgaben','Anzeige auf …',lambda:self.output_picker(row)))
             if row.get('kind') in VISUAL|TEXT:items.append(('Kombination','Mit anderer Ablaufposition kombinieren …',lambda:self.combination_dialog(row)))
             elif row.get('kind')=='combination':
-                items.append(('Kombination','Layout bearbeiten …',lambda:self.combination_dialog(row)))
+                items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
@@ -180,7 +180,7 @@ class EditingTools:
                       ('Hinzufügen','Countdown …',self.add_countdown),
                       ('Hinzufügen','Live-Kamera …',self.add_camera)])
         if row is not None:
-            items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Position entfernen',self.remove)])
+            items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Kombination entfernen (Unterpunkte behalten)' if row.get('kind')=='combination' else 'Position entfernen',self.remove)])
         if self.undo_rows is not None:items.append(('Verlauf','Rückgängig',self.undo))
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf',output_row=row)
 

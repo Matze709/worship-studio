@@ -1,6 +1,9 @@
-# Worship Studio 0.14 – interne Testversion
+# Worship Studio 0.14.1 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14.1
+Kombinationen sind violette Container mit zwei eingerückten Originalpositionen; neue Gruppen stehen am Platz der früheren ersten Position. Unterpunkte werden als Bestandteile angezeigt und wählen beim Anklicken die Kombination aus. Beim Entfernen/Auflösen werden die Originale in ihrer Reihenfolge freigegeben, auch bei fehlenden Medien. Drag-and-drop verschiebt die Gruppe gemeinsam. Layoutdialog mit drei klickbaren schematischen Beispielbildern, dynamischer Vorschau von Größe und Spiegelung sowie Wechsel des Text-Unterpunkts. Eindeutige Alt-Kombinationen aus 0.14 werden beim Laden gruppiert, mehrdeutige Alt-Kopien bleiben aus Sicherheitsgründen erhalten. Tests ergänzt.
 
 ## Neu in 0.14
 Kombinationspositionen per Rechtsklick: Live-Kamera oder Bild mit Lied, Bibel, Text oder Countdown kombinieren. Layouts Split-Screen, Bild-in-Bild, Textoverlay mit dunklem Textband; Größe 25–75 %, Spiegelung bzw. obere Textposition. Eigene gespeicherte Kopien der Inhalte, Originalpositionen bleiben erhalten. Ausgabezuordnung, Vorschau, Folienwechsel, Countdown und Kamera-Stream unabhängig von Folienwechsel; Layout bearbeiten und Kombination entfernen. Automatisierte Tests ergänzt, tatsächliche Kamerageräte und Mehrmonitor-Performance müssen praktisch geprüft werden.

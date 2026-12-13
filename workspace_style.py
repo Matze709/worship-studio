@@ -4,16 +4,17 @@ from bisect import bisect_right
 from tkinter import ttk, font as tkfont
 from editing_tools import safe_color
 from plan_groups import drag_boundary, group_end
+from combination_tools import child_rows
 
 PALETTES={
     'light':dict(bg='#F3F5F7',panel='#FFFFFF',well='#F3F6F7',raised='#E9EEF0',
                  edge='#DCE4E7',ink='#142B35',muted='#526A73',accent='#087F83',
                  active='#076669',selected='#DDF3EF',green='#08755E',
-                 red='#AE344B',danger='#FBE9ED',danger_hover='#F5D4DD',white='#FFFFFF'),
+                 red='#AE344B',danger='#FBE9ED',danger_hover='#F5D4DD',white='#FFFFFF',combo='#E9E0F5',combo_ink='#563482',combo_edge='#9271B9',combo_selected='#DCC9F1'),
     'dark':dict(bg='#10191E',panel='#18252C',well='#142127',raised='#23363E',
                 edge='#344951',ink='#EEF6F5',muted='#A3B9C1',accent='#15868A',
                 active='#107276',selected='#244C50',green='#76DEB9',
-                red='#FFA6B6',danger='#493039',danger_hover='#62404B',white='#FFFFFF')
+                red='#FFA6B6',danger='#493039',danger_hover='#62404B',white='#FFFFFF',combo='#3C2E50',combo_ink='#E8D8FF',combo_edge='#BFA0ED',combo_selected='#51366F')
 }
 
 def palette(mode):
@@ -62,7 +63,7 @@ class PlanBrowser(tk.Frame):
     def __init__(self,parent,app):
         self.app=app;self.p=app.ui_palette;p=self.p
         super().__init__(parent,bg=p['panel'])
-        self.items=[];self.selected=None;self.pending=None;self.row_height=56
+        self.items=[];self.selected=None;self.pending=None;self.row_height=56;self.child_height=44
         self.drag_origin=None;self.drag_start=None;self.dragging=False;self.drop_slot=None;self.drag_pointer=None;self.drag_scroll=None;self.double_pending=False
         self.title_font=tkfont.Font(root=self,family='TkDefaultFont',size=11,weight='bold')
         self.meta_font=tkfont.Font(root=self,family='TkDefaultFont',size=9)
@@ -92,10 +93,12 @@ class PlanBrowser(tk.Frame):
         i=int(index)
         if 0<=i<len(self.items):self.selected=i;self.schedule()
     def selection_clear(self,*a):self.selected=None;self.schedule()
+    def base_height(self,row):return self.row_height+(24 if self.app.row_output_hint(row) else 0)
     def row_offsets(self):
         offsets=[0]
         for row in self.app.rows[:len(self.items)]:
-            offsets.append(offsets[-1]+self.row_height+(24 if self.app.row_output_hint(row) else 0))
+            children=child_rows(row) if row.get('kind')=='combination' else []
+            offsets.append(offsets[-1]+self.base_height(row)+len(children)*self.child_height+(5 if children else 0))
         return offsets
     def row_at(self,y):
         offsets=self.row_offsets()
@@ -195,6 +198,9 @@ class PlanBrowser(tk.Frame):
         grouped=False
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=offsets[i];height=offsets[i+1]-y;selected=self.selected==i;hint=self.app.row_output_hint(row)
+            combination=row.get('kind')=='combination'
+            children=child_rows(row) if combination else []
+            main_height=self.base_height(row)
             def draw_hint(left):
                 if not hint or w-left<24:return
                 label=ellipsis(hint,self.meta_font,max(0,w-left-27))
@@ -217,17 +223,30 @@ class PlanBrowser(tk.Frame):
             if grouped:
                 c.create_line(14,y,14,y+height,fill=p['edge'],width=1)
                 c.create_line(14,y+18,23,y+18,fill=p['edge'],width=1)
-            if selected or error:
+            if combination:
+                rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=p['combo_selected'] if selected else p['combo'],outline=p['combo_edge'],width=2 if selected else 1)
+                rounded(c,4+indent,y+10,8+indent,y+main_height-9,2,fill=p['combo_edge'],outline='')
+            elif selected or error:
                 rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=p['danger'] if error else p['selected'],outline=p['red'] if error and selected else '')
                 rounded(c,3+indent,y+10,7+indent,y+height-10,2,fill=p['red'] if error else p['accent'],outline='')
             c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=p['red'] if error else p['accent'] if selected else p['muted'],font=self.meta_font)
-            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error else p['ink'],font=self.title_font)
+            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error else p['combo_ink'] if combination else p['ink'],font=self.title_font)
             desc=names.get(row.get('kind'),'Eintrag')
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
-            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else p['muted'],font=self.meta_font)
+            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else p['combo_ink'] if combination else p['muted'],font=self.meta_font)
             draw_hint(40+indent)
+            if children:
+                left=18+indent
+                c.create_line(left,y+main_height-3,left,y+main_height+(len(children)-.5)*self.child_height,fill=p['combo_edge'],width=1)
+                for j,child in enumerate(children):
+                    cy=y+main_height+j*self.child_height
+                    c.create_line(left,cy+22,left+10,cy+22,fill=p['combo_edge'])
+                    if w>left+35:
+                        rounded(c,left+10,cy+2,w-9,cy+self.child_height-3,6,fill=p['panel'],outline='')
+                        c.create_text(left+18,cy+14,text=ellipsis(child.get('title',''),self.title_font,max(0,w-left-35)),anchor='w',fill=p['ink'],font=self.title_font)
+                        c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=p['muted'],font=self.meta_font)
             for dx in (0,5):
                 for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
         if self.dragging:

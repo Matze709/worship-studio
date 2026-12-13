@@ -23,6 +23,78 @@ def make_combination(a,b,layout='split',ratio=50,reverse=False,title=None):
         if key in text:result[key]=copy.deepcopy(text[key])
     return result
 
+def child_rows(row):
+    """Return original embedded positions in plan order; tolerate damaged legacy data."""
+    order=row.get('child_order',['visual','content'])
+    if order not in (['visual','content'],['content','visual']):order=['visual','content']
+    return [row[key] for key in order if isinstance(row.get(key),dict) and row[key].get('kind')]
+
+def group_positions(rows,a,b,value):
+    """Move two existing objects into a container at their earliest position."""
+    ia=next((i for i,r in enumerate(rows) if r is a),None)
+    ib=next((i for i,r in enumerate(rows) if r is b),None)
+    if ia is None or ib is None or ia==ib or not compatible(a,b):raise ValueError('Die Ausgangspositionen wurden inzwischen geändert.')
+    visual,content=(a,b) if a['kind'] in VISUAL else (b,a)
+    value.update(visual=visual,content=content,grouped=True,
+                 child_order=['visual','content'] if next(i for i,r in enumerate(rows) if r is visual)<next(i for i,r in enumerate(rows) if r is content) else ['content','visual'])
+    start=min(ia,ib)
+    for i in sorted((ia,ib),reverse=True):rows.pop(i)
+    rows.insert(start,value)
+    return start
+
+def release_combination(rows,row):
+    """Remove just the container, retaining all original child data."""
+    index=next((i for i,r in enumerate(rows) if r is row),None)
+    if index is None:raise ValueError('Kombination nicht mehr vorhanden.')
+    children=child_rows(row)
+    if not row.get('grouped'):
+        # 0.14 kept separate original rows. Do not duplicate exact matches.
+        children=[child for child in children if not any(r is not row and r==child for r in rows)]
+    rows[index:index+1]=children
+    return min(index,len(rows)-1)
+
+def migrate_combinations(rows):
+    """Only absorb unambiguous exact matches from old 0.14 plans."""
+    from plan_groups import group_start
+    candidates=[]
+    for i,row in enumerate(rows):
+        if row.get('kind')!='combination' or row.get('grouped'):continue
+        visual,content=row.get('visual',{}),row.get('content',{})
+        if not compatible(visual,content):continue
+        matches=[[j for j,r in enumerate(rows) if r.get('kind')!='combination' and r==child] for child in (visual,content)]
+        if any(len(m)!=1 for m in matches):continue
+        a,b=(m[0] for m in matches)
+        if a==b or not group_start(rows,a)==group_start(rows,b)==group_start(rows,i):continue
+        candidates.append((row,rows[a],rows[b],a,b))
+    used={}
+    for _,a,b,_,_ in candidates:
+        for child in (a,b):used[id(child)]=used.get(id(child),0)+1
+    remove_ids=set()
+    for row,a,b,ia,ib in candidates:
+        if used[id(a)]!=1 or used[id(b)]!=1:continue
+        row.update(visual=a,content=b,grouped=True,child_order=['visual','content'] if ia<ib else ['content','visual'])
+        remove_ids.update((id(a),id(b)))
+    if remove_ids:rows[:]=[r for r in rows if id(r) not in remove_ids]
+    return len(remove_ids)//2
+
+def replace_combination_content(rows,row,content,value):
+    """Replacing the text child releases the old one and moves the new one in."""
+    index=next((i for i,r in enumerate(rows) if r is row),None)
+    if index is None:raise ValueError('Kombination nicht mehr vorhanden.')
+    old=row['content']
+    value.update(visual=row['visual'],content=content,grouped=bool(row.get('grouped')),
+                 child_order=list(row.get('child_order',['visual','content'])))
+    if content is old:
+        rows[index]=value
+        return index
+    if not row.get('grouped'):raise ValueError('Diese ältere Kombination bitte zuerst auflösen und neu erstellen.')
+    source=next((i for i,r in enumerate(rows) if r is content),None)
+    if source is None or not compatible(row['visual'],content):raise ValueError('Die neue Position ist nicht mehr verfügbar.')
+    rows.pop(source)
+    if source<index:index-=1
+    rows[index:index+1]=[value,old]
+    return index
+
 def combination_parts(row):
     visual=row.get('visual',{});content=row.get('content',{})
     if visual.get('kind') not in VISUAL or content.get('kind') not in TEXT:
@@ -77,24 +149,62 @@ class CombinationTools:
         editing=row.get('kind')=='combination'
         if editing:
             visual,content=combination_parts(row)
-            choices=[(visual,content)]
+            choices=[(visual,content)]+([(visual,other) for other in self.rows if other is not row and compatible(visual,other)] if row.get('grouped') else [])
         else:
             choices=[(row,other) for other in self.rows if other is not row and compatible(row,other)]
         if not choices:
             mb.showinfo('Kombination','Füge zuerst eine passende zweite Ablaufposition hinzu: Kamera oder Bild und Lied, Bibel, Text oder Countdown.',parent=self.r);return
-        w=self.dialog_window('Kombination bearbeiten' if editing else 'Ablaufpositionen kombinieren','Zwei Inhalte gleichzeitig auf einer Ausgabe anzeigen.',(650,520))
+        w=self.dialog_window('Kombination bearbeiten' if editing else 'Ablaufpositionen kombinieren','Zwei Inhalte gleichzeitig auf einer Ausgabe anzeigen.',(860,680))
         f=ttk.Frame(w,padding=18);f.pack(fill='both',expand=True)
         ttk.Label(f,text='ZWEITE POSITION',style='DialogSection.TLabel').pack(anchor='w')
         choice=ttk.Combobox(f,state='readonly',values=[f'{i+1:02d} · {b.get("title","")}' for i,(a,b) in enumerate(choices)])
         choice.pack(fill='x',pady=(4,10));choice.current(0)
-        if editing:choice.configure(state='disabled')
+        if editing and len(choices)==1:choice.configure(state='disabled')
         layout=tk.StringVar(master=w,value=row.get('layout','split') if editing else 'split')
         ratio=tk.IntVar(master=w,value=row.get('ratio',50) if editing else 50)
         reverse=tk.BooleanVar(master=w,value=row.get('reverse',False) if editing else False)
         title=tk.StringVar(master=w,value=row.get('title','') if editing else '')
         ttk.Label(f,text='LAYOUT',style='DialogSection.TLabel').pack(anchor='w')
-        for key,label in LAYOUTS.items():
-            ttk.Radiobutton(f,text=label,variable=layout,value=key).pack(anchor='w',pady=2)
+        examples=ttk.Frame(f);examples.pack(fill='x',pady=(5,4))
+        cards={}
+        p=self.ui_palette
+        descriptions={'split':'Kamera und Text nebeneinander','pip':'Textfenster im Kamerabild','overlay':'Textband im Kamerabild'}
+        def draw_example(canvas,key,ratio_value,flip):
+            canvas.delete('all')
+            width=max(96,canvas.winfo_width());height=max(55,canvas.winfo_height())
+            x,y=4,4;ww,hh=width-8,height-8
+            visual,text,_=regions(key,ratio_value,flip,x,y,ww,hh)
+            vx,vy,vw,vh=visual;tx,ty,tw,th=text
+            canvas.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#30454f',outline='')
+            # Schematic camera frame, stage lights and person; no camera is opened.
+            cx=vx+vw*.5;cy=vy+vh*.39;radius=max(2,min(vw,vh)*.105)
+            for beam in (.2,.8):
+                bx=vx+vw*beam
+                canvas.create_polygon(bx,vy,bx-vw*.18,vy+vh*.82,bx+vw*.18,vy+vh*.82,fill='#627177',outline='')
+            canvas.create_rectangle(vx,vy+vh*.82,vx+vw,vy+vh,fill='#18272e',outline='')
+            canvas.create_oval(cx-radius,cy-radius,cx+radius,cy+radius,fill='#dbb89c',outline='')
+            canvas.create_polygon(cx-radius*1.6,cy+radius*1.1,cx+radius*1.6,cy+radius*1.1,cx+radius*2,vy+vh*.82,cx-radius*2,vy+vh*.82,fill='#a8bac2',outline='')
+            canvas.create_rectangle(tx,ty,tx+tw,ty+th,fill='#122A35',outline='#76909a' if key=='pip' else '')
+            # Text lines stand in for the selected song or verse.
+            for fline,length in ((.35,.72),(.50,.83),(.65,.60)):
+                canvas.create_line(tx+tw*(1-length)/2,ty+th*fline,tx+tw*(1+length)/2,ty+th*fline,fill='#ffffff',width=max(1,int(th*.035)),capstyle='round')
+        def redraw(*args):
+            try:r=max(25,min(75,ratio.get()))
+            except tk.TclError:r=50
+            for key,canvas in cards.items():
+                canvas.configure(highlightbackground=p['accent'] if key==layout.get() else p['edge'],highlightcolor=p['accent'])
+                draw_example(canvas,key,r if key==layout.get() else 50,reverse.get() if key==layout.get() else False)
+        for col,(key,label) in enumerate(LAYOUTS.items()):
+            examples.columnconfigure(col,weight=1,uniform='examples')
+            card=ttk.Frame(examples,padding=(3,0));card.grid(row=0,column=col,sticky='nsew')
+            canvas=tk.Canvas(card,width=152,height=91,bg=p['well'],highlightthickness=2,cursor='hand2');canvas.pack(fill='x')
+            cards[key]=canvas
+            canvas.bind('<Configure>',lambda e:redraw())
+            canvas.bind('<Button-1>',lambda e,key=key:layout.set(key))
+            ttk.Radiobutton(card,text=label,variable=layout,value=key).pack(anchor='w',pady=(4,0))
+            ttk.Label(card,text=descriptions[key],wraplength=145,style='DialogMuted.TLabel').pack(anchor='w')
+        for variable in (layout,ratio,reverse):variable.trace_add('write',redraw)
+        redraw()
         ttk.Label(f,text='Größe (Split: Kamera/Bild, sonst Textbereich)',style='DialogMuted.TLabel').pack(anchor='w',pady=(8,0))
         line=ttk.Frame(f);line.pack(fill='x')
         ttk.Spinbox(line,from_=25,to=75,increment=5,textvariable=ratio,width=8).pack(side='left')
@@ -102,7 +212,7 @@ class CombinationTools:
         ttk.Checkbutton(f,text='Anordnung spiegeln / Text oben',variable=reverse).pack(anchor='w',pady=6)
         ttk.Label(f,text='Titel (optional)').pack(anchor='w')
         ttk.Entry(f,textvariable=title).pack(fill='x',pady=(3,8))
-        ttk.Label(f,text='Die Originalpositionen bleiben erhalten. Die Kombination enthält eigene Kopien; Ausgabeziele lassen sich wie gewohnt ändern.',wraplength=550,style='DialogMuted.TLabel').pack(anchor='w')
+        ttk.Label(f,text='Die beiden Positionen werden unter der Kombination eingebettet. Beim Auflösen bleiben beide erhalten. Beim Ändern der zweiten Position wird die bisherige wieder freigegeben.',wraplength=550,style='DialogMuted.TLabel').pack(anchor='w')
         def save():
             i=choice.current()
             if i<0:return
@@ -116,17 +226,18 @@ class CombinationTools:
                     if key in row:value[key]=copy.deepcopy(row[key])
                     else:value.pop(key,None)
                 index=next(i for i,r in enumerate(self.rows) if r is row)
-                self.undo_rows=copy.deepcopy(self.rows);self.rows[index]=value;self.refresh(index)
-            else:self.append(value)
+                self.undo_rows=copy.deepcopy(self.rows)
+                index=replace_combination_content(self.rows,row,b,value);self.refresh(index)
+            else:
+                self.undo_rows=copy.deepcopy(self.rows)
+                index=group_positions(self.rows,a,b,value);self.refresh(index)
             w.destroy()
         buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(8,0))
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
         ttk.Button(buttons,text='Speichern' if editing else 'Kombination hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
 
     def dissolve_combination(self,row):
-        visual,content=combination_parts(row)
         from tkinter import messagebox as mb
-        if not mb.askyesno('Kombination auflösen','Nur die Kombination entfernen? Die ursprünglichen Positionen bleiben bestehen.',parent=self.r):return
-        index=next((i for i,r in enumerate(self.rows) if r is row),None)
-        if index is None:return
-        self.undo_rows=copy.deepcopy(self.rows);self.rows.pop(index);self.refresh(min(index,len(self.rows)-1))
+        if not mb.askyesno('Kombination auflösen','Nur die Kombination entfernen? Beide enthaltenen Positionen bleiben im Ablauf erhalten.',parent=self.r):return
+        if not any(r is row for r in self.rows):return
+        self.undo_rows=copy.deepcopy(self.rows);index=release_combination(self.rows,row);self.refresh(index)
