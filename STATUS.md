@@ -1,6 +1,9 @@
-# Worship Studio 0.14.7 – interne Testversion
+# Worship Studio 0.15 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.15
+PowerPoint-Import unter Hinzufügen und im Kontextmenü: .pptx/.ppt werden lokal mit installiertem LibreOffice oder PowerPoint in statische Folien umgewandelt; PDF kann ohne Office importiert werden. Die Folien werden als PNG-Dateien im lokalen Programmdatenordner gespeichert und bleiben ohne Originaldatei verfügbar. Ein Ablaufpunkt enthält alle Folien, mit Kacheln, Vorschau, Live-Ausgabe und Weiter-Schaltung. Animationen, eingebettete Videos und Übergänge werden nicht wiedergegeben. Der Installer enthält den PDF-Renderer, nicht Office/LibreOffice. Plattformabhängige Office-Konvertierung muss an realen Office-Installationen geprüft werden.
 
 ## Neu in 0.14.7
 Folienkacheln, Vorschau, Live-Monitor und Ausgabe verwenden dieselbe 16:9-Referenzfläche (960 × 540) und dieselbe Schrift- und Umbruchberechnung. Schrift, Abstände und Layout skalieren proportional, ohne eigene Kacheltext-Kürzung. Längere Texte werden am Referenzlayout passend verkleinert; Stage-spezifische Zusatzinformationen bleiben erhalten. Kombinations- und Rich-Text-Darstellungen nutzen ebenfalls die gemeinsame Berechnung. Abweichende Monitorformate erhalten schwarze bzw. dunkle Ränder. Kamerakacheln zeigen einen Platzhalter bzw. den letzten verfügbaren Frame; sie sind keine zusätzlichen laufenden Kamerastreams. Unicode-Normalisierung und Unterstützung älterer Zeichencodierungen sowie Delphi-Zeichencodes in .col-Dateien verbessern die Umlautdarstellung; die Folien-Schriftberechnung verwendet normalisierten Text. Tests ergänzt.
