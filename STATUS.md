@@ -1,6 +1,9 @@
-# Worship Studio 0.14.4 – interne Testversion
+# Worship Studio 0.14.5 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14.5
+Aktive Folien behalten die ursprüngliche Abschnittsfarbe im unteren Balken. Nur das Wort LIVE erhält einen kleinen roten Hintergrund mit weißer Schrift; rote Rahmen um Live-Folie und Live-Ansicht bleiben bestehen. Regressionstest prüft Balkenfarbe und separates LIVE-Feld.
 
 ## Neu in 0.14.4
 Transparenzregler für Bild-in-Bild und Textoverlay rastet in 10-Prozent-Schritten ein. Bestehende Zwischenwerte werden auf die nächste 10er-Stufe gerundet (z. B. 65 auf 70). Aktive Live-Ansicht und Live-Folienkachel sind rot umrandet; LIVE-Beschriftung und Listenmarkierung ebenfalls rot. Vorschau und normale Auswahl behalten die bisherigen Farben. Bei Schwarz oder geschlossener Hauptausgabe verschwindet die Live-Markierung. Tests ergänzt.
