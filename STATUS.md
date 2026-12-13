@@ -1,6 +1,9 @@
-# Worship Studio 0.14.2 – interne Testversion
+# Worship Studio 0.14.3 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14.3
+Bild-in-Bild und Textoverlay: Transparenz des Texthintergrunds von 0 bis 100 Prozent je Kombination einstellbar. Layoutbeispiel, Vorschau und Live-Ausgabe berücksichtigen die Einstellung; Schrift bleibt deckend. Echte RGB-Alpha-Mischung des Kamerabilds bzw. Bildhintergrunds, nicht nur eine optische Annäherung. Split-Screen unverändert. Ältere Kombinationen bleiben standardmäßig deckend. Tests für Pixelwerte, Speicherung und Live-Zuordnung ergänzt; reale Kamera-Performance noch zu prüfen.
 
 ## Neu in 0.14.2
 Kombinationsdialog verwendet die tatsächlichen Positionsnummern des Ablaufplans statt einer separaten Nummerierung der gefilterten Auswahl. Eingebettete Unterpositionen zeigen die Nummer des Containers mit Unterindex (z. B. 04.1 und 04.2); dieselben Nummern werden im Bearbeitungsdialog verwendet. Regressionstest ergänzt.
