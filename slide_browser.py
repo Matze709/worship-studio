@@ -8,6 +8,7 @@ from tkinter import font as tkfont
 
 from editing_tools import section_color, contrast
 from rich_notes import render_rich
+from combination_tools import transparency_value
 
 def grid_metrics(width, target):
     cols=max(1,int((max(1,width)-12)/(target+12)))
@@ -90,7 +91,11 @@ class SlideBrowser(tk.Frame):
         if top<cur:self.canvas.yview_moveto(top/total)
         elif top+rh>cur+height:self.canvas.yview_moveto(max(0,(top+rh-height)/total))
     def mark_live(self,row,index):
-        self.live_row=row;self.live_index=index;self.schedule()
+        self.live_row=row;self.live_index=index
+        active=row is not None and index is not None
+        self.app.live_frame.configure(bg=self.p['red'] if active else self.p['edge'])
+        self.app.live_status_label.configure(fg=self.p['red'] if active else self.p['muted'])
+        self.schedule()
     def schedule(self):
         if self.pending is None:self.pending=self.after_idle(self.render)
     def _notify(self,e=None):
@@ -123,8 +128,14 @@ class SlideBrowser(tk.Frame):
 
     def render(self):
         self.pending=None
+        p=self.p
+        rowidx=self.app.idx()
+        current=self.app.rows[rowidx] if rowidx is not None else None
+        for i in range(self.native.size()):
+            live=current is not None and current is self.live_row and i==self.live_index
+            self.native.itemconfigure(i,background=p['danger'] if live else p['well'],foreground=p['red'] if live else p['ink'],selectbackground=p['red'] if live else p['active'],selectforeground=p['white'])
         if self.mode!='grid':return
-        c=self.canvas;c.delete('all');p=self.p
+        c=self.canvas;c.delete('all')
         width=c.winfo_width()
         if width<45:return
         cols,tile,rh=grid_metrics(width,self.target)
@@ -151,8 +162,8 @@ class SlideBrowser(tk.Frame):
             x=12+(i%cols)*(tile+12);y=12+(i//cols)*(rh+12);bottom=y+rh-42
             tag='slide-'+str(i);live=row is not None and row is self.live_row and i==self.live_index
             sel=bool(selected and selected[0]==i)
-            outline=p['green'] if live else p['accent'] if sel else p['edge']
-            rounded(c,x,y,x+tile,y+rh,12,fill=p['selected'] if sel else p['well'],outline=outline,width=2 if live or sel else 1,tags=tag)
+            outline=p['red'] if live else p['accent'] if sel else p['edge']
+            rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
             rounded(c,x+6,y+6,x+tile-6,bottom,8,fill=bg,outline='',tags=tag)
             if self.photo is not None:
                 c.create_image(x+tile/2,(y+6+bottom)/2,image=self.photo,tags=tag)
@@ -162,7 +173,7 @@ class SlideBrowser(tk.Frame):
                 vx,vy,vw,vh=visual;tx,ty,tw,th=content
                 c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#30454f',outline='',tags=tag)
                 c.create_text(vx+vw/2,vy+vh/2,text='Kamera' if row.get('visual',{}).get('kind')=='camera' else 'Bild',font=('TkDefaultFont',-max(7,min(12,int(vw/9)))),fill='#ffffff',width=max(1,vw-4),tags=tag)
-                transparency=int(row.get('transparency',0)) if row.get('layout')!='split' else 0
+                transparency=transparency_value(row.get('transparency',0)) if row.get('layout')!='split' else 0
                 if transparency<100:
                     color=bg if row.get('layout')!='overlay' else '#101820'
                     if transparency:
@@ -182,7 +193,7 @@ class SlideBrowser(tk.Frame):
                     if bounds and bounds[3]-bounds[1]<=rh-66:break
                 if bounds and bounds[3]-bounds[1]>rh-66:
                     c.itemconfigure(item,text=t[:80]+'…')
-            bar=section_color(h,self.app.cfg.get('section_colors',{}))
+            bar=p['red'] if live else section_color(h,self.app.cfg.get('section_colors',{}))
             rounded(c,x+6,bottom+5,x+tile-6,y+rh-6,7,fill=bar,outline='',tags=tag)
             label=f'{i+1:02d}  {h or "Folie"}'
             if live:label+=' · LIVE'
