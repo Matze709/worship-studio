@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.14.7."""
+"""Independent presentation UI for Worship Studio 0.15."""
 import copy
 import math
 import shutil
@@ -16,13 +16,14 @@ from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
 from slide_layout import slide_rect, draw_text_region
+from presentation_import import import_presentation, presentation_pages
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
 BG='#101019'; PANEL='#191925'; WELL='#12121d'; RAISED='#26263a'
 EDGE='#34344a'; INK='#f4f3fc'; MUTED='#a5a5bf'; ACCENT='#795be8'; ACTIVE='#6548ca'
 GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
-KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION'}
+KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
 def slide_heading(kind, override, default):
@@ -42,6 +43,7 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                 parts={key(p['label']):p['text'] for p in s['sections']}
                 if not s.get('order') or any(not parts.get(key(k),'').strip() for k in s['order']):
                     raise ValueError('Liedabschnitt oder Text fehlt')
+            elif kind=='presentation': presentation_pages(row)
             elif kind=='combination': combination_slides(row,resolve_bible,key,format_timer)
             elif kind=='bible_reference': resolve_bible(row['reference'])
             elif kind=='image' and not Path(row.get('path','')).is_file(): raise ValueError('Bilddatei fehlt')
@@ -131,7 +133,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.14.7')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.15')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -184,7 +186,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.14.7  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.15  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -200,7 +202,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             menu=tk.Menu(button,tearoff=False)
             for name,fn in items:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         menu_button(toolbar,'Import',[('ChurchTools (Überschriften)',lambda:self.open(True)),('SongBeamer unverändert',lambda:self.open(False))])
         Action(toolbar,'Einstellungen',self.software_settings,p).pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
@@ -355,7 +357,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.14.7',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.15',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
@@ -386,6 +388,55 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             for row in self.rows:
                 if row.get('kind')=='image' and row.get('path')==str(p):return row.get('title',p.stem)
             return p.stem
+    def add_presentation(self):
+        import queue,threading
+        if getattr(self,'presentation_import_busy',False):
+            mb.showinfo('PowerPoint-Import','Ein Import läuft bereits.',parent=self.r);return
+        path=fd.askopenfilename(parent=self.r,title='PowerPoint importieren',filetypes=[('PowerPoint / PDF','*.pptx *.ppt *.pdf'),('PowerPoint','*.pptx *.ppt'),('PDF','*.pdf')])
+        if not path:return
+        plan=self.rows
+        selected=self.idx()
+        anchor=plan[selected] if selected is not None else None
+        self.presentation_import_busy=True
+        w=self.dialog_window('PowerPoint importieren','Die Folien werden als Bilder gespeichert. PowerPoint oder LibreOffice wird bei Bedarf zur Konvertierung verwendet.',(620,380))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        ttk.Label(f,text=Path(path).name,wraplength=550).pack(anchor='w',pady=(0,12))
+        progress=ttk.Progressbar(f,mode='indeterminate');progress.pack(fill='x');progress.start(15)
+        ttk.Label(f,text='Import läuft – die bisherige Live-Ausgabe bleibt unverändert.',wraplength=550,style='DialogMuted.TLabel').pack(anchor='w',pady=12)
+        # Do not lock the control surface while Office is converting.
+        w.protocol('WM_DELETE_WINDOW',w.withdraw)
+        w.bind('<Escape>',lambda e:w.withdraw())
+        ttk.Button(f,text='Fenster ausblenden',command=w.withdraw).pack(anchor='e',pady=8)
+        result=queue.Queue(maxsize=1)
+        def work():
+            try:result.put((True,import_presentation(path,self.data_home)))
+            except Exception as exc:result.put((False,str(exc)))
+        def poll():
+            try:ok,value=result.get_nowait()
+            except queue.Empty:
+                w.after(100,poll);return
+            self.presentation_import_busy=False
+            progress.stop();w.destroy()
+            if ok:
+                def insert():
+                    from plan_groups import insertion_index
+                    import copy
+                    if self.rows is not plan:
+                        if not mb.askyesno('PowerPoint-Import','Der Ablauf wurde gewechselt. Präsentation in den aktuellen Ablauf einfügen?',parent=self.r):return
+                    current=self.idx()
+                    current_row=self.rows[current] if current is not None else None
+                    index=next((i for i,r in enumerate(self.rows) if r is anchor),None)
+                    pos=insertion_index(self.rows,index)
+                    self.undo_rows=copy.deepcopy(self.rows);self.rows.insert(pos,value)
+                    # Preserve a different selection if the operator continued working.
+                    chosen=next((i for i,r in enumerate(self.rows) if r is current_row),None)
+                    self.refresh(pos if current_row is anchor or chosen is None else chosen)
+                    self.status.set(f'PowerPoint-Import · {len(value["pages"])} Folien')
+                self.guarded(insert)
+            else:mb.showerror('PowerPoint-Import',value,parent=self.r)
+        threading.Thread(target=work,daemon=True,name='worship-presentation-import').start()
+        w.after(100,poll)
+
     def add_image(self):
         p=fd.askopenfilename(parent=self.r,title='Bild hinzufügen',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
         if not p:return

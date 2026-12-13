@@ -1,0 +1,150 @@
+"""Import presentation slides as static, locally cached high-resolution images."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+MAX_SLIDES=300
+MAX_SOURCE=200*1024**2
+MAX_CACHE=600*1024**2
+
+def libreoffice_path():
+    for candidate in (shutil.which('soffice'),shutil.which('libreoffice'),
+            '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+            str(Path(os.environ.get('ProgramFiles',r'C:\Program Files'))/'LibreOffice'/'program'/'soffice.exe'),
+            str(Path(os.environ.get('ProgramFiles(x86)',r'C:\Program Files (x86)'))/'LibreOffice'/'program'/'soffice.exe')):
+        if candidate and Path(candidate).is_file():return str(candidate)
+    return None
+
+def run_conversion(args,env=None):
+    options={'capture_output':True,'text':True,'errors':'replace','timeout':180,'env':env}
+    if sys.platform=='win32':options['creationflags']=subprocess.CREATE_NO_WINDOW
+    result=subprocess.run(args,**options)
+    if result.returncode:raise ValueError((result.stderr or result.stdout or 'Konvertierung fehlgeschlagen').strip()[-600:])
+
+def convert_powerpoint(source,work):
+    """Use installed software only; never modify the original presentation."""
+    work=Path(work)
+    copy=work/('Worship-'+uuid.uuid4().hex+source.suffix.lower())
+    shutil.copyfile(source,copy)
+    pdf=copy.with_suffix('.pdf')
+    errors=[]
+    office=libreoffice_path()
+    if office:
+        try:
+            run_conversion([office,'-env:UserInstallation='+ (work/'lo-profile').as_uri(),
+                '--headless','--nologo','--nodefault','--norestore','--convert-to','pdf','--outdir',str(work),str(copy)])
+            if pdf.is_file() and pdf.stat().st_size:return pdf
+            errors.append('LibreOffice hat keine PDF-Datei erstellt.')
+        except (OSError,ValueError,subprocess.TimeoutExpired) as e:errors.append(str(e))
+    if sys.platform=='win32':
+        # The source is passed via environment variables, not interpolated into script.
+        # Disable macros before opening and close only the imported copy.
+        script=r'''
+$ErrorActionPreference = 'Stop'
+$app = $null
+$doc = $null
+$oldSecurity = $null
+try {
+    $app = New-Object -ComObject PowerPoint.Application
+    $oldSecurity = $app.AutomationSecurity
+    $app.AutomationSecurity = 3
+    $doc = $app.Presentations.Open($env:WORSHIP_PPT, -1, 0, 0)
+    $doc.SaveAs($env:WORSHIP_PDF, 32)
+} finally {
+    if ($null -ne $doc) { try { $doc.Close() } catch {} }
+    if ($null -ne $oldSecurity) { try { $app.AutomationSecurity = $oldSecurity } catch {} }
+}
+'''
+        try:
+            env=dict(os.environ,WORSHIP_PPT=str(copy),WORSHIP_PDF=str(pdf))
+            run_conversion(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],env)
+            if pdf.is_file() and pdf.stat().st_size:return pdf
+            errors.append('PowerPoint hat keine PDF-Datei erstellt.')
+        except (OSError,ValueError,subprocess.TimeoutExpired) as e:errors.append(str(e))
+    elif sys.platform=='darwin' and copy.suffix=='.pptx' and any(
+            (base/'Microsoft PowerPoint.app').is_dir() for base in (Path('/Applications'),Path.home()/'Applications')):
+        # Only macro-free Open XML files are sent to the Mac automation route.
+        import zipfile
+        try:
+            with zipfile.ZipFile(copy) as z:
+                if any('vbaproject' in n.casefold() for n in z.namelist()):
+                    raise ValueError('Makrohaltige Präsentationen bitte als PDF exportieren.')
+                if 'application/vnd.ms-powerpoint.presentation.macroEnabled' in z.read('[Content_Types].xml').decode('utf-8','replace'):
+                    raise ValueError('Makrohaltige Präsentationen bitte als PDF exportieren.')
+            script=r'''
+on run argv
+    set sourceFile to POSIX file (item 1 of argv)
+    set targetFile to POSIX file (item 2 of argv)
+    tell application "Microsoft PowerPoint"
+        open sourceFile
+        set importedDocument to active presentation
+        if name of importedDocument is not (item 3 of argv) then error "Importdatei nicht aktiv"
+        try
+            save importedDocument in targetFile as save as PDF
+        on error errMsg number errNum
+            try
+                close importedDocument saving no
+            end try
+            error errMsg number errNum
+        end try
+        close importedDocument saving no
+    end tell
+end run
+'''
+            run_conversion(['/usr/bin/osascript','-e',script,str(copy),str(pdf),copy.name])
+            if pdf.is_file() and pdf.stat().st_size:return pdf
+            errors.append('PowerPoint hat keine PDF-Datei erstellt.')
+        except (OSError,ValueError,KeyError,zipfile.BadZipFile,subprocess.TimeoutExpired) as e:errors.append(str(e))
+    detail=('\n\n'+errors[-1]) if errors else ''
+    raise ValueError('PowerPoint-Import benötigt lokal installiertes PowerPoint oder LibreOffice. Alternativ die Präsentation als PDF speichern und diese importieren.'+detail)
+
+def render_pdf(pdf,destination):
+    import pypdfium2 as pdfium
+    document=pdfium.PdfDocument(str(pdf))
+    paths=[];total=0
+    try:
+        if not 1<=len(document)<=MAX_SLIDES:raise ValueError(f'Erlaubt sind 1 bis {MAX_SLIDES} Folien.')
+        for i in range(len(document)):
+            page=document[i]
+            try:
+                w,h=page.get_size()
+                if min(w,h)<=0:raise ValueError('Ungültige Foliengröße.')
+                bitmap=page.render(scale=1920/max(w,h))
+                try:
+                    image=bitmap.to_pil().convert('RGB')
+                    target=destination/f'{i+1:04d}.png'
+                    image.save(target,format='PNG')
+                    total+=target.stat().st_size
+                    if total>MAX_CACHE:raise ValueError('Präsentation überschreitet das Speicherlimit.')
+                    paths.append(target)
+                finally:bitmap.close()
+            finally:page.close()
+    finally:document.close()
+    return paths
+
+def import_presentation(source,data_home,converter=None):
+    """All-or-nothing import, with persisted image files independent of the source."""
+    source=Path(source).resolve()
+    if source.suffix.lower() not in ('.ppt','.pptx','.pdf'):
+        raise ValueError('Bitte eine .pptx-, .ppt- oder PDF-Datei auswählen.')
+    if not source.is_file() or source.stat().st_size>MAX_SOURCE:
+        raise ValueError('Datei fehlt oder überschreitet 200 MB.')
+    base=Path(data_home)/'presentations';base.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='import-',dir=base) as temp:
+        work=Path(temp);output=work/'slides';output.mkdir()
+        pdf=source if source.suffix.lower()=='.pdf' else (converter or convert_powerpoint)(source,work)
+        paths=render_pdf(pdf,output)
+        dest=base/uuid.uuid4().hex
+        output.rename(dest)
+        return {'kind':'presentation','title':source.stem,'source_name':source.name,
+                'pages':[str(dest/p.name) for p in paths]}
+
+def presentation_pages(row):
+    pages=row.get('pages')
+    if not isinstance(pages,list) or not 1<=len(pages)<=MAX_SLIDES or any(not isinstance(p,str) or not Path(p).is_file() for p in pages):
+        raise ValueError('Präsentationsfolien fehlen. Bitte die Präsentation erneut importieren.')
+    return pages

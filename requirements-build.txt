@@ -10,3 +10,4 @@ pyobjc-framework-Cocoa==11.1; sys_platform == "darwin"
 pyobjc-framework-CoreAudio==11.1; sys_platform == "darwin"
 pyobjc-framework-CoreMedia==11.1; sys_platform == "darwin"
 pyobjc-framework-Quartz==11.1; sys_platform == "darwin"
+pypdfium2==4.30.0

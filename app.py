@@ -1,4 +1,4 @@
-"""Worship Studio 0.14.7 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.15 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -7,6 +7,7 @@ from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
 from combination_tools import combination_parts, combination_slides, migrate_combinations, release_combination
+from presentation_import import presentation_pages
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
@@ -140,7 +141,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.14.7 – Testversion')
+        r.title('Worship Studio 0.15 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -299,6 +300,7 @@ class App(StudioUI):
                 self.slides=[('',row['title'])]
             elif row['kind']=='combination':self.slides=combination_slides(row,self.resolve_bible,section_key,format_timer)
             elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
+            elif row['kind']=='presentation':self.slides=[('',f'Folie {j+1}') for j,_ in enumerate(presentation_pages(row))]
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
             elif row['kind']=='image':
                 if not Path(row.get('path','')).is_file():raise ValueError('Bilddatei fehlt')
@@ -343,6 +345,7 @@ class App(StudioUI):
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
+            elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
                 self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
@@ -510,10 +513,10 @@ class App(StudioUI):
         if row['kind']=='combination':return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
         image=None
-        if row['kind']=='image':
+        if row['kind'] in ('image','presentation'):
             try:
-                from PIL import Image,ImageOps
-                with Image.open(row['path']) as im:image=ImageOps.exif_transpose(im).convert('RGB');image.thumbnail((4096,4096))
+                path=presentation_pages(row)[sel[0]] if row['kind']=='presentation' else row['path']
+                image=self.combo_image({'path':path})
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
         try:
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
