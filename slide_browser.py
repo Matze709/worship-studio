@@ -8,12 +8,13 @@ from tkinter import font as tkfont
 
 from editing_tools import section_color, contrast
 from rich_notes import render_rich
-from combination_tools import transparency_value
+from combination_tools import transparency_value, regions, blend_text_background
+from slide_layout import slide_rect, draw_text_region
 
 def grid_metrics(width, target):
     cols=max(1,int((max(1,width)-12)/(target+12)))
     tile=max(1,(width-12*(cols+1))//cols)
-    return cols,tile,max(62,round(tile*9/16))+42
+    return cols,tile,max(62,round(max(1,tile-12)*9/16)+6)+42
 
 def draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,font,tag):
     """Keep the section color and reserve a separate red LIVE label."""
@@ -140,6 +141,16 @@ class SlideBrowser(tk.Frame):
         if e.delta:self.canvas.yview_scroll(-max(1,abs(e.delta)//120)*(1 if e.delta>0 else -1),'units')
         return 'break'
 
+    def draw_tile_image(self,image,rect,cover,tag,overlay=None):
+        from PIL import Image,ImageTk,ImageOps
+        x,y,w,h=rect
+        size=(max(1,int(w)),max(1,int(h)))
+        if cover:im=ImageOps.fit(image,size,Image.Resampling.BILINEAR)
+        else:
+            im=image.copy();im.thumbnail(size,Image.Resampling.LANCZOS)
+        if overlay:im=blend_text_background(im,*overlay)
+        photo=ImageTk.PhotoImage(im,master=self.canvas);self.tile_photos.append(photo)
+        self.canvas.create_image(x+w/2,y+h/2,image=photo,tags=tag)
     def render(self):
         self.pending=None
         p=self.p
@@ -164,49 +175,49 @@ class SlideBrowser(tk.Frame):
         row=self.app.rows[rowidx] if rowidx is not None else None
         bg,fg=self.app.colors()
         self.photo=None
-        self.rich_fonts=[]
-        if row and row.get('kind')=='image':
-            try:
-                from PIL import Image,ImageTk,ImageOps
-                with Image.open(row['path']) as im:
-                    im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((max(1,tile-14),max(1,rh-56)))
-                    self.photo=ImageTk.PhotoImage(im,master=c)
-            except Exception:pass
+        self.rich_fonts=[];self.tile_photos=[]
+        image=None
+        if row:
+            visual=row.get('visual',{}) if row.get('kind')=='combination' else row
+            if visual.get('kind')=='image':
+                try:image=self.app.combo_image(visual)
+                except Exception:pass
+            elif visual.get('kind')=='camera' and row.get('kind')=='combination':
+                session=self.app.combo_session
+                if session and session['row'] is row:image=session['image']
         for i,(h,t) in enumerate(self.app.slides[:n]):
             x=12+(i%cols)*(tile+12);y=12+(i//cols)*(rh+12);bottom=y+rh-42
             tag='slide-'+str(i);live=row is not None and row is self.live_row and i==self.live_index
             sel=bool(selected and selected[0]==i)
             outline=p['red'] if live else p['accent'] if sel else p['edge']
             rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
-            rounded(c,x+6,y+6,x+tile-6,bottom,8,fill=bg,outline='',tags=tag)
-            if self.photo is not None:
-                c.create_image(x+tile/2,(y+6+bottom)/2,image=self.photo,tags=tag)
-            elif row and row.get('kind')=='combination':
-                from combination_tools import regions
-                visual,content,_=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
-                vx,vy,vw,vh=visual;tx,ty,tw,th=content
-                c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#30454f',outline='',tags=tag)
-                c.create_text(vx+vw/2,vy+vh/2,text='Kamera' if row.get('visual',{}).get('kind')=='camera' else 'Bild',font=('TkDefaultFont',-max(7,min(12,int(vw/9)))),fill='#ffffff',width=max(1,vw-4),tags=tag)
-                transparency=transparency_value(row.get('transparency',0)) if row.get('layout')!='split' else 0
-                if transparency<100:
-                    color=bg if row.get('layout')!='overlay' else '#101820'
-                    if transparency:
-                        a=c.winfo_rgb(color);b=c.winfo_rgb('#30454f');color='#'+''.join(f'{round((u*(100-transparency)+v*transparency)/100/257):02x}' for u,v in zip(a,b))
-                    c.create_rectangle(tx,ty,tx+tw,ty+th,fill=color,outline='',tags=tag)
-                c.create_text(tx+tw/2,ty+th/2,text=t[:max(12,int(tw*th/95))]+('…' if len(t)>max(12,int(tw*th/95)) else ''),width=max(1,tw-6),font=('TkDefaultFont',-max(7,min(12,int(tw/12)))),fill=fg,justify='center',tags=tag)
-            elif row and row.get('kind')=='note' and row.get('rich_runs'):
-                self.rich_fonts.extend(render_rich(c,row['rich_runs'],x+10,y+9,max(1,tile-20),max(1,rh-54),fg,self.app.font.get(),max(.05,(tile-20)/960),tags=(tag,)))
-            else:
-                sample=t[:260]+('…' if len(t)>260 else '')
-                item=None
-                for size in range(max(9,min(18,tile//15)),7,-1):
-                    if item:c.delete(item)
-                    item=c.create_text(x+tile/2,(y+6+bottom)/2,text=sample,fill=fg,width=max(8,tile-30),
-                                       font=('TkDefaultFont',-size),justify='center',tags=tag)
-                    bounds=c.bbox(item)
-                    if bounds and bounds[3]-bounds[1]<=rh-66:break
-                if bounds and bounds[3]-bounds[1]>rh-66:
-                    c.itemconfigure(item,text=t[:80]+'…')
+            rounded(c,x+6,y+6,x+tile-6,bottom,8,fill='#07070b',outline='',tags=tag)
+            sx,sy,sw,sh=slide_rect(x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
+            scale=sw/960
+            if row:
+                if row.get('kind')=='image' and image is not None:
+                    self.draw_tile_image(image,(sx,sy,sw,sh),False,tag)
+                elif row.get('kind')=='combination':
+                    content=row.get('content',{})
+                    visual,text_rect,cover=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),sx,sy,sw,sh)
+                    vx,vy,vw,vh=visual
+                    c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#101820',outline='',tags=tag)
+                    payload=self.app.slide_payload(content,h,t,bg,fg,self.app.monitor_output,i)
+                    # Combination output never uses a stage next-slide footer.
+                    payload=(*payload[:7],'')
+                    if row['layout']=='overlay':payload=(payload[0],payload[1],'#101820','#ffffff',*payload[4:])
+                    transparency=transparency_value(row.get('transparency',0)) if cover else 0
+                    if image is not None:
+                        overlay=None
+                        if cover and 0<transparency<100:
+                            tx,ty,tw,th=text_rect;overlay=((tx-vx,ty-vy,tw,th),payload[2],transparency)
+                        self.draw_tile_image(image,visual,cover,tag,overlay)
+                    else:
+                        c.create_text(vx+vw/2,vy+vh/2,text='Kamera / Bild',fill='#a5a5bf',font=('TkDefaultFont',max(1,int(min(vw,vh)*.045))),width=max(1,vw-8),tags=tag)
+                    self.rich_fonts.extend(draw_text_region(c,payload,*text_rect,scale,content.get('rich_runs'),transparency==0,tags=(tag,)))
+                else:
+                    payload=self.app.slide_payload(row,h,t,bg,fg,self.app.monitor_output,i)
+                    self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),tags=(tag,)))
             bar=section_color(h,self.app.cfg.get('section_colors',{}))
             label=f'{i+1:02d}  {h or "Folie"}'
             draw_slide_footer(c,x,y,tile,bottom,y+rh,label,bar,live,p,self.label_font,tag)
