@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.14.6."""
+"""Independent presentation UI for Worship Studio 0.14.7."""
 import copy
 import math
 import shutil
@@ -15,6 +15,7 @@ from output_profiles import selected_outputs
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
+from slide_layout import slide_rect, draw_text_region
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -95,9 +96,8 @@ class SlideSurface(tk.Canvas):
         self.delete('all');self.combo_image_item=None
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
-        if self.preview_mode:
-            vw=min(w,h*16/9);vh=vw*9/16;x=(w-vw)/2;y=(h-vh)/2
-        else:vw,vh,x,y=w,h,0,0
+        x,y,vw,vh=slide_rect(0,0,w,h)
+        self.slide_scale=vw/960
         if self.mode=='combination':
             layout,ratio,reverse=self.combo_layout
             visual,content,cover=regions(layout,ratio,reverse,x,y,vw,vh)
@@ -121,37 +121,8 @@ class SlideSurface(tk.Canvas):
         self.photo=None
         self.draw_text_region(self.payload,x,y,vw,vh)
     def draw_text_region(self,payload,x,y,vw,vh,draw_background=True):
-        head,body,bg,fg,family,size,kind,footer=payload
-        if draw_background:self.create_rectangle(x,y,x+vw,y+vh,fill=bg,outline='')
-        if not (head or body or footer):return
-        pad=max(8,vw*.085);tw=max(10,vw-2*pad)
-        factor=min(vh/540,vw/960)
-        base=max(8,min(int(size*factor),int(vh*.25)))
-        header_size=max(8,round(16*factor));foot_size=max(7,round(15*factor))
-        top=y+vh*.08;bottom=y+vh*.92
-        if head:
-            self.create_text(x+pad,top,anchor='nw',text=head.upper(),fill=fg,font=(family,-header_size,'bold'),width=tw)
-            self.create_rectangle(x+pad,top+header_size*1.6,x+pad+vw*.045,top+header_size*1.6+max(1,vh*.006),fill=fg,outline='')
-            top+=header_size*2.7
-        if footer:
-            bottom-=vh*.19
-            self.create_line(x+pad,bottom+vh*.025,x+vw-pad,bottom+vh*.025,fill=fg)
-            self.create_text(x+pad,bottom+vh*.05,anchor='nw',text=footer,fill=fg,font=(family,-foot_size),width=tw)
-        if kind=='note' and self.rich_runs:
-            self.render_fonts=render_rich(self,self.rich_runs,x+pad,top,tw,bottom-top,fg,family,factor)
-            return
-        align='left' if kind=='bible_reference' else 'center'
-        font=None
-        item=None
-        for n in range(base,6,-1):
-            font=tkfont.Font(root=self,family=family,size=-n,weight='normal')
-            if item is not None:self.delete(item)
-            item=self.create_text(x+pad if align=='left' else x+vw/2,(top+bottom)/2,
-                anchor='w' if align=='left' else 'center',text=body,fill=fg,font=font,width=tw,justify=align)
-            box=self.bbox(item)
-            if not box or (box[3]-box[1]<=bottom-top and box[2]-box[0]<=tw+4):break
-        # Keep the named font alive for the lifetime of the canvas item.
-        self.render_font=font
+        self.render_fonts=draw_text_region(self,payload,x,y,vw,vh,self.slide_scale,self.rich_runs,draw_background)
+
 
 class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools):
     def build_ui(self):
@@ -160,7 +131,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.14.6')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.14.7')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -213,7 +184,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.14.6  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.14.7  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -384,7 +355,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.14.6',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.14.7',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
