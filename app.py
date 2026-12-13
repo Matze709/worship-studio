@@ -183,6 +183,69 @@ class App(StudioUI):
         import copy
         self.undo_rows=copy.deepcopy(self.rows)
         i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
+    def churchtools_dialog(self):
+        from churchtools_client import ChurchTools, agenda_rows
+        import threading, queue, copy
+        w=self.dialog_window('ChurchTools','Veranstaltung auswählen und Ablauf lokal übernehmen.',(760,650))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        url=tk.StringVar(master=w,value=getattr(self,'churchtools_url',''))
+        token=tk.StringVar(master=w,value=getattr(self,'churchtools_token',''))
+        ttk.Label(f,text='ChurchTools-Adresse (HTTPS)').pack(anchor='w')
+        ttk.Entry(f,textvariable=url).pack(fill='x')
+        ttk.Label(f,text='Login-Token').pack(anchor='w')
+        ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
+        info=tk.StringVar(master=w,value='Verbindung herstellen')
+        ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
+        listing=tk.Listbox(f,height=12);listing.pack(fill='both',expand=True)
+        events=[];client=None;busy=False
+        def background(work,done):
+            nonlocal busy
+            if busy:return
+            busy=True;info.set('ChurchTools wird abgefragt …')
+            q=queue.Queue()
+            def worker():
+                try:q.put((True,work()))
+                except Exception as exc:q.put((False,str(exc)))
+            def poll():
+                nonlocal busy
+                if not w.winfo_exists():return
+                try:ok,value=q.get_nowait()
+                except queue.Empty:w.after(100,poll);return
+                busy=False
+                if ok:self.guarded(lambda:done(value))
+                else:info.set('ChurchTools: '+value)
+            threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
+        def connect():
+            nonlocal client
+            if busy:return
+            try:client=ChurchTools(url.get(),token.get())
+            except ValueError as exc:info.set(str(exc));return
+            self.churchtools_url=url.get();self.churchtools_token=token.get()
+            events.clear();listing.delete(0,'end')
+            def loaded(data):
+                events.extend(data)
+                for e in events:listing.insert('end',str(e.get('startDate',''))+'  '+str(e.get('name','Veranstaltung')))
+                info.set(f'{len(events)} Veranstaltungen gefunden')
+            background(client.events,loaded)
+        def take():
+            if busy or not listing.curselection() or client is None:return
+            event=events[listing.curselection()[0]]
+            def loaded(data):
+                def lookup(title):
+                    found=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
+                    return json.loads(found[0]) if found else None
+                rows=agenda_rows(data,lookup)
+                preview='\\n'.join(r['title'] for r in rows[:20])
+                if not mb.askyesno('Ablauf übernehmen',f'{len(rows)} Positionen ersetzen den aktuellen Ablauf.\\n\\n'+preview,parent=w):info.set('Import abgebrochen');return
+                if self.cfg.get('song_folder'):
+                    self.refresh_song_folder()
+                    recover_missing_songs(self.db,self.cfg['song_folder'],rows)
+                self.undo_rows=copy.deepcopy(self.rows);self.rows=rows;self.refresh(0)
+                self.status.set('ChurchTools-Ablauf lokal gespeichert');w.destroy()
+            background(lambda:client.agenda(event['id']),loaded)
+        ttk.Button(f,text='Veranstaltungen abrufen / aktualisieren',command=connect).pack(fill='x',pady=6)
+        ttk.Button(f,text='Ablauf übernehmen',command=take,style='Accent.TButton').pack(fill='x')
+
     def open(self,churchtools=None):
         if churchtools is True:
             title='Ablauf aus ChurchTools öffnen';types=[('ChurchTools ZIP','*.zip'),('ChurchTools Ablauf','*.col')]
