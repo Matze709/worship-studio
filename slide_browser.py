@@ -177,6 +177,10 @@ class SlideBrowser(tk.Frame):
         self.photo=None
         self.rich_fonts=[];self.tile_photos=[]
         image=None
+        deck=row.get('pages',[]) if row and row.get('kind')=='presentation' else []
+        deck_key=(id(row),tile,rh) if deck else None
+        if getattr(self,'deck_key',None)!=deck_key:
+            self.deck_key=deck_key;self.deck_cache={}
         if row:
             visual=row.get('visual',{}) if row.get('kind')=='combination' else row
             if visual.get('kind')=='image':
@@ -195,7 +199,18 @@ class SlideBrowser(tk.Frame):
             sx,sy,sw,sh=slide_rect(x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
             scale=sw/960
             if row:
-                if row.get('kind')=='image' and image is not None:
+                if row.get('kind')=='presentation':
+                    try:
+                        if i not in self.deck_cache:
+                            from PIL import Image,ImageTk
+                            with Image.open(deck[i]) as im:
+                                thumb=im.convert('RGB');thumb.thumbnail((max(1,int(sw)),max(1,int(sh))),Image.Resampling.LANCZOS)
+                            self.deck_cache[i]=ImageTk.PhotoImage(thumb,master=c)
+                        photo=self.deck_cache[i];self.tile_photos.append(photo)
+                        c.create_image(sx+sw/2,sy+sh/2,image=photo,tags=tag)
+                    except Exception:
+                        c.create_text(sx+sw/2,sy+sh/2,text='Folie fehlt',fill=p['red'],tags=tag)
+                elif row.get('kind')=='image' and image is not None:
                     self.draw_tile_image(image,(sx,sy,sw,sh),False,tag)
                 elif row.get('kind')=='combination':
                     content=row.get('content',{})
