@@ -174,6 +174,7 @@ class EditingTools:
         else:items.append(('Hinzufügen','Überschrift hinzufügen …',self.heading_dialog))
         items.extend([('Hinzufügen','Bild hinzufügen …',self.add_image),
                       ('Hinzufügen','Bild aus Medienbibliothek …',self.media_library),
+                      ('Hinzufügen','PowerPoint-Import …',self.add_presentation),
                       ('Hinzufügen','Lied aus Bibliothek …',self.library),
                       ('Hinzufügen','Bibelstelle …',self.add_bible),
                       ('Hinzufügen','Text …',self.note),
