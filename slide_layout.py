@@ -2,6 +2,7 @@
 import re
 import tkinter.font as tkfont
 from rich_notes import render_rich
+from importer import normalize_text
 
 DESIGN_WIDTH=960
 DESIGN_HEIGHT=540
@@ -15,7 +16,7 @@ def slide_rect(x,y,w,h):
 def wrap_lines(text,font,width):
     """Explicit, resolution-independent wrapping, preserving entered newlines."""
     lines=[]
-    for paragraph in text.split('\n'):
+    for paragraph in normalize_text(text).split('\n'):
         if not paragraph:
             lines.append('');continue
         line='';space=''
