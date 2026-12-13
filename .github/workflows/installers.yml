@@ -29,7 +29,7 @@ jobs:
       - run: python -m pip install -r requirements-build.txt
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
-        run: python -m compileall -q app.py importer.py studio_ui.py workspace_style.py slide_browser.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
+        run: python -m compileall -q app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --collect-all cv2 --collect-all cv2_enumerate_cameras --hidden-import PIL.ImageTk app.py
       - name: Setup erstellen
@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-Setup-0.14.6-Windows-x64
+          name: Worship-Studio-Setup-0.14.7-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30
@@ -75,7 +75,7 @@ jobs:
       - run: python -m pip install -r requirements-build.txt
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
-        run: python -m compileall -q app.py importer.py studio_ui.py workspace_style.py slide_browser.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
+        run: python -m compileall -q app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - name: App und DMG erstellen
         env:
@@ -85,7 +85,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --collect-all cv2_enumerate_cameras --hidden-import PIL.ImageTk app.py
           APP='dist/Worship Studio.app'
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.14.6' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.14.7' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -94,7 +94,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.14.6-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.14.7-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -104,7 +104,7 @@ jobs:
           hdiutil verify "$DMG"
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-0.14.6-macOS-${{ matrix.arch }}
+          name: Worship-Studio-0.14.7-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 30
