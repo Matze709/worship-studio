@@ -1,4 +1,4 @@
-"""Independent presentation UI for Worship Studio 0.13.3."""
+"""Independent presentation UI for Worship Studio 0.14."""
 import copy
 import math
 import shutil
@@ -14,13 +14,14 @@ from display_tools import DisplayTools
 from output_profiles import selected_outputs
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
+from combination_tools import CombinationTools, regions, combination_slides
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
 BG='#101019'; PANEL='#191925'; WELL='#12121d'; RAISED='#26263a'
 EDGE='#34344a'; INK='#f4f3fc'; MUTED='#a5a5bf'; ACCENT='#795be8'; ACTIVE='#6548ca'
 GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
-KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT'}
+KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
 def slide_heading(kind, override, default):
@@ -40,6 +41,7 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                 parts={key(p['label']):p['text'] for p in s['sections']}
                 if not s.get('order') or any(not parts.get(key(k),'').strip() for k in s['order']):
                     raise ValueError('Liedabschnitt oder Text fehlt')
+            elif kind=='combination': combination_slides(row,resolve_bible,key,format_timer)
             elif kind=='bible_reference': resolve_bible(row['reference'])
             elif kind=='image' and not Path(row.get('path','')).is_file(): raise ValueError('Bilddatei fehlt')
             elif kind=='countdown' and not 1<=int(row.get('seconds',0))<=86400: raise ValueError('Ungültige Timerdauer')
@@ -71,13 +73,41 @@ class SlideSurface(tk.Canvas):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
         self.mode='image';self.original=image;self.draw()
+    def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None):
+        self.mode='combination';self.original=image;self.combo_layout=(layout,ratio,reverse)
+        self.payload=(head,body,bg,fg,family,size,kind,'');self.rich_runs=copy.deepcopy(rich_runs);self.draw()
+    def combination_frame(self,image):
+        if self.mode!='combination':return
+        self.original=image
+        if getattr(self,'combo_image_item',None) is None:return
+        from PIL import Image,ImageTk,ImageOps
+        x,y,w,h=self.combo_visual_rect
+        size=(max(1,int(w)),max(1,int(h)))
+        if self.combo_cover:im=ImageOps.fit(image,size,Image.Resampling.BILINEAR)
+        else:im=ImageOps.contain(image,size,Image.Resampling.BILINEAR)
+        self.photo=ImageTk.PhotoImage(im,master=self)
+        self.itemconfigure(self.combo_image_item,image=self.photo)
+        if self.combo_placeholder is not None:self.delete(self.combo_placeholder);self.combo_placeholder=None
     def draw(self):
-        self.delete('all')
+        self.delete('all');self.combo_image_item=None
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
         if self.preview_mode:
             vw=min(w,h*16/9);vh=vw*9/16;x=(w-vw)/2;y=(h-vh)/2
         else:vw,vh,x,y=w,h,0,0
+        if self.mode=='combination':
+            layout,ratio,reverse=self.combo_layout
+            visual,content,cover=regions(layout,ratio,reverse,x,y,vw,vh)
+            vx,vy,ww,hh=visual
+            self.create_rectangle(vx,vy,vx+ww,vy+hh,fill='#101820',outline='')
+            self.combo_visual_rect=visual;self.combo_cover=cover
+            self.combo_placeholder=self.create_text(vx+ww/2,vy+hh/2,text='Kamera / Bild',fill='#a5a5bf',font=('TkDefaultFont',max(8,int(min(ww,hh)*.045))),width=max(10,ww-8))
+            self.combo_image_item=self.create_image(vx+ww/2,vy+hh/2)
+            if self.original is not None:self.combination_frame(self.original)
+            payload=self.payload
+            if layout=='overlay':payload=(payload[0],payload[1],'#101820','#ffffff',*payload[4:])
+            self.draw_text_region(payload,*content)
+            return
         if self.mode=='image' and self.original is not None:
             from PIL import Image,ImageTk
             im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
@@ -85,7 +115,9 @@ class SlideSurface(tk.Canvas):
             self.create_image(x+vw/2,y+vh/2,image=self.photo)
             return
         self.photo=None
-        head,body,bg,fg,family,size,kind,footer=self.payload
+        self.draw_text_region(self.payload,x,y,vw,vh)
+    def draw_text_region(self,payload,x,y,vw,vh):
+        head,body,bg,fg,family,size,kind,footer=payload
         self.create_rectangle(x,y,x+vw,y+vh,fill=bg,outline='')
         if not (head or body or footer):return
         pad=max(8,vw*.085);tw=max(10,vw-2*pad)
@@ -117,14 +149,14 @@ class SlideSurface(tk.Canvas):
         # Keep the named font alive for the lifetime of the canvas item.
         self.render_font=font
 
-class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools):
+class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.13.3')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.14')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -177,7 +209,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.13.3  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.14  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -283,6 +315,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             else:self.edit_bible_passage(row)
         elif row.get('kind')=='note':self.note_editor(row)
         elif row.get('kind')=='camera':self.camera_dialog(row)
+        elif row.get('kind')=='combination':self.combination_dialog(row)
         elif row.get('kind')=='heading':self.heading_dialog(row)
         else:self.status.set('Wähle ein Lied oder eine Überschrift zum Bearbeiten')
 
@@ -346,7 +379,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.13.3',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.14',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
