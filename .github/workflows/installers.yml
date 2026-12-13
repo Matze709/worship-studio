@@ -1,14 +1,16 @@
 name: Worship Studio Installationspakete
 on:
   workflow_dispatch:
-  push:
-    branches: [main, feature/license-management]
-    paths:
-      - '**.py'
-      - 'packaging/**'
-      - 'assets/**'
-      - 'requirements-build.txt'
-      - '.github/workflows/installers.yml'
+    inputs:
+      platform:
+        description: Installer platform
+        type: choice
+        options: [all, windows, arm64, x86_64]
+        default: arm64
+      publish:
+        description: Publish full preview (all platforms only)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -16,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -50,16 +53,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   mac:
+    if: inputs.platform != 'windows'
     name: macOS (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x86_64
-    runs-on: ${{ matrix.runner }}
+        arch: ${{ fromJSON(inputs.platform == 'all' && '["arm64","x86_64"]' || inputs.platform == 'x86_64' && '["x86_64"]' || '["arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -115,7 +115,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   publish-preview:
-    if: github.ref == 'refs/heads/feature/license-management'
+    if: inputs.publish && inputs.platform == 'all' && github.ref == 'refs/heads/feature/license-management'
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
