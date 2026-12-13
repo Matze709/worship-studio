@@ -1,4 +1,4 @@
-"""Worship Studio 0.13.1 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.13.2 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -35,6 +35,12 @@ def paste(raw):
         sections[-1]['text']+=('\n' if sections[-1]['text'] else '')+l
     if not sections: raise ValueError('Kein Liedtext erkannt.')
     return {'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]}
+def bible_initial(ref,version):
+    part=ref.split(';')[0].strip()
+    m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part)
+    if not m or m[1].casefold() not in ALIASES:return None
+    return (ALIASES[m[1].casefold()],int(m[2]),int(m[3] or 1),int(m[4] or m[3] or 999),m[5] or version)
+
 def change_bible_version(ref,version):
     version=version.strip()
     if not version or any(c in version for c in '();'):raise ValueError('Ungültige Übersetzung.')
@@ -63,6 +69,31 @@ class App(StudioUI):
     theme_names=tuple(THEMES)
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
+    def bible_editor_initial(self,ref):return bible_initial(ref,self.version.get())
+    def edit_bible_passage(self,row):self.bible_browser(BOOKS,row=row)
+    def update_bible_editor(self,row=None,force=False):
+        if row is not None and row.get('kind')!='bible_reference':row=None
+        if not force and getattr(self,'bible_editor_row',None) is row:return
+        self.bible_editor_row=row
+        for child in self.bible_editor_panel.winfo_children():child.destroy()
+        if row is None:self.bible_editor_panel.pack_forget();return
+        self.bible_editor_panel.pack(fill='x',before=self.bible_editor_footer,pady=(8,0))
+        ttk.Label(self.bible_editor_panel,text='BIBELSTELLE ANPASSEN',style='DialogSection.TLabel').pack(anchor='w')
+        if ';' in row['reference'] or self.bible_editor_initial(row['reference']) is None:
+            ttk.Button(self.bible_editor_panel,text='Gesamte Bibelstelle bearbeiten …',command=lambda:self.edit_bible_reference_text(row)).pack(anchor='w')
+        else:self.bible_browser(BOOKS,row=row,parent=self.bible_editor_panel)
+    def edit_bible_reference_text(self,row):
+        ref=self.dialog_input('Bibelstelle bearbeiten','Buch, Kapitel, Verse und Übersetzung',initial=row['reference'],validate=lambda value:(self.resolve_bible(value),value)[1])
+        if ref:self.replace_bible_passage(row,ref)
+    def replace_bible_passage(self,row,ref):
+        import copy
+        i=next((i for i,r in enumerate(self.rows) if r is row),None)
+        if i is None or row.get('kind')!='bible_reference':raise ValueError('Bibelposition nicht mehr vorhanden.')
+        self.resolve_bible(ref)
+        self.undo_rows=copy.deepcopy(self.rows)
+        self.rows[i]=dict(row,reference=ref,title=ref)
+        self.refresh(i)
+        self.status.set('Bibelstelle angepasst · Live-Ausgabe unverändert')
     def change_row_bible_version(self,row,version):
         import copy
         i=next((i for i,r in enumerate(self.rows) if r is row),None)
@@ -108,7 +139,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.13.1 – Testversion')
+        r.title('Worship Studio 0.13.2 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -239,6 +270,7 @@ class App(StudioUI):
         self.preview_slide();self.parts.schedule()
     def select(self,e=None):
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
+        self.update_bible_editor(self.rows[i] if i is not None else None)
         if i is None:self.selection_title.set('Wähle einen Programmpunkt');self.update_output_summary();return
         row=self.rows[i]
         self.selection_title.set(row.get('title',''))

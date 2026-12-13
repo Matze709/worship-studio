@@ -1,6 +1,9 @@
-# Worship Studio 0.13.1 – interne Testversion
+# Worship Studio 0.13.2 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.13.2
+Bibelstellen direkt unter den Folienkacheln bearbeiten. Buch, Kapitel, Übersetzung und bisheriger Versbereich sind vorausgewählt. Übernehmen ersetzt die Position ohne Live-Unterbrechung; Zurücksetzen verwirft den Entwurf. Mehrteilige Referenzen behalten die direkte Gesamteingabe. Tests für Referenz-Vorauswahl ergänzt.
 
 ## Neu in 0.13.1
 Bibelstellen per Rechtsklick in eine andere lokal installierte Übersetzung wechseln. Referenzbereiche bleiben erhalten; fehlende Verse oder abweichender Versumfang verhindern den Wechsel. Ausgabezuordnung, Design und laufende Live-Ausgabe bleiben unverändert. Kompaktere Bibelversauswahl ohne Leerzeilen. Tests ergänzt.

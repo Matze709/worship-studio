@@ -50,50 +50,53 @@ class DialogTools:
         w.grab_set();entry.focus_set();w.wait_window()
         return result[0]
 
-    def bible_browser(self,books):
+    def bible_browser(self,books,row=None,parent=None):
         p=self.ui_palette
-        w=self.dialog_window('Bibelstelle auswählen','Buch und Kapitel wählen, anschließend die gewünschten Verse mit der Maus markieren.',(990,720))
-        w.minsize(680,480)
-        top=ttk.Frame(w,padding=(18,12,18,8));top.pack(fill='x')
+        embedded=parent is not None
+        w=parent if embedded else self.dialog_window('Bibelstelle bearbeiten' if row else 'Bibelstelle auswählen','Buch und Kapitel wählen, anschließend die gewünschten Verse mit der Maus markieren.',(990,720))
+        if not embedded:w.minsize(680,480)
+        initial=self.bible_editor_initial(row['reference']) if row else None
+        top=ttk.Frame(w,padding=(0,3,0,3) if embedded else (18,12,18,8));top.pack(fill='x')
         versions=[r[0] for r in self.db.execute('SELECT DISTINCT version FROM verses ORDER BY version')]
         version=tk.StringVar(master=w,value=self.version.get() if self.version.get() in versions else (versions[0] if versions else ''))
+        if initial:version.set(initial[4])
         chapter=tk.StringVar(master=w);search=tk.StringVar(master=w)
         ttk.Label(top,text='Übersetzung').pack(side='left',padx=(0,8))
         trans=ttk.Combobox(top,textvariable=version,values=versions,state='readonly',width=20);trans.pack(side='left')
-        ttk.Button(top,text='Bibelmodule verwalten',command=lambda:(w.destroy(),self.modules())).pack(side='right')
-        body=ttk.Frame(w,padding=(18,0,18,0));body.pack(fill='both',expand=True)
-        body.columnconfigure(0,weight=1,minsize=190);body.columnconfigure(1,weight=3,minsize=340);body.rowconfigure(0,weight=1)
+        if not embedded:ttk.Button(top,text='Bibelmodule verwalten',command=lambda:(w.destroy(),self.modules())).pack(side='right')
+        body=ttk.Frame(w,padding=0 if embedded else (18,0,18,0));body.pack(fill='both',expand=True)
+        body.columnconfigure(0,weight=1,minsize=85 if embedded else 190);body.columnconfigure(1,weight=3,minsize=120 if embedded else 340);body.rowconfigure(0,weight=1)
         left=ttk.Frame(body,padding=(0,0,12,0));left.grid(row=0,column=0,sticky='nsew')
         ttk.Label(left,text='BÜCHER',style='DialogSection.TLabel').pack(anchor='w',pady=(4,6))
         ttk.Entry(left,textvariable=search).pack(fill='x',ipady=3,pady=(0,8))
         ttk.Label(left,text='Nach Buchnamen suchen',style='DialogMuted.TLabel').pack(anchor='w',pady=(0,6))
         bookframe=ttk.Frame(left);bookframe.pack(fill='both',expand=True)
-        booklist=tk.Listbox(bookframe,exportselection=False,activestyle='none',selectmode='browse',width=21)
+        booklist=tk.Listbox(bookframe,exportselection=False,activestyle='none',selectmode='browse',width=12 if embedded else 21,height=5 if embedded else 12)
         bs=ttk.Scrollbar(bookframe,command=booklist.yview);bs.pack(side='right',fill='y')
         booklist.pack(side='left',fill='both',expand=True);booklist.configure(yscrollcommand=bs.set)
         right=ttk.Frame(body);right.grid(row=0,column=1,sticky='nsew')
         bar=ttk.Frame(right);bar.pack(fill='x',pady=(0,8))
         booktitle=tk.StringVar(master=w,value='Buch auswählen')
-        ttk.Label(bar,textvariable=booktitle,font=('TkDefaultFont',15,'bold')).pack(side='left',fill='x',expand=True)
+        ttk.Label(bar,textvariable=booktitle,font=('TkDefaultFont',11 if embedded else 15,'bold')).pack(side='left',fill='x',expand=True)
         ttk.Label(bar,text='Kapitel').pack(side='left',padx=(0,8))
         chapters=ttk.Combobox(bar,textvariable=chapter,state='readonly',width=7);chapters.pack(side='right')
         versesframe=ttk.Frame(right);versesframe.pack(fill='both',expand=True)
-        view=tk.Text(versesframe,wrap='word',cursor='arrow',takefocus=True,padx=12,pady=6,spacing1=1,spacing2=0,spacing3=3,height=12,font=('TkDefaultFont',12),undo=False)
+        view=tk.Text(versesframe,wrap='word',cursor='arrow',takefocus=True,padx=12,pady=6,spacing1=1,spacing2=0,spacing3=3,height=5 if embedded else 12,font=('TkDefaultFont',11 if embedded else 12),undo=False)
         sb=ttk.Scrollbar(versesframe,command=view.yview);sb.pack(side='right',fill='y');view.pack(side='left',fill='both',expand=True)
         view.configure(yscrollcommand=sb.set,state='disabled')
         view.tag_configure('number',foreground=p['accent'],font=('TkDefaultFont',11,'bold'))
         view.tag_configure('chosen',background=p['selected'],foreground=p['ink'])
         selected=tk.StringVar(master=w,value='Noch keine Verse ausgewählt')
         error=tk.StringVar(master=w)
-        foot=ttk.Frame(w,padding=(18,10,18,16));foot.pack(fill='x')
-        ttk.Label(foot,textvariable=selected,font=('TkDefaultFont',12,'bold')).pack(anchor='w')
-        ttk.Label(foot,textvariable=error,foreground=p['red'],wraplength=650).pack(anchor='w')
-        ttk.Label(foot,text='Klicken und ziehen · Umschalt + Pfeiltasten erweitert die Auswahl',style='DialogMuted.TLabel').pack(anchor='w',pady=(3,8))
+        foot=ttk.Frame(w,padding=(0,4,0,2) if embedded else (18,10,18,16));foot.pack(fill='x')
+        ttk.Label(foot,textvariable=selected,font=('TkDefaultFont',10 if embedded else 12,'bold'),wraplength=280 if embedded else 650).pack(anchor='w')
+        ttk.Label(foot,textvariable=error,foreground=p['red'],wraplength=280 if embedded else 650).pack(anchor='w')
+        if not embedded:ttk.Label(foot,text='Klicken und ziehen · Umschalt + Pfeiltasten erweitert die Auswahl',style='DialogMuted.TLabel').pack(anchor='w',pady=(3,8))
         actions=ttk.Frame(foot);actions.pack(fill='x')
-        ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
-        add=ttk.Button(actions,text='Zum Ablauf hinzufügen',style='Accent.TButton',state='disabled');add.pack(side='right')
-        ttk.Button(actions,text='Ganzes Kapitel',command=lambda:select_range(0,len(rows)-1)).pack(side='left')
-        ttk.Button(actions,text='Direkteingabe',command=lambda:manual()).pack(side='left',padx=6)
+        ttk.Button(actions,text='Zurücksetzen' if embedded else 'Abbrechen',command=lambda:self.update_bible_editor(row,force=True) if embedded else w.destroy()).pack(side='right',padx=(4,0))
+        add=ttk.Button(actions,text='Übernehmen' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',state='disabled');add.pack(side='right')
+        ttk.Button(actions,text='Kapitel' if embedded else 'Ganzes Kapitel',command=lambda:select_range(0,len(rows)-1)).pack(side='left')
+        if not embedded:ttk.Button(actions,text='Direkteingabe',command=lambda:manual()).pack(side='left',padx=6)
         visible=[];available=set();rows=[];spans=[];state={'book':None,'anchor':None,'end':None,'ref':None,'drag':False}
         def refresh_books(*args):
             available.clear()
@@ -136,9 +139,22 @@ class DialogTools:
             values=[r[0] for r in self.db.execute('SELECT DISTINCT chapter FROM verses WHERE version=? AND book=? ORDER BY chapter',(version.get(),state['book']))]
             chapters.configure(values=values);chapter.set(str(values[0]) if values else '');show_chapter()
         def translation_changed(e=None):
+            old_chapter=chapter.get()
+            bounds=None
+            if state['anchor'] is not None and state['end'] is not None and rows:
+                a,b=sorted((state['anchor'],state['end']))
+                bounds=(rows[a][0],rows[b][0])
             refresh_books();load_book()
             if not booklist.curselection():
                 chapters.configure(values=[]);chapter.set('');show_chapter()
+            elif old_chapter and old_chapter in [str(v) for v in chapters.cget('values')]:
+                chapter.set(old_chapter);show_chapter()
+                if bounds:
+                    a,b=bounds
+                    indices=[i for i,(n,_) in enumerate(rows) if a<=n<=b]
+                    if [rows[i][0] for i in indices]==list(range(a,b+1)):
+                        select_range(indices[0],indices[-1]);view.see(spans[indices[0]][0])
+                    else:error.set('Versbereich in dieser Übersetzung nicht vollständig verfügbar.')
         def at(e):
             if not spans:return None
             idx=view.index(f'@{e.x},{e.y}')
@@ -179,7 +195,9 @@ class DialogTools:
             if ref:self.guarded(lambda:commit(ref))
         def commit(ref):
             self.resolve_bible(ref)
-            self.append({'title':ref,'kind':'bible_reference','reference':ref});w.destroy()
+            if row:self.replace_bible_passage(row,ref)
+            else:self.append({'title':ref,'kind':'bible_reference','reference':ref})
+            if not embedded:w.destroy()
         add.configure(command=save)
         booklist.bind('<<ListboxSelect>>',load_book);chapters.bind('<<ComboboxSelected>>',show_chapter);trans.bind('<<ComboboxSelected>>',translation_changed)
         search.trace_add('write',refresh_books)
@@ -187,7 +205,15 @@ class DialogTools:
         view.bind('<Up>',lambda e:step(-1));view.bind('<Down>',lambda e:step(1))
         view.bind('<Shift-Up>',lambda e:step(-1,True));view.bind('<Shift-Down>',lambda e:step(1,True))
         refresh_books()
-        if available:
+        if initial:
+            book,chap,first,last,_=initial
+            state['book']=book;refresh_books();load_book()
+            chapter.set(str(chap));show_chapter()
+            indices=[i for i,(n,_) in enumerate(rows) if first<=n<=last]
+            if indices and (last==999 or [rows[i][0] for i in indices]==list(range(first,last+1))):
+                select_range(indices[0],indices[-1]);view.see(spans[indices[0]][0])
+            else:error.set('Bisheriger Versbereich in dieser Übersetzung nicht verfügbar.')
+        elif available:
             state['book']=next((i for i in visible if i in available),None);refresh_books();load_book()
         else:
             show_chapter();error.set('Noch keine Bibelübersetzung importiert. Öffne die Bibelmodule.')
