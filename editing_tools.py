@@ -157,6 +157,7 @@ class EditingTools:
                 else:
                     items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))
                     items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
+            elif row.get('kind')=='bible_reference':items.append(('Bearbeiten','Übersetzung wechseln …',lambda:self.bible_version_menu(row)))
             elif row.get('kind')=='note':items.append(('Bearbeiten','Text bearbeiten …',lambda:self.note_editor(row)))
             elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
             elif row.get('kind')=='heading':

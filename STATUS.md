@@ -1,6 +1,9 @@
-# Worship Studio 0.13 – interne Testversion
+# Worship Studio 0.13.1 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.13.1
+Bibelstellen per Rechtsklick in eine andere lokal installierte Übersetzung wechseln. Referenzbereiche bleiben erhalten; fehlende Verse oder abweichender Versumfang verhindern den Wechsel. Ausgabezuordnung, Design und laufende Live-Ausgabe bleiben unverändert. Kompaktere Bibelversauswahl ohne Leerzeilen. Tests ergänzt.
 
 ## Neu in 0.13
 Benutzerdefinierte Ausgabeprofile: anlegen, umbenennen, entfernen, physischen Bildschirm und Standardaktivierung zuordnen. Stabile interne IDs erhalten bestehende Ablaufzuordnungen und bisherige Beamer/Stage/Zusatz-Profile. Pro Position direkte Rechtsklick-Checkboxen bei bis zu vier Ausgaben, vollständiger scrollbarer Auswahldialog auch für mehr Ausgaben, Standard wiederherstellen. Rote umrandete Hinweise bei eingeschränkter Auswahl (auch keine Ausgabe), variable Zeilenhöhen mit Drag-and-drop. Live-Ausgabe ändert sich erst beim nächsten Senden; nicht gewählte Ausgaben folgen Schwarz/Beibehalten. Live-Monitor zeigt weiterhin die Beamer-Ausgabe bzw. erste Ausgabe ohne Beamer-Profil. Entfernte IDs werden nicht umgeleitet. Mac-Build-Korrektur: native UUID-Abfrage statt in PyObjC 11.1 nicht exportierter Quartz-Funktion; Fallback auf System-Display-ID. Tests ergänzt; reale Geräte, Darstellung und neue Builds müssen bestätigt werden.
