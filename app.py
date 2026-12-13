@@ -1,4 +1,4 @@
-"""Worship Studio 0.14.2 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.14.3 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -140,7 +140,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.14.2 – Testversion')
+        r.title('Worship Studio 0.14.3 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -437,7 +437,7 @@ class App(StudioUI):
     def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None):
         override,family,size=(self.override.get(),self.font.get(),self.slide_size(content)) if settings is None else settings
         show=slide_heading(content['kind'],override,self.headers[n].get())
-        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'))
+        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'),transparency=row.get('transparency',0))
     def combo_views(self,session):
         for n in session['active']:
             entry=self.windows.get(n)
@@ -478,7 +478,7 @@ class App(StudioUI):
         except Exception as e:self.status.set('Kombination nicht verfügbar: '+str(e));return
         if not reuse:
             self.combo_session=None;self.stop_camera();self.stop_timer()
-            session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
+            session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse','transparency') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
             self.combo_session=session
         else:session=old
         session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings=(self.override.get(),self.font.get(),self.slide_size(content)))
