@@ -3,6 +3,7 @@ import copy
 import re
 import tkinter as tk
 from tkinter import ttk, font as tkfont
+from importer import normalize_text
 
 def normalize_runs(runs, text='', size=48):
     result=[]
@@ -15,11 +16,12 @@ def normalize_runs(runs, text='', size=48):
         else:result.append(dict(style,text=t))
     return result
 
-def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=()):
+def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=(),display_scale=1.):
     """Wrap styled text at word boundaries, fit to the available rectangle."""
     runs=normalize_runs(runs)
     if not runs:return []
-    tokens=[(token,r) for r in runs for token in re.findall(r'\n|[^\S\n]+|[^\s]+',r['text'])]
+    width/=display_scale;height/=display_scale
+    tokens=[(token,r) for r in runs for token in re.findall(r'\n|[^\S\n]+|[^\s]+',normalize_text(r['text']))]
     def layout(scale):
         fonts={};lines=[];line=[];used=0;lineheight=0
         def font(r):
@@ -56,14 +58,20 @@ def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=()):
         scale*=.85
     if total>height:
         # Do not silently crop text on the projector. Thumbnails can show a hint.
-        canvas.create_text(x+width/2,y+height/2,text='Text zu lang – bitte auf mehrere Folien verteilen.',fill=fg,width=width,font=(family,-max(6,round(16*factor))),justify='center',tags=tags)
+        canvas.create_text(x+width*display_scale/2,y+height*display_scale/2,text='Text zu lang – bitte auf mehrere Folien verteilen.',fill=fg,width=width*display_scale,font=(family,-max(1,round(16*factor*display_scale))),justify='center',tags=tags)
         return []
-    yy=y+max(0,(height-total)/2)
+    scaled={}
+    for f in fonts.values():
+        actual=f.actual()
+        scaled[str(f)]=tkfont.Font(root=canvas,family=family,size=-max(1,round(abs(actual['size'])*display_scale)),weight=actual['weight'],overstrike=actual['overstrike'],slant=actual['slant'])
+        # Tk actual size can be expressed in points; use configured pixel size.
+        scaled[str(f)].configure(size=-max(1,round(abs(int(f.cget('size')))*display_scale)))
+    yy=max(0,(height-total)/2)
     for line,used,h in lines:
         for token,f,offset in line:
-            canvas.create_text(x+(width-used)/2+offset,yy+h/2,text=token,anchor='w',font=f,fill=fg,tags=tags)
+            canvas.create_text(x+((width-used)/2+offset)*display_scale,y+(yy+h/2)*display_scale,text=token,anchor='w',font=scaled[str(f)],fill=fg,tags=tags)
         yy+=h
-    return list(fonts.values())
+    return list(scaled.values())
 
 class RichNoteTools:
     def note_editor(self,row=None):

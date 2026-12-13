@@ -1,11 +1,54 @@
 """Independent, standard-library import prototype; no original program code."""
-import argparse, json, re, zipfile
+import argparse, json, re, zipfile, unicodedata
 from pathlib import Path, PurePosixPath
 
+# Correct only unambiguous UTF-8 byte sequences misread as Windows-1252/Latin-1.
+# Do not reinterpret a complete otherwise valid German or international text.
+_MOJIBAKE={}
+for _char in 'äöüÄÖÜßẞéèêáàâçñ–—„“”‘’…':
+    for _codec in ('cp1252','latin-1'):
+        try:_wrong=_char.encode('utf-8').decode(_codec)
+        except UnicodeDecodeError:continue
+        _MOJIBAKE[_wrong]=_char
+_MOJIBAKE_PATTERN=re.compile('|'.join(re.escape(s) for s in sorted(_MOJIBAKE,key=len,reverse=True)))
+
+def normalize_text(text):
+    return unicodedata.normalize('NFC',_MOJIBAKE_PATTERN.sub(lambda m:_MOJIBAKE[m.group()],text))
+
 def decode(data):
-    if data.startswith((b'\xff\xfe',b'\xfe\xff')): return data.decode('utf-16')
-    try: return data.decode('utf-8-sig')
-    except UnicodeDecodeError: return data.decode('cp1252')
+    if data.startswith((b'\xff\xfe\x00\x00',b'\x00\x00\xfe\xff')):
+        text=data.decode('utf-32')
+    elif data.startswith((b'\xff\xfe',b'\xfe\xff')):
+        text=data.decode('utf-16')
+    elif len(data)>=4 and len(data)%2==0 and data[1::2].count(0)>len(data)//8 and not data[::2].count(0)>len(data)//8:
+        text=data.decode('utf-16-le')
+    elif len(data)>=4 and len(data)%2==0 and data[::2].count(0)>len(data)//8 and not data[1::2].count(0)>len(data)//8:
+        text=data.decode('utf-16-be')
+    else:
+        try:text=data.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            try:text=data.decode('cp1252')
+            except UnicodeDecodeError:text=data.decode('latin-1')
+    return normalize_text(text)
+
+def property_value(value):
+    """Delphi text-form string literals: 'Gr'#252#223'e' or plain tokens."""
+    if not value.startswith(("'",'#')):return value
+    tokens=re.compile(r"'(?:''|[^'])*'|#(?:\$[0-9A-Fa-f]+|\d+)")
+    parts=[];pos=0
+    for m in tokens.finditer(value):
+        if value[pos:m.start()].strip():return value
+        token=m.group()
+        if token.startswith("'"):parts.append(token[1:-1].replace("''","'"))
+        else:
+            try:
+                code=int(token[2:],16) if token.startswith('#$') else int(token[1:])
+                if not 0<=code<=0x10ffff or 0xd800<=code<=0xdfff:return value
+                parts.append(chr(code))
+            except ValueError:return value
+        pos=m.end()
+    if not parts or value[pos:].strip():return value
+    return normalize_text(''.join(parts))
 
 def section_key(s):
     s=s.strip().rstrip(':').casefold()
@@ -41,7 +84,7 @@ def schedule(data, lookup, churchtools=False):
     for block in re.findall(r'^\s*item\s*\n(.*?)^\s*end\s*>?\s*$',text,re.M|re.S):
         props={}
         for k,v in re.findall(r'^\s*(\w+)\s*=\s*(.*?)\s*$',block,re.M):
-            props[k]=v[1:-1].replace("''", "'") if v.startswith("'") and v.endswith("'") else v
+            props[k]=property_value(v)
         title=props.get('Caption',''); filename=props.get('FileName',''); row={'title':title,'properties':props,'kind':'note'}
         if title.casefold().startswith('bibel:'):
             row.update(kind='bible_reference',reference=title.split(':',1)[1].strip(),status='Bibeltext noch nicht aufgelöst')
@@ -60,7 +103,7 @@ def schedule(data, lookup, churchtools=False):
     if not entries: raise ValueError('Keine unterstützten Ablaufpositionen gefunden')
     return entries
 
-def basename(s): return PurePosixPath(s.replace('\\','/')).name.casefold()
+def basename(s): return normalize_text(PurePosixPath(s.replace('\\','/')).name).casefold()
 
 def heading_key(title):
     """Match exact labels ignoring capitalization and redundant whitespace."""
