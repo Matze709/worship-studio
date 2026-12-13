@@ -15,6 +15,20 @@ def grid_metrics(width, target):
     tile=max(1,(width-12*(cols+1))//cols)
     return cols,tile,max(62,round(tile*9/16))+42
 
+def draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,font,tag):
+    """Keep the section color and reserve a separate red LIVE label."""
+    rounded(c,x+6,bottom+5,x+tile-6,row_bottom-6,7,fill=bar,outline='',tags=(tag,'section-bar'))
+    label_width=max(1,tile-26)
+    if live:
+        badge_width=font.measure('LIVE')+12
+        right=x+tile-10
+        left=right-badge_width
+        rounded(c,left,bottom+10,right,row_bottom-11,4,fill='#B4233C',outline='',tags=(tag,'live-badge'))
+        c.create_text((left+right)/2,bottom+20,text='LIVE',fill='#FFFFFF',font=font,tags=(tag,'live-badge-text'))
+        label_width=max(0,left-(x+13)-5)
+    if label_width:
+        c.create_text(x+13,bottom+20,anchor='w',text=ellipsis(label,font,label_width),fill=contrast(bar),font=font,tags=(tag,'section-label'))
+
 class SlideBrowser(tk.Frame):
     """Listbox-compatible selection with an optional visual grid.
 
@@ -193,8 +207,6 @@ class SlideBrowser(tk.Frame):
                     if bounds and bounds[3]-bounds[1]<=rh-66:break
                 if bounds and bounds[3]-bounds[1]>rh-66:
                     c.itemconfigure(item,text=t[:80]+'…')
-            bar=p['red'] if live else section_color(h,self.app.cfg.get('section_colors',{}))
-            rounded(c,x+6,bottom+5,x+tile-6,y+rh-6,7,fill=bar,outline='',tags=tag)
+            bar=section_color(h,self.app.cfg.get('section_colors',{}))
             label=f'{i+1:02d}  {h or "Folie"}'
-            if live:label+=' · LIVE'
-            c.create_text(x+13,bottom+20,anchor='w',text=ellipsis(label,self.label_font,max(1,tile-26)),fill=contrast(bar),font=self.label_font,tags=tag)
+            draw_slide_footer(c,x,y,tile,bottom,y+rh,label,bar,live,p,self.label_font,tag)
