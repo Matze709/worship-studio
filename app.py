@@ -1,4 +1,4 @@
-"""Worship Studio 0.13 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.13.1 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -35,6 +35,13 @@ def paste(raw):
         sections[-1]['text']+=('\n' if sections[-1]['text'] else '')+l
     if not sections: raise ValueError('Kein Liedtext erkannt.')
     return {'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]}
+def change_bible_version(ref,version):
+    version=version.strip()
+    if not version or any(c in version for c in '();'):raise ValueError('Ungültige Übersetzung.')
+    parts=[re.sub(r'\s*\([^()]+\)\s*$','',part.strip()) for part in ref.split(';')]
+    if not all(parts):raise ValueError('Ungültige Bibelstelle.')
+    return '; '.join(part+' ('+version+')' for part in parts)
+
 def bible(db,ref,version):
     result=[]
     for part in ref.split(';'):
@@ -56,13 +63,52 @@ class App(StudioUI):
     theme_names=tuple(THEMES)
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
+    def change_row_bible_version(self,row,version):
+        import copy
+        i=next((i for i,r in enumerate(self.rows) if r is row),None)
+        if i is None or row.get('kind')!='bible_reference':raise ValueError('Bibelposition nicht mehr vorhanden.')
+        if version not in installed_versions(self.db):raise ValueError('Übersetzung nicht installiert.')
+        ref=change_bible_version(row['reference'],version)
+        slides=self.resolve_bible(ref)
+        # Whole chapters may differ in verse numbering. Refuse a changed verse set.
+        try:old=self.resolve_bible(row['reference'])
+        except ValueError:old=None
+        if old is not None and [h.rsplit(' · ',1)[0] for h,_ in old]!=[h.rsplit(' · ',1)[0] for h,_ in slides]:
+            raise ValueError('Die Übersetzung hat einen abweichenden Versumfang. Die Bibelstelle bleibt unverändert.')
+        selected=self.parts.curselection() if self.idx()==i else ()
+        self.undo_rows=copy.deepcopy(self.rows)
+        self.rows[i]=dict(row,reference=ref,title=ref)
+        self.refresh(i)
+        if selected and selected[0]<len(self.slides):
+            self.parts.selection_clear(0,'end');self.parts.selection_set(selected[0]);self.preview_slide()
+        self.status.set('Übersetzung gewechselt · Live-Ausgabe unverändert')
+    def bible_version_menu(self,row):
+        versions=installed_versions(self.db)
+        w=self.dialog_window('Übersetzung wechseln',row.get('reference',''),(560,400))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='BIBELÜBERSETZUNG',style='DialogSection.TLabel').pack(anchor='w')
+        current=re.search(r'\(([^()]+)\)\s*$',row['reference'])
+        choice=tk.StringVar(master=w,value=current[1] if current else self.version.get())
+        combo=ttk.Combobox(f,textvariable=choice,values=versions,state='readonly');combo.pack(fill='x',pady=8)
+        if choice.get() not in versions:choice.set(versions[0] if versions else '')
+        ttk.Label(f,text='Buch, Kapitel und Verse bleiben unverändert. Nur der Text dieser Position wird ausgetauscht.',wraplength=460).pack(anchor='w',pady=8)
+        error=tk.StringVar(master=w)
+        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=460).pack(anchor='w')
+        def save():
+            try:self.change_row_bible_version(row,choice.get())
+            except ValueError as exc:error.set(str(exc));return
+            w.destroy()
+        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x')
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
+        ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=save,state='normal' if versions else 'disabled').pack(side='right')
+        if not versions:error.set('Keine Bibelübersetzungen installiert.')
     def __init__(self,r):
         self.r=r; self.close_pending=False; HOME.mkdir(exist_ok=True)
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.13 – Testversion')
+        r.title('Worship Studio 0.13.1 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
