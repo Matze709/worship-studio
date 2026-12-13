@@ -191,6 +191,8 @@ class StudioFeatures(unittest.TestCase):
                     a=app.App(root)
                     self.assertIsInstance(a.list,PlanBrowser)
                     self.assertEqual(a.appearance,'light')
+                    self.assertEqual(a.parts.mode,'grid')
+                    self.assertFalse(hasattr(a,'slide_mode'))
                     self.assertEqual(a.tile_size.get(),'Mittel')
                     a.choose_tile_size('Groß')
                     self.assertTrue(a.tile_checks['Groß'].get())
