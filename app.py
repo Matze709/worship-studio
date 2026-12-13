@@ -161,6 +161,7 @@ class App(StudioUI):
         self.r.bind_all('<Control-Shift-F12>',self.close_all_outputs)
         self.r.bind_all('<Command-Shift-F12>',self.close_all_outputs) if sys.platform=='darwin' else None
         self.display_watch_job=self.r.after(500,self.watch_displays)
+        self.r.after(200,self.refresh_countdown_preview)
         if self.cfg.get('song_folder'):self.r.after_idle(self.refresh_song_folder)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
     def guarded(self,fn):
@@ -472,7 +473,7 @@ class App(StudioUI):
             for j,(h,t) in enumerate(self.slides):
                 self.parts.insert('end',f'{j+1:02d}  '+(h+' · ' if h else '')+t.replace('\n',' ')[:100])
             self.slide_count.set(f'{len(self.slides)} Folien')
-            if self.slides:self.parts.selection_set(0);self.status.set(row['title']);self.preview_slide()
+            if self.slides:self.parts.selection_set(0);self.status.set(row['title']);self.sync_countdown_preview();self.preview_slide()
             else:self.status.set('Keine präsentierbaren Folien')
         except Exception as e:
             self.slides=[];self.parts.delete(0,'end');self.slide_count.set('0 Folien');self.preview.clear('Nicht verfügbar');self.status.set(str(e))
@@ -490,6 +491,30 @@ class App(StudioUI):
         if output=='Stage' and row['kind']=='song' and index+1<len(self.slides):
             nh,nt=self.slides[index+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
         return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
+    def refresh_countdown_preview(self):
+        try:
+            self.sync_countdown_preview()
+        finally:
+            if not self.close_pending:self.r.after(200,self.refresh_countdown_preview)
+    def sync_countdown_preview(self):
+        import time, datetime
+        i=self.idx()
+        if i is None or not self.slides:return
+        row=self.rows[i]
+        if row.get('kind')!='countdown':return
+        saved=getattr(self,'countdown_deadlines',{}).get(id(row))
+        if saved is not None:
+            seconds=max(0,saved[1]-time.monotonic())
+        elif row.get('end_time'):
+            now=datetime.datetime.now()
+            date=datetime.date.fromisoformat(row['end_date']) if row.get('end_date') else now.date()
+            seconds=max(0,(datetime.datetime.combine(date,datetime.time.fromisoformat(row['end_time']))-now).total_seconds())
+        else:seconds=int(row.get('seconds',0))
+        body=format_timer(seconds)
+        if self.slides[0][1]!=body:
+            self.slides[0]=('',body)
+            self.parts.schedule()
+            self.preview_slide()
     def preview_slide(self,e=None):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
