@@ -542,20 +542,43 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         query.trace_add('write',refresh);refresh()
 
     def add_countdown(self):
-        def minutes(raw):
-            n=int(raw)
-            if not 1<=n<=1440:raise ValueError('Bitte 1 bis 1440 Minuten eingeben.')
-            return n
-        def parse(raw):
-            raw=raw.strip()
-            if ':' in raw:
-                import datetime
-                target=datetime.datetime.strptime(raw,'%H:%M').time()
-                return target.strftime('%H:%M')
-            return minutes(raw)
-        n=self.dialog_input('Countdown hinzufügen','Dauer in Minuten oder Zieluhrzeit (HH:MM)',initial='5',validate=parse)
-        if isinstance(n,str):self.append({'title':f'Countdown bis {n}','kind':'countdown','seconds':60,'end_time':n})
-        elif n is not None:self.append({'title':f'Countdown · {n} Min.','kind':'countdown','seconds':n*60})
+        import datetime
+        w=self.dialog_window('Countdown hinzufügen','Timerdauer oder Zieluhrzeit des heutigen Tages auswählen.',(620,430))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        mode=tk.StringVar(master=w,value='duration')
+        duration=tk.StringVar(master=w,value='00:05:00')
+        target=tk.StringVar(master=w,value='10:00')
+        def sync():
+            if mode.get() not in ('duration','target'):mode.set('duration')
+            d.configure(state='normal' if mode.get()=='duration' else 'disabled')
+            t.configure(state='normal' if mode.get()=='target' else 'disabled')
+        ttk.Checkbutton(f,text='Timer (hh:mm:ss)',variable=mode,onvalue='duration',offvalue='target',command=sync).pack(anchor='w')
+        d=ttk.Entry(f,textvariable=duration);d.pack(fill='x',pady=(6,16))
+        ttk.Checkbutton(f,text='Zieluhrzeit des heutigen Tages (hh:mm)',variable=mode,onvalue='target',offvalue='duration',command=sync).pack(anchor='w')
+        t=ttk.Entry(f,textvariable=target);t.pack(fill='x',pady=(6,16))
+        def save():
+            try:
+                if mode.get()=='duration':
+                    raw=duration.get().strip()
+                    import re
+                    if not re.fullmatch(r'[0-9]{2}:[0-9]{2}:[0-9]{2}',raw):raise ValueError('Bitte hh:mm:ss eingeben.')
+                    h,m,s=map(int,raw.split(':'))
+                    seconds=h*3600+m*60+s
+                    if m>=60 or s>=60 or not 1<=seconds<=86400:raise ValueError('Bitte eine Dauer zwischen 00:00:01 und 24:00:00 eingeben.')
+                    row={'title':f'Countdown · {raw}','kind':'countdown','seconds':seconds}
+                else:
+                    clock=datetime.datetime.strptime(target.get().strip(),'%H:%M').time()
+                    now=datetime.datetime.now()
+                    finish=datetime.datetime.combine(now.date(),clock)
+                    if finish<=now:raise ValueError('Die Zieluhrzeit muss heute noch in der Zukunft liegen.')
+                    label=clock.strftime('%H:%M')
+                    row={'title':f'Countdown bis {label}','kind':'countdown','seconds':max(1,int((finish-now).total_seconds())),'end_time':label,'end_date':now.date().isoformat()}
+                self.append(row);w.destroy()
+            except ValueError as exc:mb.showerror('Countdown',str(exc),parent=w)
+        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=8)
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right')
+        ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=save).pack(side='right',padx=8)
+        sync();d.focus_set()
 
     def countdown_deadline(self,row):
         import datetime
@@ -566,9 +589,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             seconds=int(row['seconds'])
             if row.get('end_time'):
                 now=datetime.datetime.now()
-                target=datetime.datetime.combine(now.date(),datetime.time.fromisoformat(row['end_time']))
-                if target<now:target+=datetime.timedelta(days=1)
-                seconds=(target-now).total_seconds()
+                date=datetime.date.fromisoformat(row['end_date']) if row.get('end_date') else now.date()
+                target=datetime.datetime.combine(date,datetime.time.fromisoformat(row['end_time']))
+                seconds=max(0,(target-now).total_seconds())
             deadlines[key]=(row,time.monotonic()+seconds)
         return deadlines[key][1]
 
