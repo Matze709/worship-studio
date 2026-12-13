@@ -1,5 +1,5 @@
 import sqlite3, unittest
-from app import paste,bible,change_bible_version
+from app import paste,bible,change_bible_version,bible_initial
 class Features(unittest.TestCase):
     def test_paste(self):
         s=paste('Testlied\nVers 1\nTesttext\nChorus\nRefraintext\nCCLI: 123\nText: Testautor\nReihenfolge: Vers 1, Chorus, Vers 1')
@@ -29,3 +29,8 @@ class Features(unittest.TestCase):
         self.assertEqual(bible(db,change_bible_version('Joh 3,16-17 (ALT)','NEU'),'ALT')[1][1],'17  Neu 17')
         with self.assertRaises(ValueError):bible(db,change_bible_version('Joh 3,16-18 (ALT)','NEU'),'ALT')
         db.close()
+
+    def test_bible_initial(self):
+        self.assertEqual(bible_initial('Joh 3,16–18 (TEST)','ALT'),(43,3,16,18,'TEST'))
+        self.assertEqual(bible_initial('Psalm 23','ALT'),(19,23,1,999,'ALT'))
+        self.assertIsNone(bible_initial('Unbekannt','ALT'))
