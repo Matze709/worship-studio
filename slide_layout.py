@@ -1,4 +1,5 @@
 """Resolution-independent 16:9 slide layout shared by thumbnails and output."""
+import re
 import tkinter.font as tkfont
 from rich_notes import render_rich
 
@@ -17,20 +18,23 @@ def wrap_lines(text,font,width):
     for paragraph in text.split('\n'):
         if not paragraph:
             lines.append('');continue
-        line=''
-        for word in paragraph.split():
-            candidate=line+' '+word if line else word
+        line='';space=''
+        for token in re.findall(r'\s+|\S+',paragraph):
+            if token.isspace():
+                space+=token;continue
+            candidate=line+space+token
             if line and font.measure(candidate)>width:
-                lines.append(line);line=''
-            if font.measure(word)>width:
+                lines.append(line);line='';space=''
+            if font.measure(token)>width:
                 chunk=''
-                for char in word:
+                for char in token:
                     if chunk and font.measure(chunk+char)>width:
                         lines.append(chunk);chunk=''
                     chunk+=char
                 line=chunk
             else:
-                line=line+' '+word if line else word
+                line=line+space+token
+            space=''
         lines.append(line)
     return lines
 
@@ -48,12 +52,15 @@ def fit_body(canvas,body,family,size,width,height):
 def text_geometry(canvas,payload,width,height):
     """Return canonical geometry, explicit lines and fitted pixel sizes."""
     head,body,bg,fg,family,size,kind,footer=payload
+    width=round(width,6);height=round(height,6)
     pad=max(8,width*.085);tw=max(10,width-2*pad)
     factor=min(height/DESIGN_HEIGHT,width/DESIGN_WIDTH)
     base=max(8,min(int(size*factor),int(height*.25)))
     header_size=max(8,round(16*factor));foot_size=max(7,round(15*factor))
     top=height*.08;bottom=height*.92
-    if head:top+=header_size*2.7
+    if head:
+        hf=tkfont.Font(root=canvas,family=family,size=-header_size,weight='bold')
+        top+=max(header_size*2.7,len(wrap_lines(head.upper(),hf,tw))*hf.metrics('linespace')+header_size*.9)
     if footer:bottom-=height*.19
     lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top))
     return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_size=header_size,
@@ -64,7 +71,7 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
     if draw_background:canvas.create_rectangle(x,y,x+w,y+h,fill=payload[2],outline='',tags=tags)
     head,body,bg,fg,family,size,kind,footer=payload
     if not (head or body or footer) or scale<=0:return []
-    width=w/scale;height=h/scale
+    width=round(w/scale,6);height=round(h/scale,6)
     g=text_geometry(canvas,payload,width,height)
     pad,tw,top,bottom=(g[k] for k in ('pad','tw','top','bottom'))
     fonts=[]
@@ -94,6 +101,9 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
         return fonts
     font=scaled_font(g['px'])
     lines=g['lines'];lh=g['lineheight']
+    if len(lines)*lh>bottom-top:
+        canvas.create_text(x+w/2,y+(top+bottom)*scale/2,text='Text zu lang – bitte aufteilen.',fill=fg,font=scaled_font(max(7,round(16*g['factor']))),tags=tags)
+        return fonts
     first=(top+bottom-len(lines)*lh)/2+lh/2
     for i,line in enumerate(lines):
         canvas.create_text(x+(pad if kind=='bible_reference' else width/2)*scale,
