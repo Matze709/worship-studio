@@ -208,7 +208,7 @@ class DisplayTools:
             if len(profiles)<=1:raise ValueError('Mindestens eine Ausgabe muss vorhanden sein.')
             n=current[0]
             if n is None:return
-            if n in self.windows and self.windows[n][0].winfo_exists():raise ValueError('Bitte zuerst das Ausgabefenster schließen (Escape beendet Vollbild).')
+            if n in self.windows and self.windows[n][0].winfo_exists():raise ValueError('Bitte zuerst das Ausgabefenster schließen (Escape schließt das Ausgabefenster).')
             flush()
             if not mb.askyesno('Ausgabe entfernen',f'„{profile(n)["name"]}“ entfernen? Individuelle Ablaufzuordnungen zu dieser Ausgabe werden nicht auf andere Bildschirme umgeleitet.',parent=w):return
             profiles.remove(profile(n));assignments.pop(n,None);headers.pop(n,None);coords.pop(n,None)
