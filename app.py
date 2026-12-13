@@ -1,4 +1,4 @@
-"""Worship Studio 0.14.6 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.14.7 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -140,7 +140,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.14.6 – Testversion')
+        r.title('Worship Studio 0.14.7 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -326,6 +326,12 @@ class App(StudioUI):
     def slide_size(self,row):
         if row['kind']=='heading':return max(18,min(120,int(row.get('heading_size',56))))
         return 92 if row['kind']=='countdown' else self.size.get()
+    def slide_payload(self,row,head,body,bg,fg,output,index):
+        show=slide_heading(row['kind'],self.override.get(),self.headers[output].get())
+        footer=''
+        if output=='Stage' and row['kind']=='song' and index+1<len(self.slides):
+            nh,nt=self.slides[index+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
+        return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
     def preview_slide(self,e=None):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -339,8 +345,7 @@ class App(StudioUI):
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
-                show=slide_heading(row['kind'],self.override.get(),self.headers[self.monitor_output].get())
-                self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
+                self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def output_screens(self,active):
         assignments=self.cfg.get('display_assignments',{})
@@ -521,15 +526,12 @@ class App(StudioUI):
                 if n==self.monitor_output and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
             w,v=prepared[n];w.update_idletasks()
-            show=slide_heading(row['kind'],self.override.get(),self.headers[n].get())
-            footer=''
-            if n=='Stage' and row['kind']=='song' and sel[0]+1<len(self.slides):
-                nh,nt=self.slides[sel[0]+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
+            payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
             if image is not None:v.image_slide(image)
-            else:v.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer,rich_runs=row.get('rich_runs'))
+            else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
             if n==self.monitor_output:
                 if image is not None:self.live.image_slide(image)
-                else:self.live.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
+                else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
