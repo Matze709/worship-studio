@@ -183,7 +183,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             for name,fn in items:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
         menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
-        Action(toolbar,'ChurchTools',self.churchtools_dialog,p).pack(side='left',padx=4)
+        Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p).pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p).pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
 
