@@ -777,4 +777,10 @@ class App(StudioUI):
         finally:
             self.close_pending=False
 if __name__=='__main__':
+    if sys.platform=='win32':
+        # Associate the running window and installed shortcuts with Worship Studio.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('WorshipStudio.Prototype')
+        except (AttributeError,OSError):pass
     root=tk.Tk();App(root);root.mainloop()
