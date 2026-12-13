@@ -3,6 +3,7 @@ import copy
 import re
 import sys
 import tkinter as tk
+from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb, filedialog as fd
 from pathlib import Path
 from importer import song
@@ -152,6 +153,10 @@ class EditingTools:
         row=self.rows[i] if i is not None else None
         if row is not None:
             items.append(('Ausgaben','Anzeige auf …',lambda:self.output_picker(row)))
+            if row.get('kind') in VISUAL|TEXT:items.append(('Kombination','Mit anderer Ablaufposition kombinieren …',lambda:self.combination_dialog(row)))
+            elif row.get('kind')=='combination':
+                items.append(('Kombination','Layout bearbeiten …',lambda:self.combination_dialog(row)))
+                items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
                 else:
