@@ -1,4 +1,4 @@
-"""Worship Studio 0.14 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.14.1 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -6,7 +6,7 @@ from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
-from combination_tools import combination_parts, combination_slides
+from combination_tools import combination_parts, combination_slides, migrate_combinations, release_combination
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
@@ -139,8 +139,8 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.14 – Testversion')
+        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
+        r.title('Worship Studio 0.14.1 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -200,6 +200,7 @@ class App(StudioUI):
                     if row.get('resolved_source')!='song_folder':self.store(row['song'])
                 elif row.get('kind')=='song':
                     row.setdefault('warning','Keine .sng-Lieddatei hinterlegt')
+            migrate_combinations(rows)
             self.undo_rows=None;self.rows=rows;self.refresh(0)
             headings=sum(row.get('kind')=='heading' for row in rows)
             merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
@@ -216,7 +217,10 @@ class App(StudioUI):
         i=self.idx()
         if i is not None:
             import copy
-            self.undo_rows=copy.deepcopy(self.rows);self.rows.pop(i);self.refresh(min(i,len(self.rows)-1))
+            row=self.rows[i]
+            self.undo_rows=copy.deepcopy(self.rows)
+            if row.get('kind')=='combination':self.refresh(release_combination(self.rows,row))
+            else:self.rows.pop(i);self.refresh(min(i,len(self.rows)-1))
     def move(self,d):
         i=self.idx()
         if i is not None:
