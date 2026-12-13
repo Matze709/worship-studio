@@ -131,9 +131,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
-        self.ui_palette=p=palette(self.appearance)
-        BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.15.3')
+        self.apply_appearance_style()
+        p=self.ui_palette
+        self.r.title('Worship Studio 0.15.3')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -142,41 +142,12 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             default=tkfont.nametofont('TkDefaultFont',root=self.r)
             default.configure(size=10)
         except tk.TclError:pass
-        for opt,val in [('Listbox.background',WELL),('Listbox.foreground',INK),('Listbox.selectBackground',ACTIVE),
-                        ('Text.background',WELL),('Text.foreground',INK),('Text.insertBackground',INK),('Text.selectBackground',ACTIVE),('Text.selectForeground','white'),('Text.relief','flat'),('Text.highlightThickness',1),('Text.highlightBackground',EDGE),('Text.highlightColor',ACCENT),('Listbox.selectForeground','white'),('Listbox.relief','flat'),('Listbox.highlightThickness',1),('Listbox.highlightBackground',EDGE),('Listbox.highlightColor',ACCENT),('Toplevel.background',PANEL)]:
-            self.r.option_add('*'+opt,val)
         self.undo_rows=None;self.timer_job=None
         self.live_name=tk.StringVar(value='Keine Ausgabe')
         self.plan_count=tk.StringVar(value='0 Positionen')
         self.selection_title=tk.StringVar(value='Wähle einen Programmpunkt')
         self.slide_count=tk.StringVar(value='0 Folien')
         self.override=tk.StringVar(value='Standard')
-        style=ttk.Style(self.r);style.theme_use('clam')
-        style.configure('.',background=PANEL,foreground=INK,font=('TkDefaultFont',10))
-        style.configure('TFrame',background=PANEL)
-        style.configure('TLabel',background=PANEL,foreground=INK)
-        style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',9,'bold'))
-        style.configure('DialogMuted.TLabel',background=PANEL,foreground=MUTED,font=('TkDefaultFont',10))
-        style.configure('TButton',background=WELL,foreground=INK,bordercolor=EDGE,lightcolor=WELL,darkcolor=WELL,borderwidth=0,padding=(11,8),relief='flat')
-        style.map('TButton',background=[('active',RAISED),('pressed',p['selected'])])
-        style.configure('Accent.TButton',background=ACCENT,foreground='white',font=('TkDefaultFont',11,'bold'),padding=(14,9))
-        style.map('Accent.TButton',background=[('active',ACTIVE),('pressed',ACTIVE)])
-        style.configure('Danger.TButton',background=p['danger'],foreground=RED,padding=(11,8))
-        style.map('Danger.TButton',background=[('active',p['danger_hover'])])
-        style.configure('TMenubutton',background=WELL,foreground=INK,arrowcolor=MUTED,padding=(10,8),relief='flat')
-        style.map('TMenubutton',background=[('active',RAISED)])
-        style.configure('Accent.TMenubutton',background=ACCENT,foreground='white',arrowcolor='white',font=('TkDefaultFont',10,'bold'),padding=(12,8),relief='flat')
-        style.map('Accent.TMenubutton',background=[('active',ACTIVE),('pressed',ACTIVE)])
-        style.configure('TCheckbutton',background=PANEL,foreground=INK,padding=(2,4),indicatorcolor=WELL)
-        style.map('TCheckbutton',background=[('active',PANEL)],indicatorcolor=[('selected',ACCENT)])
-        style.configure('TRadiobutton',background=PANEL,foreground=INK,padding=(2,4))
-        style.configure('TCombobox',fieldbackground=WELL,background=WELL,foreground=INK,arrowcolor=INK,bordercolor=EDGE)
-        style.map('TCombobox',fieldbackground=[('readonly',WELL)],foreground=[('readonly',INK)],selectbackground=[('readonly',WELL)],selectforeground=[('readonly',INK)])
-        style.configure('TEntry',fieldbackground=WELL,foreground=INK,insertcolor=INK,bordercolor=EDGE)
-        style.configure('TSpinbox',fieldbackground=WELL,foreground=INK,arrowcolor=INK)
-        style.configure('Vertical.TScrollbar',background=RAISED,troughcolor=PANEL,bordercolor=PANEL,arrowcolor=MUTED,width=10)
-        style.configure('Horizontal.TScale',background=PANEL,troughcolor=RAISED)
-        self.r.option_add('*TCombobox*Listbox.background',WELL);self.r.option_add('*TCombobox*Listbox.foreground',INK)
         root=tk.Frame(self.r,bg=BG);root.pack(fill='both',expand=True,padx=18,pady=14)
         root.grid_columnconfigure(0,weight=1);root.grid_rowconfigure(2,weight=1)
 
@@ -189,7 +160,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
         tk.Label(header,text='0.15.3  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
-        Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
+        self.appearance_button=Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p)
+        self.appearance_button.pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         self.open_button=ttk.Menubutton(header,text='Ablauf öffnen',style='Accent.TMenubutton')
         self.open_menu=tk.Menu(self.open_button,tearoff=False)
@@ -286,6 +258,43 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if sys.platform=='darwin':
             self.r.bind('<Command-o>',lambda e:self.open());self.r.bind('<Command-s>',lambda e:self.save());self.r.bind('<Command-z>',lambda e:self.undo())
 
+    def apply_appearance_style(self):
+        global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
+        p=palette(self.appearance)
+        if hasattr(self,'ui_palette'):self.ui_palette.update(p)
+        else:self.ui_palette=p
+        BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
+        self.r.configure(bg=BG)
+        for opt,val in [('Listbox.background',WELL),('Listbox.foreground',INK),('Listbox.selectBackground',ACTIVE),
+                        ('Text.background',WELL),('Text.foreground',INK),('Text.insertBackground',INK),('Text.selectBackground',ACTIVE),('Text.selectForeground','white'),('Text.relief','flat'),('Text.highlightThickness',1),('Text.highlightBackground',EDGE),('Text.highlightColor',ACCENT),('Listbox.selectForeground','white'),('Listbox.relief','flat'),('Listbox.highlightThickness',1),('Listbox.highlightBackground',EDGE),('Listbox.highlightColor',ACCENT),('Toplevel.background',PANEL)]:
+            self.r.option_add('*'+opt,val)
+        style=ttk.Style(self.r);style.theme_use('clam')
+        style.configure('.',background=PANEL,foreground=INK,font=('TkDefaultFont',10))
+        style.configure('TFrame',background=PANEL)
+        style.configure('TLabel',background=PANEL,foreground=INK)
+        style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',9,'bold'))
+        style.configure('DialogMuted.TLabel',background=PANEL,foreground=MUTED,font=('TkDefaultFont',10))
+        style.configure('TButton',background=WELL,foreground=INK,bordercolor=EDGE,lightcolor=WELL,darkcolor=WELL,borderwidth=0,padding=(11,8),relief='flat')
+        style.map('TButton',background=[('active',RAISED),('pressed',p['selected'])])
+        style.configure('Accent.TButton',background=ACCENT,foreground='white',font=('TkDefaultFont',11,'bold'),padding=(14,9))
+        style.map('Accent.TButton',background=[('active',ACTIVE),('pressed',ACTIVE)])
+        style.configure('Danger.TButton',background=p['danger'],foreground=RED,padding=(11,8))
+        style.map('Danger.TButton',background=[('active',p['danger_hover'])])
+        style.configure('TMenubutton',background=WELL,foreground=INK,arrowcolor=MUTED,padding=(10,8),relief='flat')
+        style.map('TMenubutton',background=[('active',RAISED)])
+        style.configure('Accent.TMenubutton',background=ACCENT,foreground='white',arrowcolor='white',font=('TkDefaultFont',10,'bold'),padding=(12,8),relief='flat')
+        style.map('Accent.TMenubutton',background=[('active',ACTIVE),('pressed',ACTIVE)])
+        style.configure('TCheckbutton',background=PANEL,foreground=INK,padding=(2,4),indicatorcolor=WELL)
+        style.map('TCheckbutton',background=[('active',PANEL)],indicatorcolor=[('selected',ACCENT)])
+        style.configure('TRadiobutton',background=PANEL,foreground=INK,padding=(2,4))
+        style.configure('TCombobox',fieldbackground=WELL,background=WELL,foreground=INK,arrowcolor=INK,bordercolor=EDGE)
+        style.map('TCombobox',fieldbackground=[('readonly',WELL)],foreground=[('readonly',INK)],selectbackground=[('readonly',WELL)],selectforeground=[('readonly',INK)])
+        style.configure('TEntry',fieldbackground=WELL,foreground=INK,insertcolor=INK,bordercolor=EDGE)
+        style.configure('TSpinbox',fieldbackground=WELL,foreground=INK,arrowcolor=INK)
+        style.configure('Vertical.TScrollbar',background=RAISED,troughcolor=PANEL,bordercolor=PANEL,arrowcolor=MUTED,width=10)
+        style.configure('Horizontal.TScale',background=PANEL,troughcolor=RAISED)
+        self.r.option_add('*TCombobox*Listbox.background',WELL);self.r.option_add('*TCombobox*Listbox.foreground',INK)
+
     def edit_selected(self):
         i=self.idx()
         if i is None:return
@@ -308,9 +317,37 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.parts.set_size(self.tile_sizes[name]);self.cfg['tile_size']=name;self.prefs()
 
     def switch_appearance(self):
-        mode='dark' if self.appearance=='light' else 'light'
-        self.cfg['appearance']=mode;self.appearance_next=mode;self.prefs()
-        mb.showinfo('Oberfläche','Die neue Oberfläche wird beim nächsten Programmstart aktiviert. Laufende Ausgaben bleiben unverändert.',parent=self.r)
+        old=dict(self.ui_palette)
+        self.appearance='dark' if self.appearance=='light' else 'light'
+        self.cfg['appearance']=self.appearance
+        self.apply_appearance_style()
+        p=self.ui_palette
+        # Recolor operator widgets in place; never rebuild or touch output surfaces.
+        def recolor(widget):
+            if isinstance(widget,(tk.Toplevel,SlideSurface)):return
+            if not isinstance(widget,ttk.Widget):
+                changes={}
+                for option in ('background','foreground','activebackground','activeforeground',
+                               'selectbackground','selectforeground','insertbackground',
+                               'highlightbackground','highlightcolor','disabledforeground'):
+                    if option not in widget.keys():continue
+                    value=str(widget.cget(option)).lower()
+                    roles=('ink','muted','accent','red','green','active') if 'foreground' in option else ('bg','panel','well','raised','edge','accent','active','selected','danger','danger_hover','red','ink')
+                    for role in roles:
+                        if value==old[role].lower():
+                            changes[option]=p[role];break
+                if changes:widget.configure(**changes)
+            if isinstance(widget,Action):
+                widget.configure(bg=widget.master.cget('bg'))
+                widget.draw()
+            for child in widget.winfo_children():recolor(child)
+        for child in self.r.winfo_children():recolor(child)
+        self.appearance_button.text='Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht'
+        self.appearance_button.configure(width=self.appearance_button.f.measure(self.appearance_button.text)+30)
+        self.appearance_button.draw()
+        self.list.schedule()
+        self.parts.mark_live(self.parts.live_row,self.parts.live_index)
+        self.prefs()
 
     def make_list(self,parent,size):
         f=tk.Frame(parent,bg=WELL);f.pack(fill='both',expand=True)
