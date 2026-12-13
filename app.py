@@ -433,7 +433,7 @@ class App(StudioUI):
     def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None):
         override,family,size=(self.override.get(),self.font.get(),self.slide_size(content)) if settings is None else settings
         show=slide_heading(content['kind'],override,self.headers[n].get())
-        view.combination_slide(image,row['layout'],int(row['ratio']),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'))
+        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'))
     def combo_views(self,session):
         for n in session['active']:
             entry=self.windows.get(n)
@@ -448,6 +448,8 @@ class App(StudioUI):
         if self.combo_session is not session:return
         session['image']=image
         for _,view in self.combo_views(session):view.combination_frame(image)
+        i=self.idx()
+        if i is not None and self.rows[i] is session['row'] and self.preview.mode=='combination':self.preview.combination_frame(image)
     def combo_camera_error(self,session,message):
         if self.combo_session is not session:return
         session['image']=None
