@@ -153,6 +153,10 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(a.live.payload[1],'First')
                     self.assertEqual(a.list.curselection(),(0,))
                     self.assertIs(a.parts.live_row,a.rows[0])
+                    self.assertEqual(a.live_frame.cget('bg'),a.ui_palette['red'])
+                    self.assertEqual(a.live_status_label.cget('fg'),a.ui_palette['red'])
+                    a.parts.render()
+                    self.assertEqual(a.parts.native.itemcget(0,'foreground'),a.ui_palette['red'])
                     profiles=[dict(p,name='Hauptbeamer') if p['id']=='Beamer' else dict(p) for p in a.output_profiles]
                     profiles.append({'id':'foyer-test','name':'Foyer-TV','default':False})
                     a.configure_outputs(profiles,{n:v.get() for n,v in a.headers.items()},{n:v.get() for n,v in a.geometry.items()})
@@ -208,6 +212,7 @@ class StudioFeatures(unittest.TestCase):
                     self.assertFalse(a.windows)
                     a.black()
                     self.assertIsNone(a.parts.live_row)
+                    self.assertEqual(a.live_frame.cget('bg'),a.ui_palette['edge'])
                     self.assertEqual(a.live.payload[1],'')
                     a.cfg['appearance']='dark';a.prefs()
                     self.assertEqual(app.load_json(Path(d)/'settings.json',{})['appearance'],'dark')
