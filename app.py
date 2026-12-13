@@ -186,7 +186,7 @@ class App(StudioUI):
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows
         import threading, queue, copy
-        w=self.dialog_window('ChurchTools','Veranstaltung auswählen und Ablauf lokal übernehmen.',(760,650))
+        w=self.dialog_window('ChurchTools','Veranstaltung auswählen und Ablauf lokal übernehmen.',(1000,720))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         import keyring
         service='Worship Studio ChurchTools'
@@ -208,8 +208,34 @@ class App(StudioUI):
         ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
         info=tk.StringVar(master=w,value='Verbindung herstellen')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
-        listing=tk.Listbox(f,height=12);listing.pack(fill='both',expand=True)
+        search=tk.StringVar(master=w)
+        bar=ttk.Frame(f);bar.pack(fill='x',pady=(4,8))
+        ttk.Label(bar,text='Veranstaltungen suchen').pack(side='left',padx=(0,12))
+        ttk.Entry(bar,textvariable=search).pack(side='left',fill='x',expand=True)
+        table=ttk.Frame(f);table.pack(fill='both',expand=True)
+        listing=ttk.Treeview(table,columns=('date','time','name'),show='headings',selectmode='browse',height=12)
+        for key,label,width in [('date','Datum',170),('time','Uhrzeit',85),('name','Veranstaltung',400)]:
+            listing.heading(key,text=label);listing.column(key,width=width,stretch=key=='name',anchor='w')
+        scroll=ttk.Scrollbar(table,orient='vertical',command=listing.yview)
+        listing.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y');listing.pack(side='left',fill='both',expand=True)
         events=[];client=None;busy=False
+        def render_events(*args):
+            from datetime import datetime
+            listing.delete(*listing.get_children())
+            query=search.get().strip().casefold()
+            for i,e in enumerate(events):
+                name=str(e.get('name','Veranstaltung'))
+                raw=str(e.get('startDate',''))
+                try:
+                    dt=datetime.fromisoformat(raw.replace('Z','+00:00')).astimezone()
+                    day=('Mo','Di','Mi','Do','Fr','Sa','So')[dt.weekday()]+' · '+dt.strftime('%d.%m.%Y')
+                    clock=dt.strftime('%H:%M')
+                except ValueError:day=raw;clock=''
+                if query and query not in (day+' '+clock+' '+name).casefold():continue
+                listing.insert('','end',iid=str(i),values=(day,clock,name))
+            info.set(f'{len(listing.get_children())} von {len(events)} Veranstaltungen')
+        search.trace_add('write',render_events)
         def background(work,done):
             nonlocal busy
             if busy:return
@@ -237,11 +263,10 @@ class App(StudioUI):
                 client=ChurchTools('https://'+name+'.church.tools',token.get())
             except ValueError as exc:info.set(str(exc));return
             self.churchtools_url=client.base;self.churchtools_token=token.get()
-            events.clear();listing.delete(0,'end')
+            events.clear();listing.delete(*listing.get_children())
             def loaded(data):
                 events.extend(data)
-                for e in events:listing.insert('end',str(e.get('startDate',''))+'  '+str(e.get('name','Veranstaltung')))
-                info.set(f'{len(events)} Veranstaltungen gefunden')
+                render_events()
                 try:
                     if remember.get():
                         keyring.set_password(service,client.base,client.token)
@@ -254,8 +279,8 @@ class App(StudioUI):
                     info.set(info.get()+' · Sichere Speicherung nicht verfügbar')
             background(client.events,loaded)
         def take():
-            if busy or not listing.curselection() or client is None:return
-            event=events[listing.curselection()[0]]
+            if busy or not listing.selection() or client is None:return
+            event=events[int(listing.selection()[0])]
             def loaded(data):
                 def lookup(title):
                     found=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
@@ -269,8 +294,12 @@ class App(StudioUI):
                 self.undo_rows=copy.deepcopy(self.rows);self.rows=rows;self.refresh(0)
                 self.status.set('ChurchTools-Ablauf lokal gespeichert');w.destroy()
             background(lambda:client.agenda(event['id']),loaded)
-        ttk.Button(f,text='Veranstaltungen abrufen / aktualisieren',command=connect).pack(fill='x',pady=6)
-        ttk.Button(f,text='Ablauf übernehmen',command=take,style='Accent.TButton').pack(fill='x')
+        actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
+        ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
+        ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(actions,text='Ablauf übernehmen',command=take,style='Accent.TButton').pack(side='right')
+        listing.bind('<Double-1>',lambda event:take())
+        if url.get() and token.get():w.after(100,connect)
 
     def open(self,churchtools=None):
         if churchtools is True:
