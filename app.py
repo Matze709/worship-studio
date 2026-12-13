@@ -1,4 +1,4 @@
-"""Worship Studio 0.16.1 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.0 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -141,7 +141,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.16.1 – Testversion')
+        r.title('Worship Studio 0.17.0 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -168,7 +168,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -188,12 +188,21 @@ class App(StudioUI):
         import threading, queue, copy
         w=self.dialog_window('ChurchTools','Veranstaltung auswählen und Ablauf lokal übernehmen.',(760,650))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        url=tk.StringVar(master=w,value=getattr(self,'churchtools_url',''))
-        token=tk.StringVar(master=w,value=getattr(self,'churchtools_token',''))
+        import keyring
+        service='Worship Studio ChurchTools'
+        saved_url=self.cfg.get('churchtools_url','')
+        saved_token=''
+        if saved_url:
+            try:saved_token=keyring.get_password(service,saved_url) or ''
+            except Exception:pass
+        url=tk.StringVar(master=w,value=getattr(self,'churchtools_url',saved_url))
+        token=tk.StringVar(master=w,value=getattr(self,'churchtools_token',saved_token))
+        remember=tk.BooleanVar(master=w,value=bool(saved_token))
         ttk.Label(f,text='ChurchTools-Adresse (HTTPS)').pack(anchor='w')
         ttk.Entry(f,textvariable=url).pack(fill='x')
         ttk.Label(f,text='Login-Token').pack(anchor='w')
         ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
+        ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
         info=tk.StringVar(master=w,value='Verbindung herstellen')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
         listing=tk.Listbox(f,height=12);listing.pack(fill='both',expand=True)
@@ -226,6 +235,16 @@ class App(StudioUI):
                 events.extend(data)
                 for e in events:listing.insert('end',str(e.get('startDate',''))+'  '+str(e.get('name','Veranstaltung')))
                 info.set(f'{len(events)} Veranstaltungen gefunden')
+                try:
+                    if remember.get():
+                        keyring.set_password(service,client.base,client.token)
+                        self.cfg['churchtools_url']=client.base;self.prefs()
+                    elif self.cfg.get('churchtools_url'):
+                        old=self.cfg['churchtools_url']
+                        if keyring.get_password(service,old):keyring.delete_password(service,old)
+                        self.cfg.pop('churchtools_url',None);self.prefs()
+                except Exception:
+                    info.set(info.get()+' · Sichere Speicherung nicht verfügbar')
             background(client.events,loaded)
         def take():
             if busy or not listing.curselection() or client is None:return
