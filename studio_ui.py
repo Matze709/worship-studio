@@ -133,7 +133,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.ui_palette=p=palette(self.appearance)
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
-        self.r.configure(bg=BG);self.r.title('Worship Studio 0.15')
+        self.r.configure(bg=BG);self.r.title('Worship Studio 0.15.1')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -186,7 +186,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.15  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.15.1  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p).pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         Action(header,'Ablauf öffnen',self.open,p,'primary').pack(side='right',padx=4)
@@ -227,9 +227,6 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
         tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
         Action(h,'Bearbeiten',self.edit_selected,p,height=30).pack(side='left',padx=6)
-        self.slide_mode=tk.StringVar(value='Kacheln')
-        for label,mode in [('Liste','list'),('Kacheln','grid')]:
-            ttk.Radiobutton(h,text=label,value=label,variable=self.slide_mode,command=lambda m=mode:self.parts.set_mode(m)).pack(side='right',padx=3)
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
         self.parts.bind('<<ListboxSelect>>',self.preview_slide)
         for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
@@ -331,7 +328,17 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             iconpath=bundled_icon if bundled_icon.is_file() else p
             with Image.open(iconpath) as image:icon=image.convert('RGBA')
             icon.thumbnail((128,128))
-            self.brand_icon=ImageTk.PhotoImage(icon,master=self.r);self.r.iconphoto(True,self.brand_icon)
+            self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
+            if sys.platform=='darwin':
+                # Explicit native application icon, not just Tk's window icon.
+                try:
+                    from AppKit import NSApplication, NSImage
+                    native=NSImage.alloc().initWithContentsOfFile_(str(iconpath))
+                    if native is None:raise ValueError('App-Symbol fehlt')
+                    NSApplication.sharedApplication().setApplicationIconImage_(native)
+                    self.native_brand_icon=native
+                except Exception:self.r.iconphoto(True,self.brand_icon)
+            else:self.r.iconphoto(True,self.brand_icon)
             with Image.open(p if custom or not bundled_icon.is_file() else bundled_icon) as image:im=image.convert('RGBA')
             im.thumbnail((88,56));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
             self.logo_slot.config(image=self.brand_image,text='')
@@ -357,7 +364,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.15',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.15.1',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 

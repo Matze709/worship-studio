@@ -10,6 +10,21 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_plan_content_colors(self):
+        from workspace_style import plan_row_colors
+        for mode in ('light','dark'):
+            p=palette(mode)
+            kinds=('song','image','presentation')
+            normal=[plan_row_colors(p,k) for k in kinds]
+            self.assertEqual(len({colors[0] for colors in normal}),3)
+            for k,colors in zip(kinds,normal):
+                active=plan_row_colors(p,k,selected=True)
+                self.assertNotEqual(active[0],colors[0])
+                self.assertEqual(active[1:3],colors[1:3])
+                self.assertEqual(active[3],p['accent'])
+            self.assertEqual(plan_row_colors(p,'song',error=True)[:3],(p['danger'],p['red'],p['red']))
+            self.assertEqual(plan_row_colors(p,'combination')[0],p['combo'])
+            self.assertIsNone(plan_row_colors(p,'bible_reference')[0])
     def test_shared_slide_geometry(self):
         from slide_layout import slide_rect
         self.assertEqual(slide_rect(0,0,960,540),(0,0,960,540))
@@ -176,6 +191,8 @@ class StudioFeatures(unittest.TestCase):
                     a=app.App(root)
                     self.assertIsInstance(a.list,PlanBrowser)
                     self.assertEqual(a.appearance,'light')
+                    self.assertEqual(a.parts.mode,'grid')
+                    self.assertFalse(hasattr(a,'slide_mode'))
                     self.assertEqual(a.tile_size.get(),'Mittel')
                     a.choose_tile_size('Groß')
                     self.assertTrue(a.tile_checks['Groß'].get())

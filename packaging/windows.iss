@@ -1,5 +1,5 @@
 #define AppName "Worship Studio"
-#define AppVersion "0.15"
+#define AppVersion "0.15.1"
 [Setup]
 AppId=WorshipStudio.Prototype
 AppName={#AppName}
@@ -10,7 +10,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Worship-Studio-Setup-0.15-Windows-x64
+OutputBaseFilename=Worship-Studio-Setup-0.15.1-Windows-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -26,7 +26,7 @@ Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"; Flags: unche
 [Files]
 Source: "..\dist\Worship Studio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{autoprograms}\Worship Studio"; Filename: "{app}\Worship Studio.exe"
-Name: "{autodesktop}\Worship Studio"; Filename: "{app}\Worship Studio.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Worship Studio"; Filename: "{app}\Worship Studio.exe"; IconFilename: "{app}\Worship Studio.exe"; AppUserModelID: "WorshipStudio.Prototype"
+Name: "{autodesktop}\Worship Studio"; Filename: "{app}\Worship Studio.exe"; IconFilename: "{app}\Worship Studio.exe"; AppUserModelID: "WorshipStudio.Prototype"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Worship Studio.exe"; Description: "Worship Studio starten"; Flags: nowait postinstall skipifsilent

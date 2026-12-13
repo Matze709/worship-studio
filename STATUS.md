@@ -1,6 +1,9 @@
-# Worship Studio 0.15 – interne Testversion
+# Worship Studio 0.15.1 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.15.1
+Ablaufplan: Lieder blau, Bilder grün und PowerPoint-/PDF-Präsentationen orange. Eigene Farben im hellen und dunklen Design, auch für eingebettete Unterpositionen. Die aktive Auswahl behält die Typfarbe und erhält eine türkisfarbene Umrandung. Das vorhandene gebündelte Worship-Studio-Logo wird unter macOS explizit als natives Dock-/App-Symbol gesetzt und im App-Bundle geprüft. Windows erhält eine konsistente AppUserModelID und explizite Verknüpfungssymbole. Das bestehende Logo-Motiv bleibt unverändert. Die tatsächliche Darstellung im Dock und der Taskleiste muss auf installierten Systemen geprüft werden. Violette Kombinationen, Überschriftenfarben und rote Liedfehler bleiben erhalten. Der Listen-/Kachel-Umschalter im mittleren Bereich entfällt; die Kacheln und die drei Kachelgrößen bleiben verfügbar. Tests ergänzt.
 
 ## Neu in 0.15
 PowerPoint-Import unter Hinzufügen und im Kontextmenü: .pptx/.ppt werden lokal mit installiertem LibreOffice oder PowerPoint in statische Folien umgewandelt; PDF kann ohne Office importiert werden. Die Folien werden als PNG-Dateien im lokalen Programmdatenordner gespeichert und bleiben ohne Originaldatei verfügbar. Ein Ablaufpunkt enthält alle Folien, mit Kacheln, Vorschau, Live-Ausgabe und Weiter-Schaltung. Animationen, eingebettete Videos und Übergänge werden nicht wiedergegeben. Der Installer enthält den PDF-Renderer, nicht Office/LibreOffice. Plattformabhängige Office-Konvertierung muss an realen Office-Installationen geprüft werden.
