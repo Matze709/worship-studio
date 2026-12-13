@@ -183,10 +183,10 @@ class App(StudioUI):
         import copy
         self.undo_rows=copy.deepcopy(self.rows)
         i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
-    def churchtools_dialog(self):
-        from churchtools_client import ChurchTools, agenda_rows
-        import threading, queue, copy
-        w=self.dialog_window('ChurchTools','Veranstaltung auswählen und Ablauf lokal übernehmen.',(1000,720))
+    def churchtools_settings(self):
+        from churchtools_client import ChurchTools
+        import threading, queue, re
+        w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Login-Token hinterlegen.',(620,420))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         import keyring
         service='Worship Studio ChurchTools'
@@ -207,6 +207,48 @@ class App(StudioUI):
         ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
         ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
         info=tk.StringVar(master=w,value='Verbindung herstellen')
+        ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
+        def save():
+            name=url.get().strip().lower()
+            if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):
+                info.set('Bitte nur die Gemeinde-Subdomain eingeben.');return
+            try:client=ChurchTools('https://'+name+'.church.tools',token.get())
+            except ValueError as exc:info.set(str(exc));return
+            persist=remember.get()
+            button.configure(state='disabled');info.set('Verbindung wird geprüft …')
+            q=queue.Queue()
+            def worker():
+                try:q.put((True,len(client.events())))
+                except Exception as exc:q.put((False,str(exc)))
+            def poll():
+                try:ok,value=q.get_nowait()
+                except queue.Empty:w.after(100,poll);return
+                button.configure(state='normal')
+                if not ok:info.set('Verbindung fehlgeschlagen: '+value);return
+                try:
+                    old=self.cfg.get('churchtools_url','')
+                    if persist:
+                        keyring.set_password(service,client.base,client.token)
+                        self.cfg['churchtools_url']=client.base
+                    else:self.cfg.pop('churchtools_url',None)
+                    if old and (not persist or old!=client.base) and keyring.get_password(service,old):
+                        keyring.delete_password(service,old)
+                    self.prefs()
+                except Exception:
+                    info.set('Verbindung OK, sichere Speicherung fehlgeschlagen.');return
+                self.churchtools_url=client.base;self.churchtools_token=client.token
+                info.set(f'Verbunden · {value} Veranstaltungen · '+('gespeichert' if persist else 'nur diese Sitzung'))
+            threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
+        button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
+        button.pack(fill='x',pady=8)
+        ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e')
+
+    def churchtools_dialog(self):
+        from churchtools_client import ChurchTools, agenda_rows
+        import threading, queue, copy
+        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(1000,720))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        info=tk.StringVar(master=w,value='Verbindung wird hergestellt …')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
         search=tk.StringVar(master=w)
         bar=ttk.Frame(f);bar.pack(fill='x',pady=(4,8))
@@ -257,26 +299,17 @@ class App(StudioUI):
             nonlocal client
             if busy:return
             try:
-                import re
-                name=url.get().strip().lower()
-                if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):raise ValueError('Bitte nur den Gemeindenamen der ChurchTools-Adresse eingeben.')
-                client=ChurchTools('https://'+name+'.church.tools',token.get())
-            except ValueError as exc:info.set(str(exc));return
-            self.churchtools_url=client.base;self.churchtools_token=token.get()
+                import keyring
+                address=getattr(self,'churchtools_url','') or self.cfg.get('churchtools_url','')
+                secret=getattr(self,'churchtools_token','') or (keyring.get_password('Worship Studio ChurchTools',address) if address else '')
+                if not address or not secret:
+                    info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
+                client=ChurchTools(address,secret)
+            except Exception as exc:info.set('ChurchTools: '+str(exc));return
             events.clear();listing.delete(*listing.get_children())
             def loaded(data):
                 events.extend(data)
                 render_events()
-                try:
-                    if remember.get():
-                        keyring.set_password(service,client.base,client.token)
-                        self.cfg['churchtools_url']=client.base;self.prefs()
-                    elif self.cfg.get('churchtools_url'):
-                        old=self.cfg['churchtools_url']
-                        if keyring.get_password(service,old):keyring.delete_password(service,old)
-                        self.cfg.pop('churchtools_url',None);self.prefs()
-                except Exception:
-                    info.set(info.get()+' · Sichere Speicherung nicht verfügbar')
             background(client.events,loaded)
         def take():
             if busy or not listing.selection() or client is None:return
@@ -299,7 +332,7 @@ class App(StudioUI):
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(actions,text='Ablauf übernehmen',command=take,style='Accent.TButton').pack(side='right')
         listing.bind('<Double-1>',lambda event:take())
-        if url.get() and token.get():w.after(100,connect)
+        w.after(100,connect)
 
     def open(self,churchtools=None):
         if churchtools is True:
