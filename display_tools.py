@@ -127,6 +127,7 @@ class DisplayTools:
             ('Oberfläche','Helles oder dunkles Design (beim Neustart).',self.switch_appearance),
             ('Eigenes Logo','Individuelles Oberflächenlogo auswählen.',self.choose_logo),
             ('Standardlogo','Originales Worship-Studio-Logo wiederherstellen.',self.reset_logo),
+            ('ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings),
             ('Über Worship Studio','Versionsinformationen anzeigen.',self.about)]
         for i,(title,desc,fn) in enumerate(options):
             line=ttk.Frame(f,padding=8);line.grid(row=i//2,column=i%2,sticky='nsew',padx=4,pady=4)
