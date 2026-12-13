@@ -1,7 +1,25 @@
 import unittest, tempfile, zipfile
 from pathlib import Path
-from importer import import_path, song, schedule, churchtools_headings, missing_songs
+from importer import import_path, song, schedule, churchtools_headings, missing_songs, decode, normalize_text, property_value
 class Tests(unittest.TestCase):
+    def test_umlauts_and_encodings(self):
+        title='Grüße, ÄÖÜ äöü ß'
+        source='#Title='+title+'\n---\nVers 1\nSchön, größer, für alle.'
+        for encoding in ('utf-8','utf-8-sig','cp1252','utf-16','utf-16-le','utf-16-be','utf-32'):
+            item=song(source.encode(encoding))
+            self.assertEqual(item['metadata']['Title'],title)
+            self.assertEqual(item['sections'][0]['text'],'Schön, größer, für alle.')
+        self.assertEqual(normalize_text('Gru\u0308ße'),'Grüße')
+        self.assertEqual(normalize_text('GrÃ¼ÃŸe'),'Grüße')
+        self.assertEqual(normalize_text('ÄÖÜ äöü ß – é'),'ÄÖÜ äöü ß – é')
+        self.assertEqual(property_value("'Gr'#252#223'e'"),'Grüße')
+        self.assertEqual(property_value("'F'#$FC'r'"),'Für')
+        self.assertEqual(property_value("'Er sagt ''Hallo'''"),"Er sagt 'Hallo'")
+        self.assertEqual(property_value('clBlue'),'clBlue')
+        col="item\n Caption = 'Gr'#252#223'e'\n FileName = 'Gr'#252#223'e.sng'\n end>"
+        rows=schedule(col.encode('ascii'),lambda filename:source.encode('utf-8') if filename=='Grüße.sng' else None)
+        self.assertEqual(rows[0]['title'],'Grüße')
+        self.assertEqual(rows[0]['song']['metadata']['Title'],title)
     def test_song(self):
         s=song(b'#Title=Test\n#VerseOrder=Chorus,Vers 1,Chorus\n---\nChorus\nRefrain:\nText\n---\nVers 1\nVers 1:\nWorte')
         self.assertEqual(s['sections'][0]['text'],'Text'); self.assertEqual(len(s['order']),3)
