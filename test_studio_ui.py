@@ -10,6 +10,42 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_shared_slide_geometry(self):
+        from slide_layout import slide_rect
+        self.assertEqual(slide_rect(0,0,960,540),(0,0,960,540))
+        self.assertEqual(slide_rect(0,0,800,600),(0,75,800,450))
+        self.assertEqual(slide_rect(0,0,1920,1080),(0,0,1920,1080))
+    def test_shared_text_rendering(self):
+        from slide_layout import draw_text_region, slide_rect
+        from tkinter import font as tkfont
+        try:root=tk.Tk()
+        except tk.TclError as e:self.skipTest('No display: '+str(e))
+        root.withdraw()
+        try:
+            canvas=tk.Canvas(root)
+            payload=('Vers 1','Eine lange Zeile, die bei kleinen Kacheln nicht anders umbrechen darf.\nZweite  Zeile.\nDritte Zeile.','#123456','#ffffff','Arial',48,'song','')
+            def render(w,h):
+                canvas.delete('all')
+                x,y,vw,vh=slide_rect(0,0,w,h);scale=vw/960
+                fonts=draw_text_region(canvas,payload,x,y,vw,vh,scale)
+                items=[i for i in canvas.find_all() if canvas.type(i)=='text']
+                return [(canvas.itemcget(i,'text'),tuple(round((v-o)/scale,5) for v,o in zip(canvas.coords(i),(x,y))),abs(int(tkfont.nametofont(canvas.itemcget(i,'font'),root=root).cget('size')))) for i in items]
+            ref=render(960,540)
+            for w,h in ((140,90),(320,180),(720,405),(1920,1080),(800,600)):
+                result=render(w,h)
+                self.assertEqual([x[:2] for x in result],[x[:2] for x in ref])
+                scale=slide_rect(0,0,w,h)[2]/960
+                self.assertEqual([x[2] for x in result],[max(1,round(x[2]*scale)) for x in ref])
+            self.assertIn('Zweite  Zeile.',[x[0] for x in ref])
+            # Rich-note wrapping must also be independent of thumbnail scale.
+            note=('', 'Notiz','#123456','#ffffff','Arial',48,'note','')
+            runs=[{'text':'Eine formatierte Zeile mit mehreren Worten.','size':48,'bold':True}]
+            def rich(w,h):
+                canvas.delete('all')
+                fonts=draw_text_region(canvas,note,0,0,w,h,w/960,rich_runs=runs)
+                return [canvas.itemcget(i,'text') for i in canvas.find_all() if canvas.type(i)=='text']
+            self.assertEqual(rich(240,135),rich(960,540))
+        finally:root.destroy()
     def test_bible_passage_reference(self):
         self.assertEqual(passage_reference('Johannes',3,[18,17,16],'TEST'),'Johannes 3,16-18 (TEST)')
         self.assertEqual(passage_reference('1. Mose',1,[1],'TEST'),'1. Mose 1,1 (TEST)')
