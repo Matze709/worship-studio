@@ -194,7 +194,7 @@ class PlanBrowser(tk.Frame):
         if not self.items:
             c.create_text(w/2,50,text='Noch kein Ablauf',fill=p['muted'],font=self.meta_font)
             return
-        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination'}
+        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination','presentation':'PowerPoint'}
         grouped=False
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=offsets[i];height=offsets[i+1]-y;selected=self.selected==i;hint=self.app.row_output_hint(row)
