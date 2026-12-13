@@ -1,6 +1,9 @@
-# Worship Studio 0.15.2 – interne Testversion
+# Worship Studio 0.15.3 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.15.3
+Der Menüpunkt Aus SongBeamer (unverändert) entfällt. Automatisches Öffnen und ChurchTools ZIP / COL bleiben verfügbar. Die allgemeine Importkompatibilität bleibt unverändert. Menütest angepasst.
 
 ## Neu in 0.15.2
 Der separate Import-Button entfällt. Ablauf öffnen ist ein Dropdown mit automatischer Dateierkennung, Import aus ChurchTools ZIP / COL (mit Überschriften) und SongBeamer unverändert. Die vorhandene Importlogik und Dateiformate bleiben erhalten; Dateidialoge sind passend beschriftet. Menütests ergänzt.

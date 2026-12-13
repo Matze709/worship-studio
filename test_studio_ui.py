@@ -196,8 +196,8 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(a.open_button.cget('text'),'Ablauf öffnen')
                     self.assertEqual(a.open_menu.entrycget(0,'label'),'Ablauf öffnen (automatisch)')
                     self.assertEqual(a.open_menu.entrycget(2,'label'),'Aus ChurchTools ZIP / COL')
-                    self.assertEqual(a.open_menu.entrycget(3,'label'),'Aus SongBeamer (unverändert)')
-                    for entry,mode in ((0,None),(2,True),(3,False)):
+                    self.assertEqual(a.open_menu.index('end'),2)
+                    for entry,mode in ((0,None),(2,True)):
                         with patch.object(app.fd,'askopenfilename',return_value='Test.zip'),patch.object(a,'open_path') as opened:
                             a.open_menu.invoke(entry)
                             opened.assert_called_once_with('Test.zip',mode)
