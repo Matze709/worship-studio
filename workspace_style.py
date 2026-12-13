@@ -17,8 +17,34 @@ PALETTES={
                 red='#FFA6B6',danger='#493039',danger_hover='#62404B',white='#FFFFFF',combo='#3C2E50',combo_ink='#E8D8FF',combo_edge='#BFA0ED',combo_selected='#51366F')
 }
 
+# (Background, selected background, foreground, accent) for each content type.
+PLAN_COLORS={
+    'light':{
+        'song':('#E4EFFA','#CCE3FA','#204A74','#548AC0'),
+        'image':('#E4F3E7','#CDEAD5','#245D39','#589669'),
+        'presentation':('#FBE7D9','#F8D4BB','#854519','#C7793D'),
+    },
+    'dark':{
+        'song':('#253C55','#304F70','#D6E8FF','#84B5E5'),
+        'image':('#233E32','#2D5240','#D0F0D8','#83BC91'),
+        'presentation':('#513728','#69452D','#FFE1C5','#E7A06B'),
+    }
+}
+
 def palette(mode):
-    return dict(PALETTES.get(mode,PALETTES['light']))
+    p=dict(PALETTES.get(mode,PALETTES['light']))
+    p['plan_colors']=dict(PLAN_COLORS.get(mode,PLAN_COLORS['light']))
+    return p
+
+def plan_row_colors(p,kind,selected=False,error=False):
+    """Return background, foreground, accent and outline; errors take priority."""
+    if error:return p['danger'],p['red'],p['red'],p['red'] if selected else ''
+    if kind=='combination':
+        return p['combo_selected'] if selected else p['combo'],p['combo_ink'],p['combo_edge'],p['accent'] if selected else p['combo_edge']
+    if kind in p['plan_colors']:
+        bg,active,fg,edge=p['plan_colors'][kind]
+        return active if selected else bg,fg,edge,p['accent'] if selected else ''
+    return p['selected'] if selected else None,p['ink'],p['accent'],p['accent'] if selected else ''
 
 def rounded(c,x1,y1,x2,y2,r=10,**kw):
     r=min(r,(x2-x1)/2,(y2-y1)/2)
@@ -223,19 +249,17 @@ class PlanBrowser(tk.Frame):
             if grouped:
                 c.create_line(14,y,14,y+height,fill=p['edge'],width=1)
                 c.create_line(14,y+18,23,y+18,fill=p['edge'],width=1)
-            if combination:
-                rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=p['combo_selected'] if selected else p['combo'],outline=p['combo_edge'],width=2 if selected else 1)
-                rounded(c,4+indent,y+10,8+indent,y+main_height-9,2,fill=p['combo_edge'],outline='')
-            elif selected or error:
-                rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=p['danger'] if error else p['selected'],outline=p['red'] if error and selected else '')
-                rounded(c,3+indent,y+10,7+indent,y+height-10,2,fill=p['red'] if error else p['accent'],outline='')
-            c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=p['red'] if error else p['accent'] if selected else p['muted'],font=self.meta_font)
-            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error else p['combo_ink'] if combination else p['ink'],font=self.title_font)
+            bg,fg,edge,outline=plan_row_colors(p,row.get('kind'),selected,error)
+            if bg is not None:
+                rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=bg,outline=outline,width=2 if selected else 1,tags=(f'plan-row-{i}','plan-background'))
+                rounded(c,4+indent,y+10,8+indent,y+main_height-9,2,fill=edge,outline='')
+            c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=fg if bg is not None else p['muted'],font=self.meta_font)
+            c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=fg,font=self.title_font)
             desc=names.get(row.get('kind'),'Eintrag')
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
-            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else p['combo_ink'] if combination else p['muted'],font=self.meta_font)
+            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else fg if combination or row.get('kind') in p['plan_colors'] else p['muted'],font=self.meta_font)
             draw_hint(40+indent)
             if children:
                 left=18+indent
@@ -244,9 +268,11 @@ class PlanBrowser(tk.Frame):
                     cy=y+main_height+j*self.child_height
                     c.create_line(left,cy+22,left+10,cy+22,fill=p['combo_edge'])
                     if w>left+35:
-                        rounded(c,left+10,cy+2,w-9,cy+self.child_height-3,6,fill=p['panel'],outline='')
-                        c.create_text(left+18,cy+14,text=ellipsis(position_label(self.app.rows,child,row),self.title_font,max(0,w-left-35)),anchor='w',fill=p['ink'],font=self.title_font)
-                        c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=p['muted'],font=self.meta_font)
+                        child_error=child.get('kind')=='song' and not child.get('song')
+                        child_bg,child_fg,child_edge,_=plan_row_colors(p,child.get('kind'),error=child_error)
+                        rounded(c,left+10,cy+2,w-9,cy+self.child_height-3,6,fill=child_bg or p['panel'],outline='')
+                        c.create_text(left+18,cy+14,text=ellipsis(position_label(self.app.rows,child,row),self.title_font,max(0,w-left-35)),anchor='w',fill=child_fg,font=self.title_font)
+                        c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=child_fg if child_bg else p['muted'],font=self.meta_font)
             for dx in (0,5):
                 for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
         if self.dragging:
