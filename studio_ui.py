@@ -133,7 +133,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.apply_appearance_style()
         p=self.ui_palette
-        self.r.title('Worship Studio 0.15.3')
+        self.r.title('Worship Studio 0.16.0')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -159,7 +159,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.15.3  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.16.0  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         self.appearance_button=Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p)
         self.appearance_button.pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
@@ -182,7 +182,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             menu=tk.Menu(button,tearoff=False)
             for name,fn in items:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'Einstellungen',self.software_settings,p).pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
 
@@ -408,7 +408,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.15.3',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.16.0',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
@@ -546,8 +546,31 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             n=int(raw)
             if not 1<=n<=1440:raise ValueError('Bitte 1 bis 1440 Minuten eingeben.')
             return n
-        n=self.dialog_input('Countdown hinzufügen','Dauer in Minuten',initial='5',validate=minutes)
-        if n is not None:self.append({'title':f'Countdown · {n} Min.','kind':'countdown','seconds':n*60})
+        def parse(raw):
+            raw=raw.strip()
+            if ':' in raw:
+                import datetime
+                target=datetime.datetime.strptime(raw,'%H:%M').time()
+                return target.strftime('%H:%M')
+            return minutes(raw)
+        n=self.dialog_input('Countdown hinzufügen','Dauer in Minuten oder Zieluhrzeit (HH:MM)',initial='5',validate=parse)
+        if isinstance(n,str):self.append({'title':f'Countdown bis {n}','kind':'countdown','seconds':60,'end_time':n})
+        elif n is not None:self.append({'title':f'Countdown · {n} Min.','kind':'countdown','seconds':n*60})
+
+    def countdown_deadline(self,row):
+        import datetime
+        deadlines=getattr(self,'countdown_deadlines',None)
+        if deadlines is None:self.countdown_deadlines=deadlines={}
+        key=id(row)
+        if key not in deadlines:
+            seconds=int(row['seconds'])
+            if row.get('end_time'):
+                now=datetime.datetime.now()
+                target=datetime.datetime.combine(now.date(),datetime.time.fromisoformat(row['end_time']))
+                if target<now:target+=datetime.timedelta(days=1)
+                seconds=(target-now).total_seconds()
+            deadlines[key]=(row,time.monotonic()+seconds)
+        return deadlines[key][1]
 
     def preflight(self):
         w=self.dialog_window('Ablaufprüfung','Prüfe fehlende Inhalte vor dem Gottesdienst.',(740,480))
@@ -567,8 +590,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
     def stop_timer(self):
         if self.timer_job is not None:self.r.after_cancel(self.timer_job);self.timer_job=None
 
-    def start_timer(self,seconds,active,bg,fg):
-        deadline=time.monotonic()+seconds
+    def start_timer(self,seconds,active,bg,fg,deadline=None):
+        if deadline is None:deadline=time.monotonic()+seconds
         def tick():
             self.timer_job=None;n=max(0,deadline-time.monotonic());s=format_timer(n)
             for name in active:
