@@ -78,7 +78,7 @@ class DialogTools:
         ttk.Label(bar,text='Kapitel').pack(side='left',padx=(0,8))
         chapters=ttk.Combobox(bar,textvariable=chapter,state='readonly',width=7);chapters.pack(side='right')
         versesframe=ttk.Frame(right);versesframe.pack(fill='both',expand=True)
-        view=tk.Text(versesframe,wrap='word',cursor='arrow',takefocus=True,padx=14,pady=8,spacing1=5,spacing3=8,height=8,font=('TkDefaultFont',12),undo=False)
+        view=tk.Text(versesframe,wrap='word',cursor='arrow',takefocus=True,padx=12,pady=6,spacing1=1,spacing2=0,spacing3=3,height=12,font=('TkDefaultFont',12),undo=False)
         sb=ttk.Scrollbar(versesframe,command=view.yview);sb.pack(side='right',fill='y');view.pack(side='left',fill='both',expand=True)
         view.configure(yscrollcommand=sb.set,state='disabled')
         view.tag_configure('number',foreground=p['accent'],font=('TkDefaultFont',11,'bold'))
@@ -124,7 +124,7 @@ class DialogTools:
             for n,txt in rows:
                 start=view.index('end-1c')
                 view.insert('end',f'{n:>3}   ','number')
-                view.insert('end',txt.strip()+'\n\n')
+                view.insert('end',txt.strip()+'\n')
                 spans.append((start,view.index('end-1c')))
             if not rows:view.insert('end','Keine Verse verfügbar. Bitte eine vorhandene Übersetzung und ein Buch auswählen.')
             view.configure(state='disabled');view.yview_moveto(0);state['drag']=False
