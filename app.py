@@ -1,4 +1,4 @@
-"""Worship Studio 0.13.2 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.13.3 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -134,12 +134,12 @@ class App(StudioUI):
         ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=save,state='normal' if versions else 'disabled').pack(side='right')
         if not versions:error.set('Keine Bibelübersetzungen installiert.')
     def __init__(self,r):
-        self.r=r; self.close_pending=False; HOME.mkdir(exist_ok=True)
+        self.r=r; self.close_pending=False; self.display_watch_job=None; HOME.mkdir(exist_ok=True)
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.13.2 – Testversion')
+        r.title('Worship Studio 0.13.3 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -156,6 +156,9 @@ class App(StudioUI):
         else:
             r.bind('<Control-q>',self.request_close)
         self.refresh()
+        self.r.bind_all('<Control-Shift-F12>',self.close_all_outputs)
+        self.r.bind_all('<Command-Shift-F12>',self.close_all_outputs) if sys.platform=='darwin' else None
+        self.display_watch_job=self.r.after(500,self.watch_displays)
         if self.cfg.get('song_folder'):self.r.after_idle(self.refresh_song_folder)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
     def guarded(self,fn):
@@ -335,6 +338,43 @@ class App(StudioUI):
             for n in active:
                 if message.startswith(n+':'):message=self.output_name(n)+message[len(n):];break
             raise ValueError(message) from exc
+    def close_output(self,n):
+        entry=self.windows.pop(n,None)
+        if entry and entry[0].winfo_exists():entry[0].destroy()
+        if n==self.monitor_output:
+            self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+        if not self.windows:self.stop_camera();self.stop_timer()
+    def close_all_outputs(self,event=None):
+        for n in list(self.windows):self.close_output(n)
+        self.r.deiconify();self.r.lift()
+        self.status.set('Alle Ausgabefenster geschlossen')
+        return 'break'
+    def watch_displays(self):
+        self.display_watch_job=None
+        try:
+            tracked=[(n,w,getattr(w,'assigned_screen',None)) for n,(w,_) in list(self.windows.items()) if w.winfo_exists()]
+            # Also track manually positioned fullscreen windows on topology changes.
+            if tracked:
+                try:
+                    screens=list_displays()
+                    signature=tuple(sorted((s['id'],s['x'],s['y'],s['width'],s['height'],s['primary']) for s in screens))
+                except Exception:
+                    screens=[];signature=None
+                previous=getattr(self,'display_signature',None)
+                self.display_signature=signature
+                by_id={s['id']:s for s in screens}
+                closed=[]
+                for n,w,assigned in tracked:
+                    fullscreen=bool(w.overrideredirect() or w.attributes('-fullscreen'))
+                    unsafe=assigned is not None and by_id.get(assigned['id'])!=assigned
+                    unsafe=unsafe or (fullscreen and assigned is None and (signature is None or (previous is not None and signature!=previous)))
+                    if unsafe:
+                        self.close_output(n);closed.append(self.output_name(n))
+                if closed:
+                    self.r.deiconify();self.r.lift()
+                    self.status.set('Bildschirm getrennt oder geändert: '+', '.join(closed)+' · Ausgabe geschlossen. Erneut Live anzeigen zum Starten.')
+        finally:
+            self.display_watch_job=self.r.after(500,self.watch_displays)
     def window(self,n,screen=None,checked=False):
         if not checked:screen=self.output_screens([n]).get(n)
         if n not in self.windows or not self.windows[n][0].winfo_exists():
@@ -348,18 +388,21 @@ class App(StudioUI):
                 if w.overrideredirect() or w.attributes('-fullscreen'):return leave_full()
                 target=self.output_screens([n]).get(n)
                 if target:place_display(w,target);w.assigned_screen=target
-                else:w.attributes('-fullscreen',True)
+                else:
+                    screens=list_displays()
+                    self.display_signature=tuple(sorted((s['id'],s['x'],s['y'],s['width'],s['height'],s['primary']) for s in screens))
+                    w.attributes('-fullscreen',True)
                 return 'break'
             w.bind('<F11>',lambda e:self.guarded(toggle_full))
-            w.bind('<Escape>',leave_full)
+            w.bind('<Escape>',lambda e:(self.close_output(n),'break')[1])
             w.assigned_screen=None
-            def close():
-                w.destroy()
-                if n==self.monitor_output:self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+            def close():self.close_output(n)
             w.protocol('WM_DELETE_WINDOW',close);self.windows[n]=(w,view)
         w,v=self.windows[n]
         if screen is not None and getattr(w,'assigned_screen',None)!=screen:
-            place_display(w,screen);w.assigned_screen=screen
+            try:place_display(w,screen);w.assigned_screen=screen
+            except Exception:
+                self.close_output(n);raise
         elif screen is None and getattr(w,'assigned_screen',None) is not None:
             w.attributes('-fullscreen',False);w.overrideredirect(False);w.geometry(self.geometry[n].get());w.assigned_screen=None
         return w,v
@@ -460,9 +503,10 @@ class App(StudioUI):
                 self.status.set(data);return
             if kind=='frame':
                 for n in active:
-                    w,v=self.windows[n]
-                    if w.winfo_exists():v.image_slide(data)
-                if self.monitor_output in active and self.windows[self.monitor_output][0].winfo_exists():self.live.image_slide(data)
+                    if n in self.windows:
+                        w,v=self.windows[n]
+                        if w.winfo_exists():v.image_slide(data)
+                if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.image_slide(data)
             self.job=self.r.after(40,tick)
         tick()
     def settings(self):self.display_settings()
@@ -632,6 +676,7 @@ class App(StudioUI):
                 return False
             self.stop_camera()
             self.stop_timer()
+            if self.display_watch_job is not None:self.r.after_cancel(self.display_watch_job);self.display_watch_job=None
             self.db.close()
             self.r.destroy()
             return True
