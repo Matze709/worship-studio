@@ -156,6 +156,14 @@ class SlideBrowser(tk.Frame):
             rounded(c,x+6,y+6,x+tile-6,bottom,8,fill=bg,outline='',tags=tag)
             if self.photo is not None:
                 c.create_image(x+tile/2,(y+6+bottom)/2,image=self.photo,tags=tag)
+            elif row and row.get('kind')=='combination':
+                from combination_tools import regions
+                visual,content,_=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
+                vx,vy,vw,vh=visual;tx,ty,tw,th=content
+                c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#30454f',outline='',tags=tag)
+                c.create_text(vx+vw/2,vy+vh/2,text='Kamera' if row.get('visual',{}).get('kind')=='camera' else 'Bild',font=('TkDefaultFont',-max(7,min(12,int(vw/9)))),fill='#ffffff',width=max(1,vw-4),tags=tag)
+                c.create_rectangle(tx,ty,tx+tw,ty+th,fill=bg,outline='',tags=tag)
+                c.create_text(tx+tw/2,ty+th/2,text=t[:max(12,int(tw*th/95))]+('…' if len(t)>max(12,int(tw*th/95)) else ''),width=max(1,tw-6),font=('TkDefaultFont',-max(7,min(12,int(tw/12)))),fill=fg,justify='center',tags=tag)
             elif row and row.get('kind')=='note' and row.get('rich_runs'):
                 self.rich_fonts.extend(render_rich(c,row['rich_runs'],x+10,y+9,max(1,tile-20),max(1,rh-54),fg,self.app.font.get(),max(.05,(tile-20)/960),tags=(tag,)))
             else:
