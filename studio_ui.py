@@ -227,9 +227,6 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
         tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
         Action(h,'Bearbeiten',self.edit_selected,p,height=30).pack(side='left',padx=6)
-        self.slide_mode=tk.StringVar(value='Kacheln')
-        for label,mode in [('Liste','list'),('Kacheln','grid')]:
-            ttk.Radiobutton(h,text=label,value=label,variable=self.slide_mode,command=lambda m=mode:self.parts.set_mode(m)).pack(side='right',padx=3)
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
         self.parts.bind('<<ListboxSelect>>',self.preview_slide)
         for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
