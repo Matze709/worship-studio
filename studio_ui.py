@@ -390,17 +390,23 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             return p.stem
     def add_presentation(self):
         import queue,threading
+        if getattr(self,'presentation_import_busy',False):
+            mb.showinfo('PowerPoint-Import','Ein Import läuft bereits.',parent=self.r);return
         path=fd.askopenfilename(parent=self.r,title='PowerPoint importieren',filetypes=[('PowerPoint / PDF','*.pptx *.ppt *.pdf'),('PowerPoint','*.pptx *.ppt'),('PDF','*.pdf')])
         if not path:return
-        if getattr(self,'presentation_import_busy',False):return
+        plan=self.rows
+        selected=self.idx()
+        anchor=plan[selected] if selected is not None else None
         self.presentation_import_busy=True
         w=self.dialog_window('PowerPoint importieren','Die Folien werden als Bilder gespeichert. PowerPoint oder LibreOffice wird bei Bedarf zur Konvertierung verwendet.',(620,380))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         ttk.Label(f,text=Path(path).name,wraplength=550).pack(anchor='w',pady=(0,12))
         progress=ttk.Progressbar(f,mode='indeterminate');progress.pack(fill='x');progress.start(15)
         ttk.Label(f,text='Import läuft – die bisherige Live-Ausgabe bleibt unverändert.',wraplength=550,style='DialogMuted.TLabel').pack(anchor='w',pady=12)
-        w.protocol('WM_DELETE_WINDOW',lambda:None)
-        w.bind('<Escape>',lambda e:'break');w.grab_set()
+        # Do not lock the control surface while Office is converting.
+        w.protocol('WM_DELETE_WINDOW',w.withdraw)
+        w.bind('<Escape>',lambda e:w.withdraw())
+        ttk.Button(f,text='Fenster ausblenden',command=w.withdraw).pack(anchor='e',pady=8)
         result=queue.Queue(maxsize=1)
         def work():
             try:result.put((True,import_presentation(path,self.data_home)))
@@ -412,8 +418,21 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             self.presentation_import_busy=False
             progress.stop();w.destroy()
             if ok:
-                self.guarded(lambda:self.append(value))
-                self.status.set(f'PowerPoint-Import · {len(value["pages"])} Folien')
+                def insert():
+                    from plan_groups import insertion_index
+                    import copy
+                    if self.rows is not plan:
+                        if not mb.askyesno('PowerPoint-Import','Der Ablauf wurde gewechselt. Präsentation in den aktuellen Ablauf einfügen?',parent=self.r):return
+                    current=self.idx()
+                    current_row=self.rows[current] if current is not None else None
+                    index=next((i for i,r in enumerate(self.rows) if r is anchor),None)
+                    pos=insertion_index(self.rows,index)
+                    self.undo_rows=copy.deepcopy(self.rows);self.rows.insert(pos,value)
+                    # Preserve a different selection if the operator continued working.
+                    chosen=next((i for i,r in enumerate(self.rows) if r is current_row),None)
+                    self.refresh(pos if current_row is anchor or chosen is None else chosen)
+                    self.status.set(f'PowerPoint-Import · {len(value["pages"])} Folien')
+                self.guarded(insert)
             else:mb.showerror('PowerPoint-Import',value,parent=self.r)
         threading.Thread(target=work,daemon=True,name='worship-presentation-import').start()
         w.after(100,poll)
