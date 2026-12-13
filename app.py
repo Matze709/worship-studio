@@ -374,11 +374,12 @@ class App(StudioUI):
                     self.r.deiconify();self.r.lift()
                     self.status.set('Bildschirm getrennt oder geändert: '+', '.join(closed)+' · Ausgabe geschlossen. Erneut Live anzeigen zum Starten.')
         finally:
-            self.display_watch_job=self.r.after(500,self.watch_displays)
+            if not self.close_pending:self.display_watch_job=self.r.after(500,self.watch_displays)
     def window(self,n,screen=None,checked=False):
         if not checked:screen=self.output_screens([n]).get(n)
         if n not in self.windows or not self.windows[n][0].winfo_exists():
             w=tk.Toplevel(self.r);w.title(self.output_name(n));w.geometry(self.geometry[n].get())
+            w.attributes('-topmost',False)
             view=SlideSurface(w);view.pack(fill='both',expand=True);view.clear()
             def leave_full(e=None):
                 w.attributes('-fullscreen',False);w.overrideredirect(False);w.geometry(self.geometry[n].get())
@@ -387,7 +388,9 @@ class App(StudioUI):
             def toggle_full(e=None):
                 if w.overrideredirect() or w.attributes('-fullscreen'):return leave_full()
                 target=self.output_screens([n]).get(n)
-                if target:place_display(w,target);w.assigned_screen=target
+                if target:
+                    try:place_display(w,target);w.assigned_screen=target
+                    except Exception:self.close_output(n);raise
                 else:
                     screens=list_displays()
                     self.display_signature=tuple(sorted((s['id'],s['x'],s['y'],s['width'],s['height'],s['primary']) for s in screens))
