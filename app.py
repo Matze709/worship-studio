@@ -788,4 +788,9 @@ if __name__=='__main__':
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('WorshipStudio.Prototype')
         except (AttributeError,OSError):pass
-    root=tk.Tk();App(root);root.mainloop()
+    from license_gate import authorize
+    root=tk.Tk();root.withdraw()
+    if authorize(root):
+        root.deiconify();App(root);root.mainloop()
+    else:
+        root.destroy()
