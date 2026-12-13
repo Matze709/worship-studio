@@ -1,5 +1,5 @@
 import sqlite3, unittest
-from app import paste,bible
+from app import paste,bible,change_bible_version
 class Features(unittest.TestCase):
     def test_paste(self):
         s=paste('Testlied\nVers 1\nTesttext\nChorus\nRefraintext\nCCLI: 123\nText: Testautor\nReihenfolge: Vers 1, Chorus, Vers 1')
@@ -17,4 +17,15 @@ class Features(unittest.TestCase):
         self.assertEqual(bible(db,'Johannes 3','TEST'),slides)
         self.assertEqual(db.execute('SELECT text FROM verses WHERE verse=16').fetchone()[0],'Test 16')
         with self.assertRaises(ValueError):bible(db,'Joh 3,16-18','TEST')
+        db.close()
+
+    def test_change_bible_version(self):
+        self.assertEqual(change_bible_version('Johannes 3,16-18 (ALT)','NEU'),'Johannes 3,16-18 (NEU)')
+        self.assertEqual(change_bible_version('Judas 1,1–7; Psalm 23 (ALT)','NEU'),'Judas 1,1–7 (NEU); Psalm 23 (NEU)')
+        with self.assertRaises(ValueError):change_bible_version('Joh 3,16','')
+        db=sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+        db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[('NEU',43,3,16,'Neu 16'),('NEU',43,3,17,'Neu 17')])
+        self.assertEqual(bible(db,change_bible_version('Joh 3,16-17 (ALT)','NEU'),'ALT')[1][1],'17  Neu 17')
+        with self.assertRaises(ValueError):bible(db,change_bible_version('Joh 3,16-18 (ALT)','NEU'),'ALT')
         db.close()
