@@ -25,6 +25,7 @@ class StudioFeatures(unittest.TestCase):
     def test_close_confirmation(self):
         a=Mock()
         a.close_pending=False
+        a.display_watch_job=None
         with patch.object(app.mb,'askokcancel',return_value=False) as confirm:
             self.assertFalse(app.App.close(a))
             self.assertEqual(confirm.call_args.kwargs['default'],app.mb.CANCEL)
@@ -44,6 +45,7 @@ class StudioFeatures(unittest.TestCase):
     def test_close_save_failure(self):
         a=Mock()
         a.close_pending=False
+        a.display_watch_job=None
         a.autosave.side_effect=OSError('disk')
         with patch.object(app.mb,'askokcancel',return_value=True),patch.object(app.mb,'showerror') as error:
             self.assertFalse(app.App.close(a))
@@ -195,6 +197,15 @@ class StudioFeatures(unittest.TestCase):
                     a.cfg['section_colors']={'chorus':'#123456'}
                     a.prefs()
                     self.assertEqual(app.load_json(Path(d)/'settings.json',{})['section_colors']['chorus'],'#123456')
+                    screen=dict(id='projector',name='Beamer',x=1920,y=0,width=1280,height=720,primary=False)
+                    a.windows['Beamer'][0].assigned_screen=screen
+                    if a.display_watch_job is not None:a.r.after_cancel(a.display_watch_job)
+                    with patch.object(app,'list_displays',return_value=[]):a.watch_displays()
+                    self.assertNotIn('Beamer',a.windows)
+                    self.assertTrue(root.winfo_exists())
+                    self.assertEqual(a.live.payload[1],'')
+                    a.close_all_outputs()
+                    self.assertFalse(a.windows)
                     a.black()
                     self.assertIsNone(a.parts.live_row)
                     self.assertEqual(a.live.payload[1],'')
