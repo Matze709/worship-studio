@@ -3,6 +3,7 @@ import copy
 import re
 import tkinter as tk
 from tkinter import ttk, font as tkfont
+from importer import normalize_text
 
 def normalize_runs(runs, text='', size=48):
     result=[]
@@ -20,7 +21,7 @@ def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=(),display_sc
     runs=normalize_runs(runs)
     if not runs:return []
     width/=display_scale;height/=display_scale
-    tokens=[(token,r) for r in runs for token in re.findall(r'\n|[^\S\n]+|[^\s]+',r['text'])]
+    tokens=[(token,r) for r in runs for token in re.findall(r'\n|[^\S\n]+|[^\s]+',normalize_text(r['text']))]
     def layout(scale):
         fonts={};lines=[];line=[];used=0;lineheight=0
         def font(r):
