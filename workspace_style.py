@@ -191,7 +191,7 @@ class PlanBrowser(tk.Frame):
         if not self.items:
             c.create_text(w/2,50,text='Noch kein Ablauf',fill=p['muted'],font=self.meta_font)
             return
-        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium'}
+        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination'}
         grouped=False
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=offsets[i];height=offsets[i+1]-y;selected=self.selected==i;hint=self.app.row_output_hint(row)
@@ -225,6 +225,7 @@ class PlanBrowser(tk.Frame):
             desc=names.get(row.get('kind'),'Eintrag')
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
+            elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
             c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else p['muted'],font=self.meta_font)
             draw_hint(40+indent)
             for dx in (0,5):
