@@ -142,6 +142,17 @@ def regions(layout,ratio,reverse,x,y,w,h):
         return (x,y,w,h),(x,y if reverse else y+h-band,w,band),True
     raise ValueError('Unbekanntes Layout.')
 
+def position_label(rows,position,parent=None):
+    """Use actual plan indices, never the filtered combo-box index."""
+    index=next((i for i,r in enumerate(rows) if r is position),None)
+    if index is not None:return f'{index+1:02d} · {position.get("title","")}'
+    if parent is not None:
+        index=next((i for i,r in enumerate(rows) if r is parent),None)
+        children=child_rows(parent)
+        child=next((j for j,r in enumerate(children) if r is position),None)
+        if index is not None and child is not None:return f'{index+1:02d}.{child+1} · {position.get("title","")}'
+    return position.get('title','')
+
 class CombinationTools:
     def combination_dialog(self,row):
         import tkinter as tk
@@ -157,7 +168,7 @@ class CombinationTools:
         w=self.dialog_window('Kombination bearbeiten' if editing else 'Ablaufpositionen kombinieren','Zwei Inhalte gleichzeitig auf einer Ausgabe anzeigen.',(860,680))
         f=ttk.Frame(w,padding=18);f.pack(fill='both',expand=True)
         ttk.Label(f,text='ZWEITE POSITION',style='DialogSection.TLabel').pack(anchor='w')
-        choice=ttk.Combobox(f,state='readonly',values=[f'{i+1:02d} · {b.get("title","")}' for i,(a,b) in enumerate(choices)])
+        choice=ttk.Combobox(f,state='readonly',values=[position_label(self.rows,b,row if editing else None) for a,b in choices])
         choice.pack(fill='x',pady=(4,10));choice.current(0)
         if editing and len(choices)==1:choice.configure(state='disabled')
         layout=tk.StringVar(master=w,value=row.get('layout','split') if editing else 'split')

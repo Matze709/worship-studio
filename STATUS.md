@@ -1,6 +1,9 @@
-# Worship Studio 0.14.1 – interne Testversion
+# Worship Studio 0.14.2 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14.2
+Kombinationsdialog verwendet die tatsächlichen Positionsnummern des Ablaufplans statt einer separaten Nummerierung der gefilterten Auswahl. Eingebettete Unterpositionen zeigen die Nummer des Containers mit Unterindex (z. B. 04.1 und 04.2); dieselben Nummern werden im Bearbeitungsdialog verwendet. Regressionstest ergänzt.
 
 ## Neu in 0.14.1
 Kombinationen sind violette Container mit zwei eingerückten Originalpositionen; neue Gruppen stehen am Platz der früheren ersten Position. Unterpunkte werden als Bestandteile angezeigt und wählen beim Anklicken die Kombination aus. Beim Entfernen/Auflösen werden die Originale in ihrer Reihenfolge freigegeben, auch bei fehlenden Medien. Drag-and-drop verschiebt die Gruppe gemeinsam. Layoutdialog mit drei klickbaren schematischen Beispielbildern, dynamischer Vorschau von Größe und Spiegelung sowie Wechsel des Text-Unterpunkts. Eindeutige Alt-Kombinationen aus 0.14 werden beim Laden gruppiert, mehrdeutige Alt-Kopien bleiben aus Sicherheitsgründen erhalten. Tests ergänzt.

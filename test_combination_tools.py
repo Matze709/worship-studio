@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 import tkinter as tk
 
-from combination_tools import compatible, make_combination, combination_parts, combination_slides, regions, group_positions, child_rows, release_combination, migrate_combinations, replace_combination_content
+from combination_tools import compatible, make_combination, combination_parts, combination_slides, regions, group_positions, child_rows, release_combination, migrate_combinations, replace_combination_content, position_label
 from importer import section_key
 from studio_ui import format_timer, check_plan
 
@@ -48,6 +48,21 @@ class CombinationTests(unittest.TestCase):
                         self.assertFalse(cover)
                         self.assertTrue(visual[0]+visual[2]<=text[0] or text[0]+text[2]<=visual[0])
                     else:self.assertTrue(cover)
+    def test_position_labels(self):
+        import copy
+        cam,song=copy.deepcopy(CAM),copy.deepcopy(SONG)
+        heading={'kind':'heading','title':'Lobpreis'}
+        note={'kind':'note','title':'Ansage'}
+        rows=[heading,cam,note,song]
+        self.assertEqual(position_label(rows,song),'04 · Lied')
+        self.assertEqual(position_label(rows,note),'03 · Ansage')
+        group=make_combination(cam,song)
+        group_positions(rows,cam,song,group)
+        self.assertEqual(position_label(rows,cam,group),'02.1 · Kamera')
+        self.assertEqual(position_label(rows,song,group),'02.2 · Lied')
+        self.assertEqual(position_label(rows,note),'03 · Ansage')
+        release_combination(rows,group)
+        self.assertEqual(position_label(rows,song),'03 · Lied')
     def test_group_release_and_move(self):
         import copy
         from plan_groups import drag_entry
