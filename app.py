@@ -496,7 +496,7 @@ class App(StudioUI):
         else:session=old
         session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings=(self.override.get(),self.font.get(),self.slide_size(content)))
         if content['kind']=='countdown':
-            if session['deadline'] is None:session['deadline']=time.monotonic()+int(content['seconds'])
+            if session['deadline'] is None:session['deadline']=self.countdown_deadline(row if 'seconds' in row else content)
             session['body']=format_timer(max(0,session['deadline']-time.monotonic()))
         for n in self.targets:
             if n not in active and self.behavior.get()=='Schwarz':
@@ -542,7 +542,7 @@ class App(StudioUI):
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
-        elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg)
+        elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg,deadline=self.countdown_deadline(row))
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         sel=self.parts.curselection()
@@ -641,6 +641,23 @@ class App(StudioUI):
         title=s['metadata'].get('Title','').strip()
         if not title:raise ValueError('Titel fehlt')
         with self.db:self.db.execute(('INSERT OR REPLACE' if overwrite else 'INSERT OR IGNORE')+' INTO songs VALUES(?,?)',(title,json.dumps(s,ensure_ascii=False)))
+    def import_song_file(self):
+        path=fd.askopenfilename(parent=self.r,title='Liedtext importieren',filetypes=[('Liedtexte','*.pdf *.txt *.md *.docx *.sng'),('Alle Dateien','*')])
+        if not path:return
+        def load():
+            from lyric_file_import import read_lyrics
+            from pathlib import Path
+            source=Path(path)
+            if source.suffix.lower()=='.sng':
+                from importer import song
+                parsed=song(source.read_bytes())
+            else:
+                parsed=paste(read_lyrics(source))
+            if not parsed.get('sections'):raise ValueError('Kein Liedtext erkannt')
+            w=self.dialog_window('Liedimport','Datei eingelesen – bitte Liedtext prüfen.')
+            self.edit_song(parsed,w)
+        self.guarded(load)
+
     def new(self):
         w=self.dialog_window('Lied einfügen','Titel in erster Zeile, dann Abschnitte und Metadaten.',(780,620));t=tk.Text(w,width=75,height=18,padx=12,pady=10,wrap='word',undo=True);t.pack(fill='both',expand=True,padx=20,pady=14)
         ttk.Button(w,text='Erkennen und prüfen',style='Accent.TButton',command=lambda:self.guarded(lambda:self.edit_song(paste(t.get('1.0','end')),w))).pack(anchor='e',padx=20,pady=(0,16))
