@@ -1,6 +1,9 @@
-# Worship Studio 0.13.3 – interne Testversion
+# Worship Studio 0.14 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14
+Kombinationspositionen per Rechtsklick: Live-Kamera oder Bild mit Lied, Bibel, Text oder Countdown kombinieren. Layouts Split-Screen, Bild-in-Bild, Textoverlay mit dunklem Textband; Größe 25–75 %, Spiegelung bzw. obere Textposition. Eigene gespeicherte Kopien der Inhalte, Originalpositionen bleiben erhalten. Ausgabezuordnung, Vorschau, Folienwechsel, Countdown und Kamera-Stream unabhängig von Folienwechsel; Layout bearbeiten und Kombination entfernen. Automatisierte Tests ergänzt, tatsächliche Kamerageräte und Mehrmonitor-Performance müssen praktisch geprüft werden.
 
 ## Neu in 0.13.3
 Ausgabefenster werden bei Verlust oder Änderung des zugeordneten Displays automatisch geschlossen (Prüfung alle 500 ms). Keine automatische Umleitung oder Wiederöffnung. Escape schließt das einzelne Ausgabefenster, Strg+Umschalt+F12 (Mac auch Cmd+Umschalt+F12) schließt alle Ausgaben, ohne das Programm zu beenden. Kamera-Callbacks tolerieren geschlossene Fenster. Regressionstest simuliert das Abziehen eines Projektors; physischer Test noch offen.
