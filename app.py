@@ -1,4 +1,4 @@
-"""Worship Studio 0.13.3 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.14 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -6,6 +6,7 @@ from pathlib import Path
 from importer import import_path, song, section_key, missing_songs
 from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
+from combination_tools import combination_parts, combination_slides
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
@@ -138,8 +139,8 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}
-        r.title('Worship Studio 0.13.3 – Testversion')
+        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
+        r.title('Worship Studio 0.14 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -292,6 +293,7 @@ class App(StudioUI):
                 if not row.get('project',False):
                     self.preview.clear('Nur Ablauf · keine Ausgabe');self.status.set('Überschrift – nur Ablauf');return
                 self.slides=[('',row['title'])]
+            elif row['kind']=='combination':self.slides=combination_slides(row,self.resolve_bible,section_key,format_timer)
             elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
             elif row['kind']=='image':
@@ -325,7 +327,13 @@ class App(StudioUI):
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
         try:
-            if row['kind']=='image':self.draw_image(self.preview,row['path'])
+            if row['kind']=='combination':
+                visual,content=combination_parts(row)
+                image=self.combo_image(visual) if visual['kind']=='image' else None
+                session=self.combo_session
+                if session and session['row'] is row and visual['kind']=='camera':image=session['image']
+                self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
+            elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
                 show=slide_heading(row['kind'],self.override.get(),self.headers[self.monitor_output].get())
                 self.preview.text_slide(h if show else '',t,bg,fg,self.font.get(),self.slide_size(row),row['kind'],rich_runs=row.get('rich_runs'))
@@ -343,7 +351,11 @@ class App(StudioUI):
         if entry and entry[0].winfo_exists():entry[0].destroy()
         if n==self.monitor_output:
             self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
-        if not self.windows:self.stop_camera();self.stop_timer()
+        session=self.combo_session
+        if session is not None:
+            session['active']=[key for key in session['active'] if key!=n]
+            if not session['active']:self.combo_session=None;self.stop_camera();self.stop_timer()
+        if not self.windows:self.combo_session=None;self.stop_camera();self.stop_timer()
     def close_all_outputs(self,event=None):
         for n in list(self.windows):self.close_output(n)
         self.r.deiconify();self.r.lift()
@@ -412,6 +424,71 @@ class App(StudioUI):
     def stop_camera(self):
         if self.job is not None:self.r.after_cancel(self.job);self.job=None
         if self.cam_stop is not None:self.cam_stop.set();self.cam_stop=None
+    format_combo_timer=staticmethod(format_timer)
+    def combo_image(self,visual):
+        from PIL import Image,ImageOps
+        with Image.open(visual['path']) as im:
+            result=ImageOps.exif_transpose(im).convert('RGB');result.thumbnail((4096,4096))
+        return result
+    def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None):
+        override,family,size=(self.override.get(),self.font.get(),self.slide_size(content)) if settings is None else settings
+        show=slide_heading(content['kind'],override,self.headers[n].get())
+        view.combination_slide(image,row['layout'],int(row['ratio']),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'))
+    def combo_views(self,session):
+        for n in session['active']:
+            entry=self.windows.get(n)
+            if entry and entry[0].winfo_exists():
+                yield n,entry[1]
+                if n==self.monitor_output:yield n,self.live
+    def paint_combo(self,session):
+        if self.combo_session is not session:return
+        for n,view in self.combo_views(session):
+            self.draw_combo_view(view,session['layout'],session['content'],session['image'],session['head'],session['body'],session['bg'],session['fg'],n,session['settings'])
+    def combo_camera_frame(self,session,image):
+        if self.combo_session is not session:return
+        session['image']=image
+        for _,view in self.combo_views(session):view.combination_frame(image)
+    def combo_camera_error(self,session,message):
+        if self.combo_session is not session:return
+        session['image']=None
+        self.paint_combo(session);self.status.set('Kamera nicht verfügbar · '+str(message)+' · Text bleibt sichtbar')
+    def combo_timer_tick(self,session):
+        import time
+        self.timer_job=None
+        if self.combo_session is not session:return
+        remaining=max(0,session['deadline']-time.monotonic())
+        body=format_timer(remaining)
+        if body!=session['body']:
+            session['body']=body;self.paint_combo(session)
+        if remaining>0:self.timer_job=self.r.after(200,lambda:self.combo_timer_tick(session))
+    def go_combination(self,row,head,body,active,screens,bg,fg,index):
+        import copy,time
+        try:
+            visual,content=combination_parts(row)
+            old=self.combo_session
+            reuse=old is not None and old['row'] is row
+            image=old['image'] if reuse else (self.combo_image(visual) if visual['kind']=='image' else None)
+            for n in active:self.window(n,screens.get(n),checked=True)
+        except Exception as e:self.status.set('Kombination nicht verfügbar: '+str(e));return
+        if not reuse:
+            self.combo_session=None;self.stop_camera();self.stop_timer()
+            session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
+            self.combo_session=session
+        else:session=old
+        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings=(self.override.get(),self.font.get(),self.slide_size(content)))
+        if content['kind']=='countdown':
+            if session['deadline'] is None:session['deadline']=time.monotonic()+int(content['seconds'])
+            session['body']=format_timer(max(0,session['deadline']-time.monotonic()))
+        for n in self.targets:
+            if n not in active and self.behavior.get()=='Schwarz':
+                if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
+                if n==self.monitor_output:self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
+        self.paint_combo(session)
+        if self.monitor_output in active:self.live_name.set(row.get('title','Kombination'));self.parts.mark_live(row,index)
+        if visual['kind']=='camera' and (not reuse or self.cam_stop is None):
+            self.start_camera(visual.get('device',0),active,on_frame=lambda im:self.combo_camera_frame(session,im),on_error=lambda message:self.combo_camera_error(session,message))
+        if content['kind']=='countdown' and not reuse:self.combo_timer_tick(session)
+        self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def go(self):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -419,6 +496,7 @@ class App(StudioUI):
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
+        if row['kind']=='combination':return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
         image=None
         if row['kind']=='image':
@@ -430,7 +508,7 @@ class App(StudioUI):
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
-        self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_camera();self.stop_timer()
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
@@ -454,7 +532,7 @@ class App(StudioUI):
         sel=self.parts.curselection()
         if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.preview_slide();self.go()
     def black(self):
-        self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
         self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
@@ -464,7 +542,7 @@ class App(StudioUI):
         self.bible_browser(BOOKS)
     def add_camera(self):
         self.camera_dialog()
-    def start_camera(self,d,active):
+    def start_camera(self,d,active,on_frame=None,on_error=None):
         import threading, queue
         stop=threading.Event();self.cam_stop=stop
         frames=queue.Queue(maxsize=1)
@@ -500,11 +578,13 @@ class App(StudioUI):
             except queue.Empty:kind=None;data=None
             if kind=='error':
                 self.stop_camera()
+                if on_error is not None:on_error(data);return
                 for n in active:
                     if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
                 if self.monitor_output in active:self.live.clear();self.live_name.set('Kamera nicht verfügbar');self.parts.mark_live(None,None)
                 self.status.set(data);return
-            if kind=='frame':
+            if kind=='frame' and on_frame is not None:on_frame(data)
+            elif kind=='frame':
                 for n in active:
                     if n in self.windows:
                         w,v=self.windows[n]
