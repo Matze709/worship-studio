@@ -4,7 +4,7 @@ from bisect import bisect_right
 from tkinter import ttk, font as tkfont
 from editing_tools import safe_color
 from plan_groups import drag_boundary, group_end
-from combination_tools import child_rows
+from combination_tools import child_rows, position_label
 
 PALETTES={
     'light':dict(bg='#F3F5F7',panel='#FFFFFF',well='#F3F6F7',raised='#E9EEF0',
@@ -245,7 +245,7 @@ class PlanBrowser(tk.Frame):
                     c.create_line(left,cy+22,left+10,cy+22,fill=p['combo_edge'])
                     if w>left+35:
                         rounded(c,left+10,cy+2,w-9,cy+self.child_height-3,6,fill=p['panel'],outline='')
-                        c.create_text(left+18,cy+14,text=ellipsis(child.get('title',''),self.title_font,max(0,w-left-35)),anchor='w',fill=p['ink'],font=self.title_font)
+                        c.create_text(left+18,cy+14,text=ellipsis(position_label(self.app.rows,child,row),self.title_font,max(0,w-left-35)),anchor='w',fill=p['ink'],font=self.title_font)
                         c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=p['muted'],font=self.meta_font)
             for dx in (0,5):
                 for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
