@@ -1,0 +1,102 @@
+"""Resolution-independent 16:9 slide layout shared by thumbnails and output."""
+import tkinter.font as tkfont
+from rich_notes import render_rich
+
+DESIGN_WIDTH=960
+DESIGN_HEIGHT=540
+
+def slide_rect(x,y,w,h):
+    """Fit the same 16:9 slide inside every surface, without distortion."""
+    width=min(w,h*DESIGN_WIDTH/DESIGN_HEIGHT)
+    height=width*DESIGN_HEIGHT/DESIGN_WIDTH
+    return x+(w-width)/2,y+(h-height)/2,width,height
+
+def wrap_lines(text,font,width):
+    """Explicit, resolution-independent wrapping, preserving entered newlines."""
+    lines=[]
+    for paragraph in text.split('\n'):
+        if not paragraph:
+            lines.append('');continue
+        line=''
+        for word in paragraph.split():
+            candidate=line+' '+word if line else word
+            if line and font.measure(candidate)>width:
+                lines.append(line);line=''
+            if font.measure(word)>width:
+                chunk=''
+                for char in word:
+                    if chunk and font.measure(chunk+char)>width:
+                        lines.append(chunk);chunk=''
+                    chunk+=char
+                line=chunk
+            else:
+                line=line+' '+word if line else word
+        lines.append(line)
+    return lines
+
+def fit_body(canvas,body,family,size,width,height):
+    """Measure once at design resolution; no thumbnail-specific reflow."""
+    font=tkfont.Font(root=canvas,family=family,size=-max(7,int(size)))
+    for px in range(max(7,int(size)),6,-1):
+        font.configure(size=-px)
+        lines=wrap_lines(body,font,width)
+        lineheight=font.metrics('linespace')
+        if len(lines)*lineheight<=height and all(font.measure(line)<=width for line in lines):
+            return lines,px,lineheight
+    return lines,7,lineheight
+
+def text_geometry(canvas,payload,width,height):
+    """Return canonical geometry, explicit lines and fitted pixel sizes."""
+    head,body,bg,fg,family,size,kind,footer=payload
+    pad=max(8,width*.085);tw=max(10,width-2*pad)
+    factor=min(height/DESIGN_HEIGHT,width/DESIGN_WIDTH)
+    base=max(8,min(int(size*factor),int(height*.25)))
+    header_size=max(8,round(16*factor));foot_size=max(7,round(15*factor))
+    top=height*.08;bottom=height*.92
+    if head:top+=header_size*2.7
+    if footer:bottom-=height*.19
+    lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top))
+    return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_size=header_size,
+                foot_size=foot_size,lines=lines,px=px,lineheight=lineheight)
+
+def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=()):
+    """Render the canonical text layout at arbitrary physical pixel dimensions."""
+    if draw_background:canvas.create_rectangle(x,y,x+w,y+h,fill=payload[2],outline='',tags=tags)
+    head,body,bg,fg,family,size,kind,footer=payload
+    if not (head or body or footer) or scale<=0:return []
+    width=w/scale;height=h/scale
+    g=text_geometry(canvas,payload,width,height)
+    pad,tw,top,bottom=(g[k] for k in ('pad','tw','top','bottom'))
+    fonts=[]
+    def scaled_font(px,weight='normal'):
+        font=tkfont.Font(root=canvas,family=family,size=-max(1,round(px*scale)),weight=weight)
+        fonts.append(font);return font
+    def draw_lines(text,px,yy,weight='normal'):
+        # Head/footer line breaks are also computed at the reference resolution.
+        ref=tkfont.Font(root=canvas,family=family,size=-px,weight=weight)
+        font=scaled_font(px,weight)
+        for i,line in enumerate(wrap_lines(text,ref,tw)):
+            canvas.create_text(x+pad*scale,y+(yy+i*ref.metrics('linespace'))*scale,
+                anchor='nw',text=line,fill=fg,font=font,tags=tags)
+    if head:
+        hs=g['header_size']
+        draw_lines(head.upper(),hs,height*.08,'bold')
+        yy=y+(height*.08+hs*1.6)*scale
+        canvas.create_rectangle(x+pad*scale,yy,x+(pad+width*.045)*scale,
+            yy+max(1,height*.006*scale),fill=fg,outline='',tags=tags)
+    if footer:
+        yy=y+(bottom+height*.025)*scale
+        canvas.create_line(x+pad*scale,yy,x+w-pad*scale,yy,fill=fg,tags=tags)
+        draw_lines(footer,g['foot_size'],bottom+height*.05)
+    if kind=='note' and rich_runs:
+        fonts.extend(render_rich(canvas,rich_runs,x+pad*scale,y+top*scale,tw*scale,
+            max(1,bottom-top)*scale,fg,family,g['factor'],tags=tags,display_scale=scale))
+        return fonts
+    font=scaled_font(g['px'])
+    lines=g['lines'];lh=g['lineheight']
+    first=(top+bottom-len(lines)*lh)/2+lh/2
+    for i,line in enumerate(lines):
+        canvas.create_text(x+(pad if kind=='bible_reference' else width/2)*scale,
+            y+(first+i*lh)*scale,anchor='w' if kind=='bible_reference' else 'center',
+            text=line,fill=fg,font=font,tags=tags)
+    return fonts
