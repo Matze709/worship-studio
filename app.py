@@ -195,11 +195,14 @@ class App(StudioUI):
         if saved_url:
             try:saved_token=keyring.get_password(service,saved_url) or ''
             except Exception:pass
-        url=tk.StringVar(master=w,value=getattr(self,'churchtools_url',saved_url))
+        url=tk.StringVar(master=w,value=getattr(self,'churchtools_url',saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
         token=tk.StringVar(master=w,value=getattr(self,'churchtools_token',saved_token))
         remember=tk.BooleanVar(master=w,value=bool(saved_token))
-        ttk.Label(f,text='ChurchTools-Adresse (HTTPS)').pack(anchor='w')
-        ttk.Entry(f,textvariable=url).pack(fill='x')
+        ttk.Label(f,text='Gemeinde').pack(anchor='w')
+        address=ttk.Frame(f);address.pack(fill='x')
+        ttk.Label(address,text='https://').pack(side='left')
+        ttk.Entry(address,textvariable=url).pack(side='left',fill='x',expand=True)
+        ttk.Label(address,text='.church.tools').pack(side='left')
         ttk.Label(f,text='Login-Token').pack(anchor='w')
         ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
         ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
@@ -227,9 +230,13 @@ class App(StudioUI):
         def connect():
             nonlocal client
             if busy:return
-            try:client=ChurchTools(url.get(),token.get())
+            try:
+                import re
+                name=url.get().strip().lower()
+                if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):raise ValueError('Bitte nur den Gemeindenamen der ChurchTools-Adresse eingeben.')
+                client=ChurchTools('https://'+name+'.church.tools',token.get())
             except ValueError as exc:info.set(str(exc));return
-            self.churchtools_url=url.get();self.churchtools_token=token.get()
+            self.churchtools_url=client.base;self.churchtools_token=token.get()
             events.clear();listing.delete(0,'end')
             def loaded(data):
                 events.extend(data)
