@@ -1,6 +1,9 @@
-# Worship Studio 0.14.6 – interne Testversion
+# Worship Studio 0.14.7 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.14.7
+Folienkacheln, Vorschau, Live-Monitor und Ausgabe verwenden dieselbe 16:9-Referenzfläche (960 × 540) und dieselbe Schrift- und Umbruchberechnung. Schrift, Abstände und Layout skalieren proportional, ohne eigene Kacheltext-Kürzung. Längere Texte werden am Referenzlayout passend verkleinert; Stage-spezifische Zusatzinformationen bleiben erhalten. Kombinations- und Rich-Text-Darstellungen nutzen ebenfalls die gemeinsame Berechnung. Abweichende Monitorformate erhalten schwarze bzw. dunkle Ränder. Kamerakacheln zeigen einen Platzhalter bzw. den letzten verfügbaren Frame; sie sind keine zusätzlichen laufenden Kamerastreams. Tests ergänzt.
 
 ## Neu in 0.14.6
 Der Button unten rechts heißt jetzt Ausblenden statt Schwarz. Die bisherige Schwarzschaltung bleibt unverändert.
