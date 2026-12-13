@@ -1,6 +1,9 @@
-# Worship Studio 0.13.2 – interne Testversion
+# Worship Studio 0.13.3 – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.13.3
+Ausgabefenster werden bei Verlust oder Änderung des zugeordneten Displays automatisch geschlossen (Prüfung alle 500 ms). Keine automatische Umleitung oder Wiederöffnung. Escape schließt das einzelne Ausgabefenster, Strg+Umschalt+F12 (Mac auch Cmd+Umschalt+F12) schließt alle Ausgaben, ohne das Programm zu beenden. Kamera-Callbacks tolerieren geschlossene Fenster. Regressionstest simuliert das Abziehen eines Projektors; physischer Test noch offen.
 
 ## Neu in 0.13.2
 Bibelstellen direkt unter den Folienkacheln bearbeiten. Buch, Kapitel, Übersetzung und bisheriger Versbereich sind vorausgewählt. Übernehmen ersetzt die Position ohne Live-Unterbrechung; Zurücksetzen verwirft den Entwurf. Mehrteilige Referenzen behalten die direkte Gesamteingabe. Tests für Referenz-Vorauswahl ergänzt.
