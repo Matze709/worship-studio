@@ -157,6 +157,17 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(a.live_status_label.cget('fg'),a.ui_palette['red'])
                     a.parts.render()
                     self.assertEqual(a.parts.native.itemcget(0,'foreground'),a.ui_palette['red'])
+                    from slide_browser import draw_slide_footer
+                    footer=tk.Canvas(root)
+                    draw_slide_footer(footer,10,10,180,100,142,'01','#287DA1',True,a.ui_palette,a.parts.label_font,'test-slide')
+                    self.assertEqual(footer.itemcget(footer.find_withtag('section-bar')[0],'fill'),'#287DA1')
+                    self.assertEqual(footer.itemcget(footer.find_withtag('live-badge-text')[0],'text'),'LIVE')
+                    self.assertEqual(footer.itemcget(footer.find_withtag('live-badge')[0],'fill'),'#B4233C')
+                    self.assertEqual(footer.itemcget(footer.find_withtag('section-label')[0],'text'),'01')
+                    footer.delete('all')
+                    draw_slide_footer(footer,10,10,180,100,142,'01','#287DA1',False,a.ui_palette,a.parts.label_font,'test-slide')
+                    self.assertFalse(footer.find_withtag('live-badge'))
+                    footer.destroy()
                     profiles=[dict(p,name='Hauptbeamer') if p['id']=='Beamer' else dict(p) for p in a.output_profiles]
                     profiles.append({'id':'foyer-test','name':'Foyer-TV','default':False})
                     a.configure_outputs(profiles,{n:v.get() for n,v in a.headers.items()},{n:v.get() for n,v in a.geometry.items()})
