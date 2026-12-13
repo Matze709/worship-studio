@@ -543,7 +543,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
     def add_countdown(self):
         import datetime
-        w=self.dialog_window('Countdown hinzufügen','Timerdauer oder Zieluhrzeit des heutigen Tages auswählen.',(620,430))
+        w=self.dialog_window('Countdown hinzufügen','Timerdauer oder Zieluhrzeit auswählen.',(620,430))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         mode=tk.StringVar(master=w,value='duration')
         duration=tk.StringVar(master=w,value='00:05:00')
@@ -554,7 +554,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             t.configure(state='normal' if mode.get()=='target' else 'disabled')
         ttk.Checkbutton(f,text='Timer (hh:mm:ss)',variable=mode,onvalue='duration',offvalue='target',command=sync).pack(anchor='w')
         d=ttk.Entry(f,textvariable=duration);d.pack(fill='x',pady=(6,16))
-        ttk.Checkbutton(f,text='Zieluhrzeit des heutigen Tages (hh:mm)',variable=mode,onvalue='target',offvalue='duration',command=sync).pack(anchor='w')
+        ttk.Checkbutton(f,text='Zieluhrzeit (hh:mm)',variable=mode,onvalue='target',offvalue='duration',command=sync).pack(anchor='w')
         t=ttk.Entry(f,textvariable=target);t.pack(fill='x',pady=(6,16))
         def save():
             try:
