@@ -114,6 +114,50 @@ def place_display(window,screen):
             raise OSError('Ausgabefenster konnte nicht positioniert werden.')
 
 class DisplayTools:
+    def license_settings(self):
+        import json, threading, queue, webbrowser
+        from license_gate import STATE, verify
+        w=self.dialog_window('Lizenzverwaltung','Eigene Lizenz einsehen und zentral verwalten.',(760,520))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        try:
+            state=json.loads(STATE.read_text(encoding='utf-8'))
+            key=state.get('key','');device=state.get('device','')
+        except (OSError,ValueError,AttributeError):
+            key=device=''
+        ttk.Label(f,text='MEINE LIZENZ',style='DialogSection.TLabel').pack(anchor='w')
+        value=tk.StringVar(master=w,value=key)
+        entry=ttk.Entry(f,textvariable=value,show='*',state='readonly')
+        entry.pack(fill='x',pady=8)
+        actions=ttk.Frame(f);actions.pack(fill='x')
+        visible=tk.BooleanVar(master=w,value=False)
+        ttk.Checkbutton(actions,text='Lizenzschlüssel anzeigen',variable=visible,command=lambda:entry.configure(show='' if visible.get() else '*')).pack(side='left')
+        def copy_key():
+            w.clipboard_clear();w.clipboard_append(key)
+        ttk.Button(actions,text='Kopieren',command=copy_key,state='normal' if key else 'disabled').pack(side='right')
+        info=tk.StringVar(master=w,value='Noch nicht geprüft' if key else 'Keine lokale Lizenz vorhanden')
+        ttk.Label(f,textvariable=info,wraplength=650).pack(anchor='w',pady=12)
+        def check():
+            if not key or not device:return
+            check_button.configure(state='disabled');info.set('Lizenz wird geprüft …')
+            q=queue.Queue()
+            def worker():
+                try:q.put('Lizenz aktiv' if verify(key,device) else 'Lizenz ungültig, gesperrt oder Gerätelimit erreicht')
+                except Exception: q.put('Lizenzserver nicht erreichbar')
+            def poll():
+                try:result=q.get_nowait()
+                except queue.Empty:w.after(100,poll);return
+                info.set(result);check_button.configure(state='normal')
+            threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
+        check_button=ttk.Button(f,text='Lizenzstatus aktualisieren',command=check,state='normal' if key and device else 'disabled')
+        check_button.pack(anchor='w')
+        ttk.Separator(f).pack(fill='x',pady=16)
+        ttk.Label(f,text='ADMINISTRATION',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Label(f,text='Zentrale Lizenz- und Geräteverwaltung im geschützten Supabase-Dashboard. Nur für berechtigte Projektadministratoren.',wraplength=650).pack(anchor='w',pady=8)
+        base='https://supabase.com/dashboard/project/szghjglrdrykifxoxhnu/editor'
+        ttk.Button(f,text='Lizenzverwaltung im Browser öffnen',command=lambda:webbrowser.open(base)).pack(anchor='w')
+        ttk.Button(f,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e')
+        if key and device:w.after(100,check)
+
     def software_settings(self):
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(820,680))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -128,6 +172,7 @@ class DisplayTools:
             ('Eigenes Logo','Individuelles Oberflächenlogo auswählen.',self.choose_logo),
             ('Standardlogo','Originales Worship-Studio-Logo wiederherstellen.',self.reset_logo),
             ('ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings),
+            ('Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
             ('Über Worship Studio','Versionsinformationen anzeigen.',self.about)]
         for i,(title,desc,fn) in enumerate(options):
             line=ttk.Frame(f,padding=8);line.grid(row=i//2,column=i%2,sticky='nsew',padx=4,pady=4)
