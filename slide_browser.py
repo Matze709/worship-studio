@@ -162,7 +162,12 @@ class SlideBrowser(tk.Frame):
                 vx,vy,vw,vh=visual;tx,ty,tw,th=content
                 c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#30454f',outline='',tags=tag)
                 c.create_text(vx+vw/2,vy+vh/2,text='Kamera' if row.get('visual',{}).get('kind')=='camera' else 'Bild',font=('TkDefaultFont',-max(7,min(12,int(vw/9)))),fill='#ffffff',width=max(1,vw-4),tags=tag)
-                c.create_rectangle(tx,ty,tx+tw,ty+th,fill=bg,outline='',tags=tag)
+                transparency=int(row.get('transparency',0)) if row.get('layout')!='split' else 0
+                if transparency<100:
+                    color=bg if row.get('layout')!='overlay' else '#101820'
+                    if transparency:
+                        a=c.winfo_rgb(color);b=c.winfo_rgb('#30454f');color='#'+''.join(f'{round((u*(100-transparency)+v*transparency)/100/257):02x}' for u,v in zip(a,b))
+                    c.create_rectangle(tx,ty,tx+tw,ty+th,fill=color,outline='',tags=tag)
                 c.create_text(tx+tw/2,ty+th/2,text=t[:max(12,int(tw*th/95))]+('…' if len(t)>max(12,int(tw*th/95)) else ''),width=max(1,tw-6),font=('TkDefaultFont',-max(7,min(12,int(tw/12)))),fill=fg,justify='center',tags=tag)
             elif row and row.get('kind')=='note' and row.get('rich_runs'):
                 self.rich_fonts.extend(render_rich(c,row['rich_runs'],x+10,y+9,max(1,tile-20),max(1,rh-54),fg,self.app.font.get(),max(.05,(tile-20)/960),tags=(tag,)))
