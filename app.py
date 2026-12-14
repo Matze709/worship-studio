@@ -247,7 +247,7 @@ class App(StudioUI):
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows
         import threading, queue, copy
-        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(860,620))
+        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,780))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         info=tk.StringVar(master=w,value='Verbindung wird hergestellt …')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
@@ -257,17 +257,70 @@ class App(StudioUI):
         ttk.Entry(bar,textvariable=search).pack(side='left',fill='x',expand=True)
         table=ttk.Frame(f);table.pack(fill='x')
         style=ttk.Style(w)
-        style.configure('ChurchTools.Treeview',rowheight=56)
-        listing=ttk.Treeview(table,columns=('event',),show='headings',selectmode='browse',height=5,style='ChurchTools.Treeview')
-        listing.heading('event',text='Veranstaltungen',anchor='w')
-        listing.column('event',width=620,stretch=True,anchor='w')
+        bg=style.lookup('Treeview','fieldbackground') or '#f1f4f5'
+        ink=style.lookup('Treeview','foreground') or '#172d38'
+        muted=style.lookup('DialogMuted.TLabel','foreground') or ink
+        accent=style.lookup('Treeview','background',('selected',)) or '#087f86'
+        selected_ink=style.lookup('Treeview','foreground',('selected',)) or '#ffffff'
+        edge=style.lookup('Treeview','bordercolor') or muted
+        row_height=88
+        listing=tk.Canvas(table,height=row_height*5,background=bg,highlightthickness=1,highlightbackground=edge,takefocus=True,yscrollincrement=row_height)
         scroll=ttk.Scrollbar(table,orient='vertical',command=listing.yview)
         listing.configure(yscrollcommand=scroll.set)
-        scroll.pack(side='right',fill='y');listing.pack(side='left',fill='both',expand=True)
+        scroll.pack(side='right',fill='y');listing.pack(side='left',fill='x',expand=True)
         events=[];client=None;busy=False
+        visible=[];selected=None
+        def paint():
+            listing.delete('all')
+            width=max(1,listing.winfo_width())
+            for pos,(i,name,detail) in enumerate(visible):
+                y=pos*row_height
+                active=i==selected
+                fg=selected_ink if active else ink
+                sub=selected_ink if active else muted
+                listing.create_rectangle(1,y,width-1,y+row_height,fill=accent if active else bg,outline='')
+                listing.create_line(16,y+row_height-1,width-16,y+row_height-1,fill=edge)
+                # Vector calendar icon, independent of emoji fonts.
+                listing.create_rectangle(22,y+29,49,y+55,outline=sub,width=2)
+                listing.create_line(22,y+36,49,y+36,fill=sub,width=2)
+                for xx in (29,42):listing.create_line(xx,y+25,xx,y+33,fill=sub,width=2)
+                for xx in (29,35,41):
+                    for yy in (42,48):listing.create_oval(xx, y+yy,xx+2,y+yy+2,fill=sub,outline='')
+                listing.create_text(68,y+25,text=name,anchor='w',font=('TkDefaultFont',17,'bold'),fill=fg,width=max(40,width-125))
+                listing.create_text(68,y+59,text=detail,anchor='w',font=('TkDefaultFont',14),fill=sub)
+                if active:
+                    listing.create_oval(width-43,y+33,width-21,y+55,fill=selected_ink,outline='')
+                    listing.create_line(width-37,y+44,width-33,y+48,width-26,y+40,fill=accent,width=2)
+            listing.configure(scrollregion=(0,0,width,max(row_height*5,len(visible)*row_height)))
+        def choose(event):
+            nonlocal selected
+            pos=int(listing.canvasy(event.y)//row_height)
+            if 0<=pos<len(visible):
+                selected=visible[pos][0];listing.focus_set();paint()
+        def move_selection(delta):
+            nonlocal selected
+            if not visible:return
+            pos=next((p for p,v in enumerate(visible) if v[0]==selected),-1)
+            pos=max(0,min(len(visible)-1,pos+delta))
+            selected=visible[pos][0];paint()
+            top=listing.canvasy(0)
+            if pos*row_height<top or (pos+1)*row_height>top+row_height*5:
+                listing.yview_moveto(max(0,pos-2)/max(5,len(visible)))
+        def wheel(event):
+            delta=event.delta
+            if delta:listing.yview_scroll(-1 if delta>0 else 1,'units')
+            return 'break'
+        listing.bind('<Configure>',lambda event:paint())
+        listing.bind('<Button-1>',choose)
+        listing.bind('<MouseWheel>',wheel)
+        listing.bind('<Button-4>',lambda event:listing.yview_scroll(-1,'units'))
+        listing.bind('<Button-5>',lambda event:listing.yview_scroll(1,'units'))
+        listing.bind('<Up>',lambda event:move_selection(-1))
+        listing.bind('<Down>',lambda event:move_selection(1))
         def render_events(*args):
+            nonlocal selected
             from datetime import datetime
-            listing.delete(*listing.get_children())
+            visible.clear();selected=None
             query=search.get().strip().casefold()
             for i,e in enumerate(events):
                 name=str(e.get('name','Veranstaltung'))
@@ -278,8 +331,9 @@ class App(StudioUI):
                     clock=dt.strftime('%H:%M')
                 except ValueError:day=raw;clock=''
                 if query and query not in (day+' '+clock+' '+name).casefold():continue
-                listing.insert('','end',iid=str(i),values=(name+'\n'+day+'  ·  '+clock+' Uhr',))
-            info.set(f'{len(listing.get_children())} von {len(events)} Veranstaltungen')
+                visible.append((i,name,day+(' · '+clock+' Uhr' if clock else '')))
+            listing.yview_moveto(0);paint()
+            info.set(f'{len(visible)} von {len(events)} Veranstaltungen')
         search.trace_add('write',render_events)
         def background(work,done):
             nonlocal busy
@@ -309,14 +363,14 @@ class App(StudioUI):
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
                 client=ChurchTools(address,secret)
             except Exception as exc:info.set('ChurchTools: '+str(exc));return
-            events.clear();listing.delete(*listing.get_children())
+            events.clear();render_events()
             def loaded(data):
                 events.extend(data)
                 render_events()
             background(client.events,loaded)
         def take():
-            if busy or not listing.selection() or client is None:return
-            event=events[int(listing.selection()[0])]
+            if busy or selected is None or client is None:return
+            event=events[selected]
             def loaded(data):
                 def lookup(title):
                     found=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
@@ -334,7 +388,8 @@ class App(StudioUI):
         ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(actions,text='Ablauf übernehmen',command=take,style='Accent.TButton').pack(side='right')
-        listing.bind('<Double-1>',lambda event:take())
+        listing.bind('<Double-1>',lambda event:(choose(event),take()))
+        listing.bind('<Return>',lambda event:take())
         w.after(100,connect)
 
     def open(self,churchtools=None):
