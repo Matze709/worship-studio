@@ -247,7 +247,7 @@ class App(StudioUI):
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows
         import threading, queue, copy
-        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(1000,720))
+        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(860,620))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         info=tk.StringVar(master=w,value='Verbindung wird hergestellt …')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
@@ -255,10 +255,12 @@ class App(StudioUI):
         bar=ttk.Frame(f);bar.pack(fill='x',pady=(4,8))
         ttk.Label(bar,text='Veranstaltungen suchen').pack(side='left',padx=(0,12))
         ttk.Entry(bar,textvariable=search).pack(side='left',fill='x',expand=True)
-        table=ttk.Frame(f);table.pack(fill='both',expand=True)
-        listing=ttk.Treeview(table,columns=('date','time','name'),show='headings',selectmode='browse',height=12)
-        for key,label,width in [('date','Datum',170),('time','Uhrzeit',85),('name','Veranstaltung',400)]:
-            listing.heading(key,text=label);listing.column(key,width=width,stretch=key=='name',anchor='w')
+        table=ttk.Frame(f);table.pack(fill='x')
+        style=ttk.Style(w)
+        style.configure('ChurchTools.Treeview',rowheight=56)
+        listing=ttk.Treeview(table,columns=('event',),show='headings',selectmode='browse',height=5,style='ChurchTools.Treeview')
+        listing.heading('event',text='Veranstaltungen',anchor='w')
+        listing.column('event',width=620,stretch=True,anchor='w')
         scroll=ttk.Scrollbar(table,orient='vertical',command=listing.yview)
         listing.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y');listing.pack(side='left',fill='both',expand=True)
@@ -276,7 +278,7 @@ class App(StudioUI):
                     clock=dt.strftime('%H:%M')
                 except ValueError:day=raw;clock=''
                 if query and query not in (day+' '+clock+' '+name).casefold():continue
-                listing.insert('','end',iid=str(i),values=(day,clock,name))
+                listing.insert('','end',iid=str(i),values=(name+'\n'+day+'  ·  '+clock+' Uhr',))
             info.set(f'{len(listing.get_children())} von {len(events)} Veranstaltungen')
         search.trace_add('write',render_events)
         def background(work,done):
