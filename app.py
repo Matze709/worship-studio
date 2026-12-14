@@ -208,7 +208,7 @@ class App(StudioUI):
         ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
         ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
         info=tk.StringVar(master=w,value='Verbindung herstellen')
-        ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
+        ttk.Label(f,textvariable=info,wraplength=550).pack(anchor='w',pady=8)
         def save():
             name=url.get().strip().lower()
             if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):
@@ -226,18 +226,21 @@ class App(StudioUI):
                 except queue.Empty:w.after(100,poll);return
                 button.configure(state='normal')
                 if not ok:info.set('Verbindung fehlgeschlagen: '+value);return
+                self.churchtools_url=client.base;self.churchtools_token=client.token
+                old=self.cfg.get('churchtools_url','')
                 try:
-                    old=self.cfg.get('churchtools_url','')
                     if persist:
                         keyring.set_password(service,client.base,client.token)
+                        if keyring.get_password(service,client.base)!=client.token:
+                            raise RuntimeError('Schlüsselbund konnte Speicherung nicht bestätigen')
                         self.cfg['churchtools_url']=client.base
                     else:self.cfg.pop('churchtools_url',None)
                     if old and (not persist or old!=client.base) and keyring.get_password(service,old):
                         keyring.delete_password(service,old)
                     self.prefs()
-                except Exception:
-                    info.set('Verbindung OK, sichere Speicherung fehlgeschlagen.');return
-                self.churchtools_url=client.base;self.churchtools_token=client.token
+                except Exception as exc:
+                    info.set(f'Verbunden · {value} Veranstaltungen · nur diese Sitzung. Speicherung fehlgeschlagen ({type(exc).__name__}).')
+                    return
                 info.set(f'Verbunden · {value} Veranstaltungen · '+('gespeichert' if persist else 'nur diese Sitzung'))
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
