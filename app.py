@@ -250,6 +250,7 @@ class App(StudioUI):
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows
         import threading, queue, copy
+        from urllib.error import HTTPError
         w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,780))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         info=tk.StringVar(master=w,value='Verbindung wird hergestellt …')
@@ -338,14 +339,14 @@ class App(StudioUI):
             listing.yview_moveto(0);paint()
             info.set(f'{len(visible)} von {len(events)} Veranstaltungen')
         search.trace_add('write',render_events)
-        def background(work,done):
+        def background(work,done,missing_agenda=False):
             nonlocal busy
             if busy:return
             busy=True;info.set('ChurchTools wird abgefragt …')
             q=queue.Queue()
             def worker():
                 try:q.put((True,work()))
-                except Exception as exc:q.put((False,str(exc)))
+                except Exception as exc:q.put((False,exc))
             def poll():
                 nonlocal busy
                 if not w.winfo_exists():return
@@ -353,7 +354,10 @@ class App(StudioUI):
                 except queue.Empty:w.after(100,poll);return
                 busy=False
                 if ok:self.guarded(lambda:done(value))
-                else:info.set('ChurchTools: '+value)
+                elif missing_agenda and isinstance(value,HTTPError) and value.code==404:
+                    info.set('Kein Ablaufplan vorhanden')
+                    mb.showinfo('Kein Ablaufplan vorhanden','Für diese Veranstaltung wurde in ChurchTools noch kein Ablaufplan angelegt.\n\nBitte erstelle zunächst einen Ablaufplan in ChurchTools und versuche es anschließend erneut.',parent=w)
+                else:info.set('ChurchTools: '+str(value))
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         def connect():
             nonlocal client
@@ -386,7 +390,7 @@ class App(StudioUI):
                     recover_missing_songs(self.db,self.cfg['song_folder'],rows)
                 self.undo_rows=copy.deepcopy(self.rows);self.rows=rows;self.refresh(0)
                 self.status.set('ChurchTools-Ablauf lokal gespeichert');w.destroy()
-            background(lambda:client.agenda(event['id']),loaded)
+            background(lambda:client.agenda(event['id']),loaded,missing_agenda=True)
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
         ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
