@@ -142,7 +142,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             default=tkfont.nametofont('TkDefaultFont',root=self.r)
             default.configure(size=10)
         except tk.TclError:pass
-        self.undo_rows=None;self.timer_job=None
+        self.undo_rows=None;self.undo_action='';self.undo_index=None;self.timer_job=None
         self.live_name=tk.StringVar(value='Keine Ausgabe')
         self.plan_count=tk.StringVar(value='0 Positionen')
         self.selection_title=tk.StringVar(value='Wähle einen Programmpunkt')
@@ -186,6 +186,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p).pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p).pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
+        self.undo_button=ttk.Button(toolbar,text='↶ Rückgängig',command=self.undo,state='disabled')
+        self.undo_button.pack(side='right',padx=(4,8))
 
         # Resizable workspace, with the content as the main visual focus.
         body=ttk.Panedwindow(root,orient='horizontal');body.grid(row=2,column=0,sticky='nsew')
@@ -266,9 +268,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             self.shortcut_buttons[action]=button
         self.r.bind('<Control-o>',lambda e:self.open())
         self.r.bind('<Control-s>',lambda e:self.save())
-        self.r.bind('<Control-z>',lambda e:self.undo())
+        self.r.bind('<Control-z>',self.undo_shortcut)
         if sys.platform=='darwin':
-            self.r.bind('<Command-o>',lambda e:self.open());self.r.bind('<Command-s>',lambda e:self.save());self.r.bind('<Command-z>',lambda e:self.undo())
+            self.r.bind('<Command-o>',lambda e:self.open());self.r.bind('<Command-s>',lambda e:self.save());self.r.bind('<Command-z>',self.undo_shortcut)
 
     def apply_appearance_style(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
@@ -430,11 +432,28 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
     def new_plan(self):
         if self.rows and not mb.askyesno('Neuer Ablauf','Aktuellen Ablauf durch einen leeren Ablauf ersetzen? Vorher ggf. speichern.',parent=self.r):return
-        self.undo_rows=copy.deepcopy(self.rows);self.rows=[];self.refresh();self.status.set('Neuer Ablauf')
+        self.record_undo('Neuen Ablauf erstellt');self.rows=[];self.refresh();self.status.set('Neuer Ablauf')
+
+    def record_undo(self,action,previous=None):
+        self.undo_rows=copy.deepcopy(self.rows) if previous is None else previous
+        self.undo_action=action;self.undo_index=self.idx()
+        self.undo_button.configure(state='normal')
+
+    def clear_undo(self):
+        self.undo_rows=None;self.undo_action='';self.undo_index=None
+        self.undo_button.configure(state='disabled')
+
+    def undo_shortcut(self,event):
+        if event.widget.winfo_class() in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox'):return
+        self.undo();return 'break'
 
     def undo(self):
         if self.undo_rows is None:return
-        self.rows,self.undo_rows=self.undo_rows,None;self.refresh(0);self.status.set('Letzte Entfernung rückgängig gemacht')
+        action=self.undo_action
+        if not mb.askyesno('Aktion rückgängig machen',f'Folgende Aktion rückgängig machen?\n\n{action}\n\nDie laufende Live-Ausgabe bleibt unverändert.',parent=self.r,default=mb.NO):return
+        self.rows=self.undo_rows;index=self.undo_index
+        self.clear_undo();self.refresh(index if index is not None and index<len(self.rows) else (0 if self.rows else None))
+        self.status.set('Rückgängig: '+action)
 
     def import_image(self,p):
         from PIL import Image
@@ -494,7 +513,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     current_row=self.rows[current] if current is not None else None
                     index=next((i for i,r in enumerate(self.rows) if r is anchor),None)
                     pos=insertion_index(self.rows,index)
-                    self.undo_rows=copy.deepcopy(self.rows);self.rows.insert(pos,value)
+                    self.record_undo('PowerPoint-Präsentation hinzugefügt: '+value.get('title',''));self.rows.insert(pos,value)
                     # Preserve a different selection if the operator continued working.
                     chosen=next((i for i,r in enumerate(self.rows) if r is current_row),None)
                     self.refresh(pos if current_row is anchor or chosen is None else chosen)
