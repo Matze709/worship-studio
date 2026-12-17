@@ -49,7 +49,8 @@ class ChurchTools:
         from urllib.error import HTTPError
         song_id=int(item['id'])
         files=[];seen=set();errors=[]
-        def collect(entries,label):
+        self.song_file_origins=getattr(self,'song_file_origins',{})
+        def collect(entries,label,arrangement_id=None):
             if not isinstance(entries,list):return
             for file in entries:
                 if not isinstance(file,dict):continue
@@ -63,15 +64,16 @@ class ChurchTools:
                     target=urllib.parse.urlsplit(urllib.parse.urljoin(self.base+'/',url))
                     if (target.scheme,target.hostname,target.port or 443)!=(origin.scheme,origin.hostname,origin.port or 443) or target.username or target.password:continue
                     seen.add(url);files.append((label+' · '+name,url))
+                    if arrangement_id is not None:self.song_file_origins[(song_id,url)]={'base':self.base,'song_id':song_id,'arrangement_id':arrangement_id,'filename':name,'file_id':file.get('id')}
         def get_optional(path,label):
             try:return self.get(path)
             except HTTPError as exc:
                 if exc.code not in (400,403,404,405,422):raise
                 errors.append((label,exc.code));return None
-        def embedded(obj,label):
+        def embedded(obj,label,arrangement_id=None):
             if isinstance(obj,dict):
                 for field in ('files','attachments','links'):
-                    collect(obj.get(field),label)
+                    collect(obj.get(field),label,arrangement_id)
         # The catalog does not necessarily include arrangements. Fetch them
         # explicitly rather than relying on the optional generic song domain.
         embedded(item,'Lied')
@@ -92,14 +94,14 @@ class ChurchTools:
         for identifier,arrangement in arrangements.items():
             label=str(arrangement.get('name') or 'Arrangement')
             before=len(files)
-            embedded(arrangement,label)
+            embedded(arrangement,label,identifier)
             # Some versions expose files on the arrangement detail only.
             if len(files)==before:
                 detail=get_optional('/songs/'+str(song_id)+'/arrangements/'+str(identifier),label+' Details')
-                embedded(detail,label)
+                embedded(detail,label,identifier)
             # Generic file API is a compatibility fallback, not a prerequisite.
             if len(files)==before:
-                collect(get_optional('/files/song_arrangement/'+str(identifier),label+' Dateien'),label)
+                collect(get_optional('/files/song_arrangement/'+str(identifier),label+' Dateien'),label,identifier)
         if not files:
             collect(get_optional('/files/song/'+str(song_id),'Lieddateien'),'Lied')
         if not files and errors:
@@ -317,6 +319,10 @@ def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),
         if kind=='song':
             parsed=lookup(title)
             row={'kind':'song','title':title,'song':parsed}
+            arrangement=item.get('arrangement') or song.get('arrangement') or {}
+            aid=item.get('arrangementId') or (arrangement.get('id') if isinstance(arrangement,dict) else None)
+            sid=song.get('id') or item.get('songId')
+            if sid and aid:row['churchtools_origin']={'song_id':sid,'arrangement_id':aid}
             if not parsed:row['warning']='Lied aus ChurchTools noch nicht zugeordnet'
         elif title.casefold().startswith('bibel:'):
             row={'kind':'bible_reference','title':title,'reference':title.split(':',1)[1].strip()}
