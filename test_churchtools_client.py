@@ -98,3 +98,29 @@ class ChurchToolsTests(unittest.TestCase):
         ]) as get:
             self.assertEqual(client.song_files({'id':1,'arrangements':[{'id':3,'name':'Standard'}]}),[('Standard · Text.sng','/b')])
             self.assertEqual(get.call_args.args[0],'/files/song_arrangement/3')
+
+    def test_sermon_column_references(self):
+        from churchtools_client import sermon_references
+        aliases={'lukas':42,'johannes':43}
+        versions=['Schlachter 2000','Luther 1912']
+        refs,warnings=sermon_references('<p>Lukas 1,13<br>Aus SCHLACHTER2000</p>',aliases,versions)
+        self.assertEqual(refs,['Lukas 1,13 (Schlachter 2000)'])
+        self.assertEqual(warnings,[])
+        refs,warnings=sermon_references('Lukas 1,13; Johannes 3,16-18\nAus Luther 1912\nBitte Mikrofon vorbereiten',aliases,versions)
+        self.assertEqual(refs,['Lukas 1,13 (Luther 1912)','Johannes 3,16-18 (Luther 1912)'])
+        self.assertEqual(warnings,[])
+        refs,warnings=sermon_references('Lukas 1,13\nAus Unbekannt',aliases,versions)
+        self.assertEqual(refs,['Lukas 1,13 (Unbekannt)'])
+        self.assertTrue(warnings)
+        agenda={'_sermon_group_ids':['7'],'items':[{'type':'text','title':'Einleitung','serviceGroupNotes':[{'serviceGroupId':7,'note':'Lukas 1,13\nAus SCHLACHTER2000'},{'serviceGroupId':8,'note':'Johannes 3,16'}]}]}
+        rows=agenda_rows(agenda,book_aliases=aliases,versions=versions)
+        self.assertEqual([r['kind'] for r in rows],['heading','bible_reference'])
+        self.assertEqual(rows[1]['reference'],'Lukas 1,13 (Schlachter 2000)')
+        self.assertEqual(len(agenda_rows(agenda)),1)
+
+    def test_sermon_group_resolution(self):
+        from unittest.mock import patch
+        client=ChurchTools('https://example.church.tools','token')
+        with patch.object(client,'agenda',return_value={'items':[]}),patch.object(client,'get',return_value=[{'id':7,'name':'Predigt'},{'id':8,'name':'Technik'}]) as get:
+            self.assertEqual(client.agenda_with_sermon(42)['_sermon_group_ids'],['7'])
+            get.assert_called_once_with('/servicegroups')
