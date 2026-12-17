@@ -168,13 +168,14 @@ class App(StudioUI):
         self.display_watch_job=self.r.after(500,self.watch_displays)
         self.r.after(200,self.refresh_countdown_preview)
         if self.cfg.get('song_folder'):self.r.after_idle(self.refresh_song_folder)
+        self.r.after_idle(self.open_startup_clock_outputs)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
     def guarded(self,fn):
         try:return fn()
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -518,6 +519,37 @@ class App(StudioUI):
         if j!=i:
             self.record_undo('Position verschoben: '+previous[i].get('title',''),previous);self.refresh(j)
             self.status.set('Position verschoben · Live-Ausgabe unverändert')
+    def output_clock_layout(self,n):
+        from output_layouts import clock_layouts
+        return clock_layouts(self.cfg,[n])[n]
+    def open_startup_clock_outputs(self):
+        # Never cover the primary/operator display automatically.
+        wanted=[p['id'] for p in self.output_profiles if self.output_clock_layout(p['id'])['enabled'] and self.output_clock_layout(p['id'])['auto_open']]
+        if not wanted:return
+        try:screens={s['id']:s for s in list_displays() if not s['primary']}
+        except Exception:return
+        assignments=self.cfg.get('display_assignments',{})
+        for n in wanted:
+            screen=screens.get(assignments.get(n))
+            if screen is None or n in self.windows:continue
+            if sum(v==screen['id'] for v in assignments.values())!=1:continue
+            try:self.window(n,screen,checked=True)
+            except Exception as exc:self.status.set('Uhrausgabe nicht geöffnet: '+str(exc))
+        if self.monitor_output in self.windows:self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
+    def save_output_layouts(self,drafts):
+        from output_layouts import clock_layout
+        self.cfg['output_layouts']={p['id']:clock_layout(drafts.get(p['id'])) for p in self.output_profiles}
+        self.prefs()
+        for n,(w,view) in self.windows.items():
+            if w.winfo_exists():view.set_output_clock(self.output_clock_layout(n))
+        self.update_preview_clocks()
+        if self.monitor_output in self.windows:self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
+        if 'Stage' in self.windows:self.direction_panels['live'][1].set_output_clock(self.output_clock_layout('Stage'))
+        self.status.set('Bildschirmlayouts gespeichert')
+    def update_preview_clocks(self):
+        self.preview.set_output_clock(self.output_clock_layout(self.monitor_output))
+        self.direction_panels['preview'][1].set_output_clock(self.output_clock_layout('Stage'))
+
     def output_name(self,n):
         return next((p['name'] for p in self.output_profiles if p['id']==n),n)
     @property
@@ -573,6 +605,7 @@ class App(StudioUI):
                 return
             editor.select_row(next_row)
         self.direction_monitor_layout('preview',False)
+        self.update_preview_clocks()
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
         self.update_bible_editor(self.rows[i] if i is not None else None)
         if i is None:self.selection_title.set('Wähle einen Programmpunkt');self.update_output_summary();return
@@ -815,6 +848,8 @@ class App(StudioUI):
 
     @staticmethod
     def same_live_content(first,second):
+        from output_layouts import clock_visual_signature
+        if clock_visual_signature(getattr(first,'output_clock',None))!=clock_visual_signature(getattr(second,'output_clock',None)):return False
         if first.mode!=second.mode:return False
         if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
         if first.mode=='image':return first.original is second.original
@@ -828,12 +863,13 @@ class App(StudioUI):
         split=second is not None and not self.same_live_content(main,second[1])
         stage=self.direction_monitor_layout('live',split)
         def copy_surface(target,source):
+            if hasattr(target,'set_output_clock'):target.set_output_clock(getattr(source,'output_clock',None))
             if source.mode=='image':target.image_slide(source.original)
             else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
         copy_surface(self.live,main)
         if split:copy_surface(stage,second[1])
         else:
-            stage.clear()
+            stage.set_output_clock(None);stage.clear()
             names=[self.output_name(n) for n in active]
             self.live_monitor_title.set('Live · '+('Alle Ausgaben' if len(names)>1 else names[0]))
 
@@ -885,7 +921,7 @@ class App(StudioUI):
         if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
         if n==self.monitor_output:
-            self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+            self.live.set_output_clock(None);self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
         session=self.combo_session
         if session is not None:
             session['active']=[key for key in session['active'] if key!=n]
@@ -949,6 +985,7 @@ class App(StudioUI):
             def close():self.close_output(n)
             w.protocol('WM_DELETE_WINDOW',close);self.windows[n]=(w,view)
         w,v=self.windows[n]
+        v.set_output_clock(self.output_clock_layout(n))
         if screen is not None and getattr(w,'assigned_screen',None)!=screen:
             try:place_display(w,screen);w.assigned_screen=screen
             except Exception:
@@ -1054,7 +1091,9 @@ class App(StudioUI):
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.combo_session=None;self.stop_camera();self.stop_timer()
         is_song=row['kind']=='song'
-        if not is_song:self.direction_monitor_layout('live',False)
+        if not is_song:
+            self.direction_monitor_layout('live',False)
+            self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
@@ -1089,7 +1128,9 @@ class App(StudioUI):
         self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
-        self.direction_monitor_layout('live',False);self.direction_panels['live'][1].clear();self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
+        self.direction_monitor_layout('live',False);self.direction_panels['live'][1].set_output_clock(None);self.direction_panels['live'][1].clear()
+        self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
+        self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz · dauerhaft konfigurierte Uhren bleiben sichtbar')
     def note(self):
         self.note_editor()
     def add_bible(self):
