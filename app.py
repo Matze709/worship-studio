@@ -1318,7 +1318,14 @@ class App(StudioUI):
                 except queue.Empty:w.after(100,poll);return
                 busy=False
                 if ok:self.guarded(lambda:done(value))
-                else:info.set('ChurchTools: '+type(value).__name__+' – Verbindung, Berechtigung oder Dateiformat prüfen.')
+                else:
+                    from urllib.error import HTTPError,URLError
+                    if isinstance(value,HTTPError):message=f'HTTP {value.code} – '+('Keine Leseberechtigung.' if value.code in (401,403) else 'ChurchTools-Anfrage fehlgeschlagen.')
+                    elif isinstance(value,URLError):message='Netzwerkverbindung fehlgeschlagen.'
+                    elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer')) else 'Lieddatei konnte nicht verarbeitet werden.'
+                    else:message='Liedimport fehlgeschlagen ('+type(value).__name__+').'
+                    info.set('ChurchTools: '+message)
+                    mb.showwarning('ChurchTools-Liedimport',message,parent=w)
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         def sync():
             nonlocal client
