@@ -48,7 +48,147 @@ def line_text(row,marks):
         prev=(word,x,r,y)
     return out
 
+# Some SongSelect scores have no "VERS 1, 2, 3" heading. Instead the
+# first staff system labels its lyric rows 1., 2., 3. on the left.
+NUMBERED=re.compile(r'^\(?(\d{1,2})[.)]\)?(?:\s+|$)')
+CHORD=re.compile(r'[A-GH](?:#|b|♯|♭|is|es)?(?:m|maj|min|dim|aug|sus|add)?\d*(?:[+#b-]\d+)?(?:/[A-GH](?:#|b|♯|♭)?)?')
+FOOTER=re.compile(r'^(?:CCLI\b|©|Copyright\b|For use solely\b|Alle Rechte\b|All rights\b|www\.|https?://|Seite\s+\d+|Page\s+\d+)',re.I)
+
+def numbered_row(words):
+    if not words:return None,words
+    first=words[0]
+    # PDF generators may store "1." separately or together with the word.
+    m=NUMBERED.match(first[0])
+    if not m:return None,words
+    n=int(m[1])
+    if not 1<=n<=30:return None,words
+    rest=first[0][m.end():]
+    content=([(rest,*first[1:])]+words[1:]) if rest else words[1:]
+    if content and content[0][0].endswith(')') and first[0].startswith('('):
+        content=[(content[0][0][:-1],*content[0][1:])]+content[1:]
+    return n,content
+
+def chord_row(words):
+    return bool(words) and all(CHORD.fullmatch(w[0]) for w in words)
+
+def score_metadata(pages):
+    metadata={}
+    for page_index,(rows,_) in enumerate(pages):
+        for i,(_,words) in enumerate(rows):
+            text=line_text(words,[])
+            if page_index==0 and i==0:metadata.setdefault('Title',text)
+            m=re.fullmatch(r'CCLI\s+(?:Song|Lied)(?:nummer|\s*[- ]?\s*Nr\.?)?\s*#?\s*:?\s*(\d+)',text,re.I)
+            if m:metadata['CCLI']=m[1];continue
+            if text.startswith('©'):metadata['Copyright']=text;continue
+            if text.startswith('Text:') and 'Musik:' in text and i+1<len(rows):
+                names=rows[i+1][1]
+                gaps=[names[j+1][1]-names[j][2] for j in range(len(names)-1)]
+                if gaps and max(gaps)>40:
+                    split=gaps.index(max(gaps))+1
+                    metadata['Author']=line_text(names[:split],[])
+                    metadata['Composer']=line_text(names[split:],[])
+            else:
+                m=re.fullmatch(r'(Text|Autor|Words|Musik|Music|Komponist|Verlag|Publisher):\s*(.+)',text,re.I)
+                if m:
+                    key={'text':'Author','autor':'Author','words':'Author','musik':'Composer','music':'Composer','komponist':'Composer','verlag':'Publisher','publisher':'Publisher'}[m[1].casefold()]
+                    metadata[key]=m[2]
+    return metadata
+
+def lyric_row(words):
+    # Short final phrases are valid; pure chord/number/glyph rows are not.
+    return bool(words) and not chord_row(words) and any(ch.isalpha() for w in words for ch in w[0])
+
+def extract_numbered_score(pages):
+    """Recognize unlabelled staff systems from aligned, numbered lyric rows.
+    Only activate with notation evidence; never reinterpret ordinary prose
+    as sheet music solely because it contains a numbered list.
+    """
+    starts=[];evidence=False
+    for pi,(rows,marks) in enumerate(pages):
+        evidence=evidence or bool(marks) or any(chord_row(words) and len(words)>=2 for _,words in rows)
+        i=0
+        while i<len(rows):
+            y,words=rows[i];n,body=numbered_row(words)
+            if n is None or not lyric_row(body):i+=1;continue
+            group=[(n,y,body)];j=i+1
+            while j<len(rows):
+                yy,ww=rows[j];nn,bb=numbered_row(ww)
+                if nn!=group[-1][0]+1 or not lyric_row(bb) or not 4<=group[-1][1]-yy<=32:break
+                if abs(ww[0][1]-words[0][1])>25:break
+                group.append((nn,yy,bb));j+=1
+            if len(group)>=2:
+                starts.append((pi,i,j,group))
+                i=j
+            else:i+=1
+    if not starts or not evidence:return None
+    start_map={(pi,i):(j,group) for pi,i,j,group in starts}
+    metadata=score_metadata(pages);lyrics={};active=[];spacing=None;pending=[];systems=0
+    def add(n,words,marks):
+        text=line_text(words,marks).strip()
+        if not text:raise ValueError('Notenblatt: leere Verszeile erkannt.')
+        last=words[-1]
+        trailing=any(0<a-last[2]<12 and abs((b+d)/2-last[3])<3 for a,b,c,d in marks)
+        if n in lyrics:
+            old,join=lyrics[n];lyrics[n]=(old+('' if join else '\n')+text,trailing)
+        else:lyrics[n]=(text,trailing)
+    def finish_system(marks):
+        nonlocal pending,systems
+        if not pending:return
+        if len(pending)!=len(active):
+            raise ValueError('Notenblatt: Verszeilen nicht eindeutig zuordenbar. Bitte eine Liedtextdatei verwenden oder das Notenblatt prüfen.')
+        for n,(_,words) in zip(active,pending):add(n,words,marks)
+        pending=[];systems+=1
+    for pi,(rows,marks) in enumerate(pages):
+        i=0
+        while i<len(rows):
+            y,words=rows[i];text=line_text(words,[])
+            explicit=start_map.get((pi,i))
+            if explicit:
+                finish_system(marks)
+                j,group=explicit
+                numbers=[n for n,_,_ in group]
+                if set(numbers)&set(lyrics) and numbers!=active:
+                    raise ValueError('Notenblatt: wechselnde Versnummern nicht eindeutig.')
+                active=numbers
+                spacing=statistics.median(group[k][1]-group[k+1][1] for k in range(len(group)-1))
+                for n,_,body in group:add(n,body,marks)
+                systems+=1;i=j;continue
+            i+=1
+            if not active:continue
+            if FOOTER.match(text) or re.fullmatch(r'.+\s[-–]\s\d+',text) or text==metadata.get('Title'):
+                finish_system(marks);continue
+            if not lyric_row(words):continue
+            # A continuation is a block of the same number of vertically
+            # aligned rows as the first numbered system.
+            if pending:
+                gap=pending[-1][0]-y
+                if not max(4,spacing*.60)<=gap<=min(35,spacing*1.50):
+                    finish_system(marks)
+            n,body=numbered_row(words)
+            if n is not None:
+                expected=active[len(pending)]
+                if n!=expected:raise ValueError('Notenblatt: unerwartete Versnummer.')
+                words=body
+            if not lyric_row(words):continue
+            pending.append((y,words))
+            if len(pending)==len(active):finish_system(marks)
+        finish_system(marks)
+    if systems<1 or not lyrics:return None
+    sections=[{'label':f'Vers {n}','text':lyrics[n][0]} for n in sorted(lyrics)]
+    return {'metadata':metadata,'sections':sections,'order':[part['label'] for part in sections],
+            'warnings':['Notenblatt mit nummerierten Verszeilen automatisch erkannt – bitte Silben, Worttrennungen und Wiederholungen prüfen.']}
+
 def extract_score(doc):
+    if len(doc)>100:raise ValueError('PDF enthält zu viele Seiten.')
+    pages=[]
+    for page in doc:
+        try:pages.append(page_lines(page))
+        finally:page.close()
+    if any(GROUP.fullmatch(line_text(words,[])) for rows,_ in pages for _,words in rows):
+        return extract_grouped_score(pages)
+    return extract_numbered_score(pages)
+
+def extract_grouped_score(pages):
     groups=[];metadata={};active=None;lyrics={};pickup={};alt=None;row_count=0;last_y=None;ending=[]
     def append_line(n,words,marks):
         if not words:return
@@ -68,10 +208,7 @@ def extract_score(doc):
         if n not in lyrics:lyrics[n]=[text,trailing]
         else:
             old,join=lyrics[n];lyrics[n]=[old+('' if join else '\n')+text,trailing]
-    if len(doc)>100:raise ValueError('PDF enthält zu viele Seiten.')
-    for page in doc:
-        try:rows,marks=page_lines(page)
-        finally:page.close()
+    for rows,marks in pages:
         for row_index,(y,words) in enumerate(rows):
             text=line_text(words,[])
             m=re.fullmatch(r'CCLI Song\s*#\s*(\d+)',text,re.I)
