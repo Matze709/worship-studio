@@ -46,25 +46,61 @@ class ChurchTools:
         raise ValueError('ChurchTools-Liederliste überschreitet das Seitenlimit.')
 
     def song_files(self,item):
-        files=[]
-        arrangements=item.get('arrangements') or []
-        if not isinstance(arrangements,list):arrangements=[]
-        sources=[('song',item.get('id'),'Lied')]
-        sources.extend(('song_arrangement',a.get('id'),str(a.get('name') or 'Arrangement')) for a in arrangements if isinstance(a,dict))
-        seen=set()
-        for domain,identifier,label in sources:
-            if identifier is None:continue
-            try:data=self.get('/files/'+domain+'/'+str(int(identifier)))
-            except urllib.error.HTTPError as exc:
-                if exc.code in (403,404):continue
-                raise
-            if not isinstance(data,list):continue
-            for file in data:
+        from urllib.error import HTTPError
+        song_id=int(item['id'])
+        files=[];seen=set();errors=[]
+        def collect(entries,label):
+            if not isinstance(entries,list):return
+            for file in entries:
                 if not isinstance(file,dict):continue
-                name=str(file.get('filename') or file.get('fileName') or file.get('name') or '')
-                url=file.get('fileUrl') or file.get('url')
-                if name.lower().endswith('.sng') and isinstance(url,str) and url not in seen:
+                if str(file.get('type','')).casefold() in ('link','url'):continue
+                url=file.get('fileUrl') or file.get('url') or file.get('downloadUrl')
+                names=[str(file.get(k) or '') for k in ('filename','fileName','name')]
+                if isinstance(url,str):names.append(urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit('/',1)[-1]))
+                name=next((n for n in names if n.lower().endswith('.sng')),None)
+                if name and isinstance(url,str) and url and url not in seen:
                     seen.add(url);files.append((label+' · '+name,url))
+        def get_optional(path,label):
+            try:return self.get(path)
+            except HTTPError as exc:
+                if exc.code not in (400,403,404,405,422):raise
+                errors.append((label,exc.code));return None
+        def embedded(obj,label):
+            if isinstance(obj,dict):
+                for field in ('files','attachments'):
+                    collect(obj.get(field),label)
+        # The catalog does not necessarily include arrangements. Fetch them
+        # explicitly rather than relying on the optional generic song domain.
+        embedded(item,'Lied')
+        arrangements={}
+        def merge(items):
+            if isinstance(items,dict):items=items.get('arrangements') or []
+            if not isinstance(items,list):return
+            for entry in items:
+                if not isinstance(entry,dict) or entry.get('id') is None:continue
+                identifier=int(entry['id'])
+                arrangements[identifier]={**arrangements.get(identifier,{}),**entry}
+        merge(item.get('arrangements'))
+        merge(get_optional('/songs/'+str(song_id)+'/arrangements','Arrangements'))
+        if not arrangements:
+            detail=get_optional('/songs/'+str(song_id),'Lieddetails')
+            embedded(detail,'Lied')
+            if isinstance(detail,dict):merge(detail.get('arrangements'))
+        for identifier,arrangement in arrangements.items():
+            label=str(arrangement.get('name') or 'Arrangement')
+            embedded(arrangement,label)
+            # Some versions expose files on the arrangement detail only.
+            if not any(isinstance(arrangement.get(k),list) and arrangement[k] for k in ('files','attachments')):
+                detail=get_optional('/songs/'+str(song_id)+'/arrangements/'+str(identifier),label+' Details')
+                embedded(detail,label)
+            # Generic file API is a compatibility fallback, not a prerequisite.
+            if not any(entry[0].startswith(label+' · ') for entry in files):
+                collect(get_optional('/files/song_arrangement/'+str(identifier),label+' Dateien'),label)
+        if not files:
+            collect(get_optional('/files/song/'+str(song_id),'Lieddateien'),'Lied')
+        if not files and errors:
+            details=', '.join(dict.fromkeys(label+': HTTP '+str(code) for label,code in errors))
+            raise ValueError('Keine SNG-Datei abrufbar ('+details+'). Prüfe die Datei im Arrangement und die Leserechte.')
         return files
 
     def events(self):
