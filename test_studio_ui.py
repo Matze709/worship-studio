@@ -77,10 +77,13 @@ class StudioFeatures(unittest.TestCase):
         a=Mock()
         a.close_pending=False
         a.display_watch_job=None
+        window=Mock()
+        a.windows={'Beamer':(window,Mock())}
         with patch.object(app.mb,'askokcancel',return_value=False) as confirm:
             self.assertFalse(app.App.close(a))
             self.assertEqual(confirm.call_args.kwargs['default'],app.mb.CANCEL)
         a.autosave.assert_not_called()
+        a.remember_manual_output_geometry.assert_not_called()
         a.stop_camera.assert_not_called()
         a.stop_timer.assert_not_called()
         a.r.destroy.assert_not_called()
@@ -89,10 +92,41 @@ class StudioFeatures(unittest.TestCase):
             self.assertTrue(app.App.close(a))
         a.autosave.assert_called_once()
         a.prefs.assert_called_once()
+        a.remember_manual_output_geometry.assert_called_once_with('Beamer',window)
         a.stop_camera.assert_called_once()
         a.stop_timer.assert_called_once()
         a.db.close.assert_called_once()
         a.r.destroy.assert_called_once()
+    def test_remember_manual_output_geometry(self):
+        a=Mock()
+        value=Mock()
+        value.get.return_value='960x540+0+0'
+        a.geometry={'Beamer':value}
+        a.cfg={'display_assignments':{}}
+        w=Mock()
+        w.configured_geometry=value.get.return_value
+        w.winfo_exists.return_value=True
+        w.state.return_value='normal'
+        w.overrideredirect.return_value=False
+        w.attributes.return_value=False
+        w.geometry.return_value='800x450+120+60'
+        w.winfo_width.return_value=800
+        w.winfo_height.return_value=450
+        app.App.remember_manual_output_geometry(a,'Beamer',w)
+        value.set.assert_called_once_with('800x450+120+60')
+        value.set.reset_mock()
+        w.configured_geometry=value.get.return_value
+        a.cfg['display_assignments']['Beamer']='monitor-id'
+        app.App.remember_manual_output_geometry(a,'Beamer',w)
+        value.set.assert_not_called()
+        a.cfg['display_assignments'].clear()
+        w.attributes.return_value=True
+        app.App.remember_manual_output_geometry(a,'Beamer',w)
+        value.set.assert_not_called()
+        w.attributes.return_value=False
+        value.get.return_value='1024x768+0+0'
+        app.App.remember_manual_output_geometry(a,'Beamer',w)
+        value.set.assert_not_called()
     def test_close_save_failure(self):
         a=Mock()
         a.close_pending=False
