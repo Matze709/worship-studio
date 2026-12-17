@@ -365,7 +365,7 @@ class EditingTools:
             self.rows[i]=replacement;self.refresh(i);self.status.set('Lieddatei zugeordnet · Live-Ausgabe unverändert')
         self.guarded(save)
 
-    def edit_existing(self,row=None,library_song=None,on_saved=None):
+    def edit_existing(self,row=None,library_song=None,on_saved=None,on_result=None):
         """Edit an independent draft; commit only after validation."""
         source=row.get('song') if row is not None else library_song
         if not source:return
@@ -459,28 +459,78 @@ class EditingTools:
         save_library=tk.BooleanVar(value=row is None)
         foot=ttk.Frame(root);foot.pack(fill='x')
         if row is not None:ttk.Checkbutton(foot,text='Auch in der Liedbibliothek speichern',variable=save_library).pack(side='left')
+        source_origin=original.get('churchtools_origin')
+        row_origin=row.get('churchtools_origin') if row is not None else None
+        origin=row_origin or source_origin
+        if row_origin and source_origin and all(row_origin.get(k)==source_origin.get(k) for k in ('base','song_id','arrangement_id')):
+            origin={**row_origin,**source_origin}
+        busy=[False]
+        def commit_local(result,remote=False):
+            if save_library.get():self.store(result,overwrite=True)
+            if row is not None:
+                self.record_undo('Lied im Ablauf bearbeitet: '+row.get('title',''))
+                i=next(i for i,x in enumerate(self.rows) if x is row)
+                replacement=dict(row,song=result,title=result['metadata']['Title'])
+                if result.get('churchtools_origin'):replacement['churchtools_origin']=result['churchtools_origin']
+                replacement.pop('warning',None);self.rows[i]=replacement;self.refresh(i)
+                self.status.set('Lied geändert · Live-Ausgabe unverändert')
+            if on_result:on_result(result)
+            elif on_saved:on_saved()
+            w.destroy()
+            if remote:mb.showinfo('ChurchTools','Lieddatei in ChurchTools aktualisiert und Änderungen lokal gespeichert.',parent=self.r)
         def save():
+            if busy[0]:return
             flush()
             try:
                 result=validate_song(original,{k:v.get() for k,v in variables.items()},sections,order,self.section_key)
                 if row is not None and not any(x is row for x in self.rows):raise ValueError('Ablauf wurde inzwischen geändert.')
                 if save_library.get():
-                    title=result['metadata']['Title'];old=original.get('metadata',{}).get('Title')
+                    title=result['metadata']['Title']
                     existing=self.db.execute('SELECT 1 FROM songs WHERE title=?',(title,)).fetchone()
                     if existing and not mb.askyesno('Liedbibliothek','Bibliothekseintrag „'+title+'“ ersetzen?',parent=w):return
-                    self.store(result,overwrite=True)
-                if row is not None:
-                    self.record_undo('Lied im Ablauf bearbeitet: '+row.get('title',''))
-                    i=next(i for i,x in enumerate(self.rows) if x is row)
-                    # Replace row identity: old LIVE marker must not refer to edited text.
-                    replacement=dict(row,song=result,title=result['metadata']['Title'])
-                    replacement.pop('warning',None);self.rows[i]=replacement;self.refresh(i)
-                    self.status.set('Lied geändert · Live-Ausgabe unverändert')
-                if on_saved:on_saved()
-                w.destroy()
+                if origin:
+                    result['churchtools_origin']=dict(origin)
+                    answer=mb.askyesnocancel('Änderungen in ChurchTools speichern?', 'Soll die geänderte SNG-Datei auch in ChurchTools beim ursprünglichen Arrangement ersetzt werden?\n\nJa: auch ChurchTools aktualisieren (betrifft andere Nutzer).\nNein: nur lokal speichern.',default='no',parent=w)
+                    if answer is None:return
+                    if answer:
+                        from churchtools_client import ChurchTools
+                        from churchtools_connection import load_connection
+                        from churchtools_writeback import replace_song_file
+                        import threading,queue
+                        address=getattr(self,'churchtools_url','')
+                        token=getattr(self,'churchtools_token','')
+                        if not address or not token:address,token=load_connection(self.data_home,self.cfg.get('churchtools_url',''))
+                        client=ChurchTools(address,token)
+                        if not origin.get('arrangement_id'):raise ValueError('Originaldatei nicht eindeutig zugeordnet. Bitte das Lied erneut aus ChurchTools laden.')
+                        busy[0]=True;save_button.configure(state='disabled');cancel_button.configure(state='disabled')
+                        w.protocol('WM_DELETE_WINDOW',lambda:None)
+                        w.bind('<Escape>',lambda e:'break')
+                        progress.set('ChurchTools-Datei wird geprüft und hochgeladen …')
+                        q=queue.Queue()
+                        def worker():
+                            try:q.put((True,replace_song_file(client,origin,original,result,self.data_home/'churchtools-backups')))
+                            except Exception as exc:q.put((False,exc))
+                        def poll():
+                            try:ok,value=q.get_nowait()
+                            except queue.Empty:w.after(100,poll);return
+                            busy[0]=False;save_button.configure(state='normal');cancel_button.configure(state='normal')
+                            w.protocol('WM_DELETE_WINDOW',w.destroy);w.bind('<Escape>',lambda e:w.destroy());progress.set('')
+                            if not ok:
+                                from urllib.error import HTTPError
+                                detail=f'HTTP {value.code} – Schreibrechte oder Upload-Beschränkung prüfen.' if isinstance(value,HTTPError) else str(value)
+                                mb.showerror('ChurchTools-Upload nicht bestätigt',detail+'\n\nDie lokalen Änderungen sind noch im Editor. Du kannst sie mit Nein nur lokal speichern. Bitte den Zustand in ChurchTools prüfen, bevor du den Upload wiederholst.',parent=w)
+                                return
+                            result['churchtools_origin']=value
+                            try:commit_local(result,remote=True)
+                            except Exception as exc:mb.showerror('Lokal speichern','ChurchTools wurde aktualisiert, aber das lokale Speichern ist fehlgeschlagen: '+str(exc),parent=w)
+                        threading.Thread(target=worker,daemon=True,name='worship-ct-writeback').start();w.after(100,poll)
+                        return
+                commit_local(result)
             except Exception as e:mb.showerror('Lied bearbeiten',str(e),parent=w)
-        ttk.Button(foot,text='Abbrechen',command=w.destroy).pack(side='right',padx=5)
-        ttk.Button(foot,text='Änderungen speichern',command=save,style='Accent.TButton').pack(side='right')
+        progress=tk.StringVar(master=w)
+        ttk.Label(root,textvariable=progress,style='DialogMuted.TLabel').pack(anchor='w')
+        cancel_button=ttk.Button(foot,text='Abbrechen',command=w.destroy);cancel_button.pack(side='right',padx=5)
+        save_button=ttk.Button(foot,text='Änderungen speichern',command=save,style='Accent.TButton');save_button.pack(side='right')
 
     def heading_dialog(self,row=None,before=None):
         w=self.dialog_window('Überschrift bearbeiten' if row else 'Überschrift hinzufügen','Ablaufgruppe gestalten und optional auf dem Beamer anzeigen.');w.grab_set()
