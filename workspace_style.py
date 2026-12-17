@@ -66,13 +66,48 @@ def ellipsis(text,font,width):
     while text and font.measure(text+'…')>width:text=text[:-1]
     return text+'…'
 
+# Small, resolution-independent line icons for operator controls.
+def draw_toolbar_icon(canvas,name,x,y,color,size=18):
+    scale=size/24
+    def coords(points):
+        return [v for i in range(0,len(points),2) for v in (x+(points[i]-12)*scale,y+(points[i+1]-12)*scale)]
+    width=max(1.3,1.8*scale)
+    def line(*points):
+        canvas.create_line(*coords(points),fill=color,width=width,capstyle='round',joinstyle='round')
+    def rect(a,b,c,d):
+        canvas.create_rectangle(*coords((a,b,c,d)),outline=color,width=width)
+    def oval(a,b,c,d,filled=False):
+        canvas.create_oval(*coords((a,b,c,d)),outline=color,fill=color if filled else '',width=width)
+    if name=='music':
+        line(9,18,9,5,21,3,21,16);line(9,9,21,7)
+        oval(3,16,9,21);oval(15,14,21,19)
+    elif name=='book':
+        line(12,5,8,3,3,3,3,19,8,19,12,21,16,19,21,19,21,3,16,3,12,5,12,21)
+    elif name=='media':
+        rect(3,4,21,20);oval(6,7,10,11)
+        line(3,17,9,12,13,16,17,11,21,15)
+    elif name=='plus':
+        line(12,4,12,20);line(4,12,20,12)
+    elif name=='download':
+        line(12,3,12,15);line(7,10,12,15,17,10);line(3,16,3,21,21,21,21,16)
+    elif name=='settings':
+        import math
+        points=[]
+        for i in range(32):
+            angle=math.pi*2*i/32
+            radius=10 if i%4 in (1,2) else 7.8
+            points.extend((12+radius*math.cos(angle),12+radius*math.sin(angle)))
+        line(*(points+points[:2]));oval(8.5,8.5,15.5,15.5)
+    elif name=='check':
+        rect(4,4,20,21);line(8,12,11,15,17,9)
+
 class Action(tk.Canvas):
     """Rounded, keyboard-operable toolbar/control button."""
-    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36):
+    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None):
         super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,takefocus=True,height=height,cursor='hand2')
-        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False
+        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon
         self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold' if variant=='primary' else 'normal')
-        self.configure(width=width or self.f.measure(text)+30)
+        self.configure(width=width or self.f.measure(text)+30+(22 if icon else 0))
         self.bind('<Configure>',lambda e:self.draw())
         self.bind('<Enter>',lambda e:self.set_hover(True));self.bind('<Leave>',lambda e:self.set_hover(False))
         self.bind('<FocusIn>',lambda e:self.set_focus(True));self.bind('<FocusOut>',lambda e:self.set_focus(False))
@@ -90,7 +125,11 @@ class Action(tk.Canvas):
         elif self.variant=='danger':bg=p['danger_hover'] if self.hover else p['danger'];fg=p['red']
         else:bg=p['raised'] if self.hover else p['well'];fg=p['ink']
         rounded(self,2,2,w-2,h-2,9,fill=bg,outline=p['accent'] if self.focused else bg,width=2 if self.focused else 1)
-        self.create_text(w/2,h/2,text=self.text,fill=fg,font=self.f)
+        if self.icon:
+            left=(w-self.f.measure(self.text)-24)/2
+            draw_toolbar_icon(self,self.icon,left+9,h/2,fg)
+            self.create_text(left+24,h/2,text=self.text,fill=fg,font=self.f,anchor='w')
+        else:self.create_text(w/2,h/2,text=self.text,fill=fg,font=self.f)
 
 class PlanBrowser(tk.Frame):
     """Large, readable service-plan rows; compatible with existing selection API."""
