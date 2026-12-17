@@ -23,6 +23,24 @@ class Tests(unittest.TestCase):
     def test_song(self):
         s=song(b'#Title=Test\n#VerseOrder=Chorus,Vers 1,Chorus\n---\nChorus\nRefrain:\nText\n---\nVers 1\nVers 1:\nWorte')
         self.assertEqual(s['sections'][0]['text'],'Text'); self.assertEqual(len(s['order']),3)
+    def test_double_dash_named_sections(self):
+        from importer import normalize_song_sections, section_pages
+        raw=b'#Title=Test\n---\nVers 1\nZeile A\nZeile B\n--\nVers 2\nZeile C\n--\nRefrain\nZeile D\n--\nVers 3\nZeile E'
+        result=song(raw)
+        self.assertEqual(result['order'],['Vers 1','Vers 2','Refrain','Vers 3'])
+        self.assertEqual([p['text'] for p in result['sections']],['Zeile A\nZeile B','Zeile C','Zeile D','Zeile E'])
+        self.assertEqual(normalize_song_sections(result),result)
+        self.assertEqual(song(raw.replace(b'---',b'--')),result)
+        legacy={'metadata':{'Title':'Test'},'sections':[{'label':'Vers 1','text':'A\n--\nVers 2\nB'}],'order':['Vers 1']}
+        self.assertEqual(normalize_song_sections(legacy)['order'],['Vers 1','Vers 2'])
+        self.assertEqual(section_pages('A\n--\nB\nC'),['A','B\nC'])
+        self.assertEqual(section_pages('A -- B'),['A -- B'])
+    def test_double_dash_explicit_order(self):
+        raw=b'#Title=Test\n#VerseOrder=Vers 1,Chorus,Vers 2,Chorus\n---\nVers 1\nA\n--\nVers 2\nB\n--\nChorus\nC'
+        result=song(raw)
+        self.assertEqual(result['order'],['Vers 1','Chorus','Vers 2','Chorus'])
+        self.assertFalse(result['warnings'])
+        self.assertEqual([p['label'] for p in result['sections']],['Vers 1','Vers 2','Chorus'])
     def test_zip(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'test.zip'
