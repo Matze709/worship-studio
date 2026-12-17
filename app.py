@@ -1335,12 +1335,37 @@ class App(StudioUI):
         ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
         preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
         data=[];catalog=[];cache={};client=None;busy=False
+        file_options={};preview_errors={};preview_job=None;arrangement_picker=None
+        def current_key():
+            row=current()
+            return str(row[3]['id']) if row and row[3] else None
+        def cancel_preview():
+            nonlocal preview_job
+            if preview_job is not None:
+                w.after_cancel(preview_job);preview_job=None
+        def queue_preview():
+            nonlocal preview_job
+            cancel_preview()
+            key=current_key()
+            if key is None or key in cache or key in preview_errors:return
+            def load():
+                nonlocal preview_job
+                preview_job=None
+                if current_key()!=key or key in cache or key in preview_errors:return
+                if arrangement_picker is not None:return
+                if busy:
+                    preview_job=w.after(250,load);return
+                if client is None:
+                    show_text('Keine ChurchTools-Verbindung. Bitte aktualisieren.');return
+                get_song(lambda title,parsed:None,automatic=True)
+            preview_job=w.after(250,load)
         def current():
             sel=table.selection()
             return data[int(sel[0])] if sel and sel[0].isdigit() and int(sel[0])<len(data) else None
         def show_text(value):
             preview.configure(state='normal');preview.delete('1.0','end');preview.insert('1.0',value);preview.configure(state='disabled')
         def selected(e=None):
+            cancel_preview()
             row=current()
             if not row:
                 preview_title.set('Lied auswählen');preview_meta.set('');show_text('');return
@@ -1352,7 +1377,11 @@ class App(StudioUI):
                 preview_meta.set(' · '.join(v for v in (origin,meta.get('Author',''),meta.get('CCLI','')) if v))
                 show_text('\n\n'.join(part['label']+'\n'+part['text'] for part in parsed.get('sections',[])))
             elif item:
-                show_text('ChurchTools-Lied. Wähle „Liedtext laden“, um eine hinterlegte SongBeamer-Datei (.sng) zu übernehmen.')
+                key=str(item['id'])
+                if key in preview_errors:show_text(preview_errors[key]+'\n\nMit „Liedtext laden“ erneut versuchen.')
+                else:
+                    show_text('Liedtext wird aus ChurchTools geladen …')
+                    queue_preview()
             else:show_text('Kein Liedtext vorhanden.')
         def refresh(*args):
             data.clear();table.delete(*table.get_children())
@@ -1366,7 +1395,7 @@ class App(StudioUI):
             for n,(title,raw,origin,item) in enumerate(data):
                 table.insert('','end',iid=str(n),values=(title,origin if origin in ('Intern','ChurchTools') else 'Liederordner'))
             count_text.set(f'{len(data)} Lieder');selected()
-        def background(work,done):
+        def background(work,done,on_error=None):
             nonlocal busy
             if busy:return
             busy=True;info.set('ChurchTools wird abgefragt …')
@@ -1387,8 +1416,10 @@ class App(StudioUI):
                     elif isinstance(value,URLError):message='Netzwerkverbindung fehlgeschlagen.'
                     elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer')) else 'Lieddatei konnte nicht verarbeitet werden.'
                     else:message='Liedimport fehlgeschlagen ('+type(value).__name__+').'
-                    info.set('ChurchTools: '+message)
-                    mb.showwarning('ChurchTools-Liedimport',message,parent=w)
+                    if on_error is not None:on_error(message)
+                    else:
+                        info.set('ChurchTools: '+message)
+                        mb.showwarning('ChurchTools-Liedimport',message,parent=w)
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         def sync():
             nonlocal client
@@ -1400,7 +1431,7 @@ class App(StudioUI):
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
                 client=ChurchTools(address,secret)
                 def loaded(items):
-                    catalog[:]=items;cache.clear();refresh();info.set(f'{len(items)} ChurchTools-Lieder geladen.')
+                    catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();refresh();info.set(f'{len(items)} ChurchTools-Lieder geladen.')
                 background(client.songs,loaded)
             else:
                 info.set(self.refresh_song_folder());refresh()
@@ -1421,7 +1452,8 @@ class App(StudioUI):
             for p in fd.askopenfilenames(parent=w,filetypes=[('SongBeamer','*.sng')]):
                 s=song(Path(p).read_bytes());s['metadata'].setdefault('Title',Path(p).stem);self.store(s)
             refresh()
-        def get_song(done):
+        def get_song(done,automatic=False,force=False):
+            nonlocal arrangement_picker
             row=current()
             if not row:return
             title,raw,origin,item=row
@@ -1429,33 +1461,62 @@ class App(StudioUI):
                 if raw:done(title,normalize_song_sections(json.loads(raw)))
                 return
             key=str(item['id'])
-            if key in cache:done(title,cache[key]);return
-            if not client or busy:return
+            if key in cache and not force:done(title,cache[key]);return
+            if not client:
+                info.set('Bitte zuerst die ChurchTools-Verbindung aktualisieren.');return
+            if busy:
+                if not automatic:info.set('Liedtext wird noch geladen. Bitte danach erneut auswählen.')
+                return
+            cancel_preview()
+            preview_errors.pop(key,None)
+            connection=client
+            def still_selected():
+                return current_key()==key and client is connection
+            def failed(message):
+                preview_errors[key]=message
+                if still_selected():
+                    info.set('ChurchTools: '+message);selected()
+                    if not automatic:mb.showwarning('ChurchTools-Liedimport',message,parent=w)
             def got_files(files):
+                file_options[key]=files
+                if not still_selected():return
                 if not files:
-                    info.set('Keine SongBeamer-Datei (.sng) für dieses Lied gefunden.');return
+                    failed('Keine SongBeamer-Datei (.sng) für dieses Lied gefunden.');return
                 def download(index):
+                    if not still_selected():return
                     url=files[index][1]
                     def work():
                         with tempfile.TemporaryDirectory() as temp:
-                            dest=Path(temp)/'song.sng';client.download_file(url,dest,limit=4*1024*1024)
+                            dest=Path(temp)/'song.sng';connection.download_file(url,dest,limit=4*1024*1024)
                             parsed=song(dest.read_bytes())
                             if not any(x.get('text','').strip() for x in parsed.get('sections',[])):raise ValueError('Kein Liedtext')
                             parsed['metadata'].setdefault('Title',title);return parsed
                     def loaded(parsed):
-                        cache[key]=parsed;selected();info.set('Liedtext geladen.');done(title,parsed)
-                    background(work,loaded)
-                if len(files)==1:download(0);return
+                        cache[key]=parsed;preview_errors.pop(key,None)
+                        if still_selected():
+                            selected();info.set('Liedtext geladen · '+files[index][0]+(' · Weitere Arrangements über „Liedtext laden“' if len(files)>1 else ''))
+                            done(title,parsed)
+                    background(work,loaded,failed)
+                if automatic or len(files)==1:download(0);return
                 picker=self.dialog_window('Arrangement auswählen','Gewünschte SongBeamer-Datei auswählen.',(640,420),parent=w)
+                arrangement_picker=picker
+                def closed(e):
+                    nonlocal arrangement_picker
+                    if e.widget is picker:
+                        arrangement_picker=None
+                picker.bind('<Destroy>',closed,add='+')
+                picker.grab_set()
                 frame=ttk.Frame(picker,padding=14);frame.pack(fill='both',expand=True)
                 choices=tk.Listbox(frame,exportselection=False);choices.pack(fill='both',expand=True)
                 for label,_ in files:choices.insert('end',label)
                 def take(e=None):
                     sel=choices.curselection()
                     if sel:picker.destroy();download(sel[0])
-                ttk.Button(frame,text='Übernehmen',command=take,style='Accent.TButton').pack(anchor='e',pady=8)
+                ttk.Button(frame,text='Abbrechen',command=picker.destroy).pack(side='right',pady=8)
+                ttk.Button(frame,text='Übernehmen',command=take,style='Accent.TButton').pack(side='right',pady=8)
                 choices.bind('<Double-Button-1>',take);choices.selection_set(0)
-            background(lambda:client.song_files(item),got_files)
+            if key in file_options and file_options[key]:got_files(file_options[key])
+            else:background(lambda:connection.song_files(item),got_files,failed)
         def add():
             def done(title,parsed):
                 self.append({'title':title,'kind':'song','song':parsed});w.destroy()
@@ -1472,7 +1533,7 @@ class App(StudioUI):
         bind_context(table,context)
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
         ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left')
-        ttk.Button(buttons,text='Liedtext laden',command=lambda:get_song(lambda title,parsed:selected())).pack(side='left',padx=6)
+        ttk.Button(buttons,text='Liedtext laden',command=lambda:get_song(lambda title,parsed:selected(),force=True)).pack(side='left',padx=6)
         ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right')
         ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
         table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
