@@ -189,6 +189,46 @@ class App(StudioUI):
         import copy
         self.record_undo('Position hinzugefügt: '+row.get('title',''))
         i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
+    def import_dropped_files(self,paths,slot):
+        import threading,queue
+        from file_drop import prepare_dropped_files
+        from presentation_import import import_presentation
+        if getattr(self,'file_drop_busy',False):return
+        plan=self.rows
+        before=plan[slot-1] if slot>0 else None
+        after=plan[slot] if slot<len(plan) else None
+        self.file_drop_busy=True
+        self.status.set('Dateien werden importiert …')
+        result=queue.Queue()
+        def work():
+            try:result.put((True,prepare_dropped_files(paths,self.import_image,import_presentation,song,self.data_home)))
+            except Exception as exc:result.put((False,str(exc)))
+        def finish():
+            try:ok,value=result.get_nowait()
+            except queue.Empty:self.r.after(100,finish);return
+            self.file_drop_busy=False
+            if not ok:
+                self.status.set('Dateiimport fehlgeschlagen')
+                mb.showerror('Dateiimport',value,parent=self.r);return
+            rows,warnings=value
+            if rows:
+                if self.rows is not plan:
+                    if not mb.askyesno('Dateiimport','Der Ablauf wurde gewechselt. Dateien am Ende des aktuellen Ablaufs einfügen?',parent=self.r):return
+                    pos=len(self.rows)
+                else:
+                    pos=next((i for i,row in enumerate(self.rows) if row is after),None)
+                    if pos is None:
+                        pos=next((i+1 for i,row in enumerate(self.rows) if row is before),None)
+                    if pos is None:pos=min(slot,len(self.rows))
+                self.record_undo(f'{len(rows)} Datei(en) per Drag-and-drop hinzugefügt')
+                self.rows[pos:pos]=rows
+                self.refresh(pos)
+                self.status.set(f'{len(rows)} Datei(en) hinzugefügt')
+            else:self.status.set('Keine Datei hinzugefügt')
+            if warnings:mb.showwarning('Dateiimport','\n'.join(warnings),parent=self.r)
+        threading.Thread(target=work,daemon=True,name='worship-file-drop').start()
+        self.r.after(100,lambda:self.guarded(finish))
+
     def churchtools_settings(self):
         from churchtools_client import ChurchTools
         import threading, queue, re
