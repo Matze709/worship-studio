@@ -60,6 +60,76 @@ class ChurchTools:
         return total
 
 
+IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
+PRESENTATION_EXTENSIONS={'.pdf','.pptx','.ppt'}
+
+def attachment_metadata(item):
+    """Normalize ChurchTools file metadata without trusting paths or URLs."""
+    from pathlib import PurePosixPath
+    if not isinstance(item,dict):return None
+    raw=str(item.get('filename') or item.get('fileName') or item.get('name') or '')
+    if not raw or urllib.parse.urlsplit(raw).scheme in ('http','https') or str(item.get('type','')).lower() in ('link','url'):
+        return None
+    name=PurePosixPath(raw.replace(chr(92),'/')).name
+    display=str(item.get('name') or name)
+    suffix=PurePosixPath(name).suffix.lower()
+    if suffix not in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
+        suffix=PurePosixPath(display).suffix.lower()
+    url=item.get('fileUrl') or item.get('url')
+    if not isinstance(url,str) or not url:return None
+    return display,suffix,url
+
+def import_event_attachments(client,event_id,data_home,import_image,import_presentation):
+    """Fetch supported uploads into local media; isolate per-file failures."""
+    import tempfile
+    from pathlib import Path
+    rows=[];warnings=[];remaining=200*1024*1024
+    try:files=client.event_files(event_id)
+    except Exception:
+        return rows,['Event-Anhänge konnten nicht abgerufen werden (Verbindung oder Berechtigung prüfen).']
+    if len(files)>30:warnings.append('Nur die ersten 30 Anhänge werden geprüft.')
+    for item in files[:30]:
+        try:
+            meta=attachment_metadata(item)
+        except (ValueError,TypeError):
+            meta=None
+        if not meta:
+            warnings.append('Ein Link oder Anhang ohne Dateiinformationen wurde übersprungen.');continue
+        name,suffix,url=meta
+        if suffix not in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
+            warnings.append(name+': Dateiformat nicht unterstützt.');continue
+        if remaining<=0:
+            warnings.append(name+': Gesamtlimit erreicht.');continue
+        try:
+            with tempfile.TemporaryDirectory(prefix='worship-ct-') as temp:
+                # The actual temporary name is independent of untrusted metadata.
+                source=Path(temp)/('Anhang'+suffix)
+                remaining-=client.download_file(url,source,limit=min(50*1024*1024,remaining))
+                title=Path(name.replace(chr(92),'/')).stem or 'Event-Anhang'
+                if suffix in IMAGE_EXTENSIONS:
+                    dest=import_image(source)
+                    row={'kind':'image','title':title,'path':str(dest)}
+                    meta_path=Path(str(dest)+'.json')
+                    meta_path.write_text(json.dumps({'title':title},ensure_ascii=False),encoding='utf-8')
+                else:
+                    # Reject VBA-containing PowerPoint packages before conversion.
+                    if suffix=='.pptx':
+                        import zipfile
+                        with zipfile.ZipFile(source) as archive:
+                            if any('vbaproject' in member.casefold() for member in archive.namelist()):
+                                raise ValueError('Makros werden nicht importiert.')
+                    row=import_presentation(source,data_home)
+                    row.update(title=title,source_name=name)
+                row['churchtools_attachment']=True
+                rows.append(row)
+        except Exception:
+            warnings.append(name+': Download oder Import fehlgeschlagen.')
+    if rows:
+        rows.insert(0,{'kind':'heading','title':'Event-Anhänge','project':False,
+                       'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
+    return rows,warnings
+
+
 def agenda_rows(agenda,lookup=lambda title:None):
     rows=[]
     for item in agenda['items']:
