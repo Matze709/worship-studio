@@ -1,5 +1,8 @@
 name: Worship Studio Installationspakete
 on:
+  push:
+    branches: [feature/license-management]
+    paths: ['.github/workflows/installers.yml']
   workflow_dispatch:
     inputs:
       platform:
