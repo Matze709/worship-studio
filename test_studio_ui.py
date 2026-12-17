@@ -10,6 +10,29 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_rename_plan_title_preserves_content(self):
+        from types import SimpleNamespace
+        from editing_tools import EditingTools
+        row={'kind':'image','title':'341','path':'/images/341.jpg'}
+        a=SimpleNamespace(rows=[row],record_undo=Mock(),refresh=Mock(),status=Mock())
+        self.assertTrue(EditingTools.rename_plan_title(a,row,' Weihnachtsbild '))
+        self.assertEqual(row,{'kind':'image','title':'Weihnachtsbild','path':'/images/341.jpg'})
+        a.record_undo.assert_called_once_with('Titel geändert: 341 → Weihnachtsbild')
+        a.refresh.assert_called_once_with(0)
+        self.assertFalse(EditingTools.rename_plan_title(a,row,'Weihnachtsbild'))
+        for value in ('','   ','x'*201):
+            with self.assertRaises(ValueError):EditingTools.rename_plan_title(a,row,value)
+        with self.assertRaises(ValueError):EditingTools.rename_plan_title(a,dict(row),'Andere Position')
+        note={'kind':'note','title':'Ursprünglicher Text'}
+        a.rows=[note]
+        EditingTools.rename_plan_title(a,note,'Neuer Name')
+        self.assertEqual(note['body'],'Ursprünglicher Text')
+        self.assertEqual(note['title'],'Neuer Name')
+        bible={'kind':'bible_reference','title':'Johannes 3,16','reference':'Johannes 3,16'}
+        a.rows=[bible]
+        EditingTools.rename_plan_title(a,bible,'Lesung')
+        self.assertEqual(bible['reference'],'Johannes 3,16')
+
     def test_named_undo_confirmation(self):
         from types import SimpleNamespace
         a=SimpleNamespace(rows=[{'title':'Lied A'}],idx=lambda:0,undo_button=Mock(),r=Mock(),refresh=Mock(),status=Mock())
