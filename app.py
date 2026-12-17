@@ -93,7 +93,7 @@ class App(StudioUI):
         i=next((i for i,r in enumerate(self.rows) if r is row),None)
         if i is None or row.get('kind')!='bible_reference':raise ValueError('Bibelposition nicht mehr vorhanden.')
         self.resolve_bible(ref)
-        self.undo_rows=copy.deepcopy(self.rows)
+        self.record_undo('Bibelstelle geändert: '+row.get('title',''))
         self.rows[i]=dict(row,reference=ref,title=ref)
         self.refresh(i)
         self.status.set('Bibelstelle angepasst · Live-Ausgabe unverändert')
@@ -110,7 +110,7 @@ class App(StudioUI):
         if old is not None and [h.rsplit(' · ',1)[0] for h,_ in old]!=[h.rsplit(' · ',1)[0] for h,_ in slides]:
             raise ValueError('Die Übersetzung hat einen abweichenden Versumfang. Die Bibelstelle bleibt unverändert.')
         selected=self.parts.curselection() if self.idx()==i else ()
-        self.undo_rows=copy.deepcopy(self.rows)
+        self.record_undo('Bibelübersetzung geändert: '+row.get('title',''))
         self.rows[i]=dict(row,reference=ref,title=ref)
         self.refresh(i)
         if selected and selected[0]<len(self.slides):
@@ -185,7 +185,7 @@ class App(StudioUI):
         self.select()
     def append(self,row):
         import copy
-        self.undo_rows=copy.deepcopy(self.rows)
+        self.record_undo('Position hinzugefügt: '+row.get('title',''))
         i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
     def churchtools_settings(self):
         from churchtools_client import ChurchTools
@@ -393,7 +393,7 @@ class App(StudioUI):
                 if self.cfg.get('song_folder'):
                     self.refresh_song_folder()
                     recover_missing_songs(self.db,self.cfg['song_folder'],rows)
-                self.undo_rows=copy.deepcopy(self.rows);self.rows=rows;self.refresh(0)
+                self.record_undo('ChurchTools-Ablauf importiert');self.rows=rows;self.refresh(0)
                 self.status.set('ChurchTools-Ablauf lokal gespeichert');w.destroy()
             background(lambda:client.agenda(event['id']),loaded,missing_agenda=True)
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
@@ -428,7 +428,7 @@ class App(StudioUI):
                 elif row.get('kind')=='song':
                     row.setdefault('warning','Keine .sng-Lieddatei hinterlegt')
             migrate_combinations(rows)
-            self.undo_rows=None;self.rows=rows;self.refresh(0)
+            self.record_undo('Ablauf geöffnet: '+Path(p).name);self.rows=rows;self.refresh(0)
             headings=sum(row.get('kind')=='heading' for row in rows)
             merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
             self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else '')+(f' · {recovered} Lieder aus Liederordner ergänzt' if recovered else ''))
@@ -445,7 +445,7 @@ class App(StudioUI):
         if i is not None:
             import copy
             row=self.rows[i]
-            self.undo_rows=copy.deepcopy(self.rows)
+            self.record_undo(('Kombination aufgelöst: ' if row.get('kind')=='combination' else 'Position entfernt: ')+row.get('title',''))
             if row.get('kind')=='combination':self.refresh(release_combination(self.rows,row))
             else:self.rows.pop(i);self.refresh(min(i,len(self.rows)-1))
     def move(self,d):
@@ -453,13 +453,13 @@ class App(StudioUI):
         if i is not None:
             import copy
             previous=copy.deepcopy(self.rows);j=move_entry(self.rows,i,d)
-            if j!=i:self.undo_rows=previous;self.refresh(j)
+            if j!=i:self.record_undo('Position verschoben: '+previous[i].get('title',''),previous);self.refresh(j)
     def drag_move(self,i,slot):
         import copy
         previous=copy.deepcopy(self.rows)
         j=drag_entry(self.rows,i,slot)
         if j!=i:
-            self.undo_rows=previous;self.refresh(j)
+            self.record_undo('Position verschoben: '+previous[i].get('title',''),previous);self.refresh(j)
             self.status.set('Position verschoben · Live-Ausgabe unverändert')
     def output_name(self,n):
         return next((p['name'] for p in self.output_profiles if p['id']==n),n)
@@ -490,7 +490,7 @@ class App(StudioUI):
         import copy
         i=next((i for i,r in enumerate(self.rows) if r is row),None)
         if i is None:raise ValueError('Ablauf wurde inzwischen geändert.')
-        self.undo_rows=copy.deepcopy(self.rows)
+        self.record_undo('Ausgabeauswahl geändert: '+row.get('title',''))
         if chosen is None:row.pop('outputs',None)
         else:save_selection(row,chosen,self.output_profiles)
         self.autosave()
@@ -501,7 +501,10 @@ class App(StudioUI):
     def route(self):
         i=self.idx()
         if i is not None:
-            self.undo_rows=None;self.rows[i].update(heading=self.override.get(),theme=self.theme.get());self.autosave()
+            row=self.rows[i]
+            changes={'heading':self.override.get(),'theme':self.theme.get()}
+            if any(row.get(k,{'heading':'Standard','theme':'Studio'}[k])!=v for k,v in changes.items()):
+                self.record_undo('Präsentationsdesign / Überschrift geändert: '+row.get('title',''));row.update(changes);self.autosave()
         self.preview_slide();self.parts.schedule()
     def select(self,e=None):
         self.direction_monitor_layout('preview',False)
@@ -602,7 +605,7 @@ class App(StudioUI):
             try:
                 for p in set(mapping.values())- {':lyrics:',':black:'}:self.combo_image({'path':p})
             except Exception as e:mb.showerror('Bildregie',str(e),parent=w);return
-            self.undo_rows=copy.deepcopy(self.rows)
+            self.record_undo('Bildregie geändert: '+row.get('title',''))
             if mapping:row['image_direction']=mapping
             else:row.pop('image_direction',None)
             self.autosave();self.list.schedule();self.preview_slide();w.destroy()
@@ -1061,7 +1064,7 @@ class App(StudioUI):
         if not recover_missing_songs(self.db,folder,[candidate]):
             mb.showwarning('Lied nicht gefunden',candidate.get('warning','Keine eindeutige Datei im Liederordner gefunden.'),parent=self.r);return
         i=next(i for i,x in enumerate(self.rows) if x is row)
-        self.undo_rows=copy.deepcopy(self.rows);self.rows[i]=candidate;self.refresh(i)
+        self.record_undo('Lieddatei ergänzt: '+row.get('title',''));self.rows[i]=candidate;self.refresh(i)
         self.status.set('Lied aus Liederordner ergänzt · Live-Ausgabe unverändert')
     def refresh_song_folder(self):
         folder=self.cfg.get('song_folder','')
