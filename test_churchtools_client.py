@@ -1,5 +1,5 @@
 import unittest
-from churchtools_client import ChurchTools, agenda_rows
+from churchtools_client import ChurchTools, agenda_rows, attachment_metadata, import_event_attachments
 
 class ChurchToolsTests(unittest.TestCase):
     def test_https(self):
@@ -14,3 +14,45 @@ class ChurchToolsTests(unittest.TestCase):
         self.assertIn('warning',rows[2])
     def test_empty(self):
         with self.assertRaises(ValueError):agenda_rows({'items':[]})
+
+    def test_attachment_listing(self):
+        from unittest.mock import patch
+        client=ChurchTools('https://example.church.tools','token')
+        with patch.object(client,'get',return_value=[]) as get:
+            self.assertEqual(client.event_files(42),[])
+            get.assert_called_once_with('/files/service/42')
+    def test_attachment_metadata_and_security(self):
+        self.assertEqual(attachment_metadata({'filename':'Bild.JPG','name':'Bild','fileUrl':'/download/1'}),('Bild','.jpg','/download/1'))
+        self.assertIsNone(attachment_metadata({'filename':'https://external.test/a.png','fileUrl':'https://external.test/a.png'}))
+        client=ChurchTools('https://example.church.tools','token')
+        for url in ('https://external.test/a.png','http://example.church.tools/a.png','https://user@example.church.tools/a.png','//external.test/a.png'):
+            with self.assertRaises(ValueError):client.download_file(url,'unused')
+    def test_attachment_import_order_and_partial_failure(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import Mock
+        client=Mock()
+        client.event_files.return_value=[
+            {'filename':'Bild.png','fileUrl':'/a'},
+            {'filename':'Predigt.pdf','fileUrl':'/b'},
+            {'filename':'Audio.mp3','fileUrl':'/c'},
+            {'filename':'Defekt.jpg','fileUrl':'/d'}]
+        def download(url,path,limit):
+            if url=='/d':raise OSError('download failed')
+            path.write_bytes(b'example')
+            return 7
+        client.download_file.side_effect=download
+        with tempfile.TemporaryDirectory() as temp:
+            def image(path):
+                target=Path(temp)/'stored.png';target.write_bytes(path.read_bytes());return target
+            def presentation(path,home):
+                return {'kind':'presentation','pages':['stored-page.png']}
+            rows,warnings=import_event_attachments(client,42,temp,image,presentation)
+            self.assertEqual([r['kind'] for r in rows],['heading','image','presentation'])
+            self.assertEqual([r['title'] for r in rows],['Event-Anhänge','Bild','Predigt'])
+            self.assertEqual(len(warnings),2)
+            self.assertTrue(Path(rows[1]['path']).exists())
+        client.event_files.side_effect=OSError('unavailable')
+        rows,warnings=import_event_attachments(client,42,'unused',None,None)
+        self.assertEqual(rows,[])
+        self.assertEqual(len(warnings),1)
