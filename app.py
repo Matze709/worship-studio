@@ -253,7 +253,8 @@ class App(StudioUI):
         ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e')
 
     def churchtools_dialog(self):
-        from churchtools_client import ChurchTools, agenda_rows
+        from churchtools_client import ChurchTools, agenda_rows, import_event_attachments
+        from presentation_import import import_presentation
         import threading, queue, copy
         from urllib.error import HTTPError
         w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,780))
@@ -383,6 +384,7 @@ class App(StudioUI):
         def take():
             if busy or selected is None or client is None:return
             event=events[selected]
+            with_files=include_files.get()
             def loaded(data):
                 def lookup(title):
                     found=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
@@ -393,9 +395,24 @@ class App(StudioUI):
                 if self.cfg.get('song_folder'):
                     self.refresh_song_folder()
                     recover_missing_songs(self.db,self.cfg['song_folder'],rows)
-                self.record_undo('ChurchTools-Ablauf importiert');self.rows=rows;self.refresh(0)
-                self.status.set('ChurchTools-Ablauf lokal gespeichert');w.destroy()
+                baseline=copy.deepcopy(self.rows)
+                def finish(result):
+                    attachments,warnings=result
+                    if self.rows!=baseline and not mb.askyesno('Ablauf wurde geändert','Während des Imports wurde der Ablauf geändert. Trotzdem durch den ChurchTools-Ablauf ersetzen?',parent=w):
+                        info.set('Import abgebrochen');return
+                    rows.extend(attachments)
+                    self.record_undo('ChurchTools-Ablauf importiert');self.rows=rows;self.refresh(0)
+                    count=max(0,len(attachments)-1)
+                    self.status.set(f'ChurchTools-Ablauf lokal gespeichert · {count} Event-Anhänge')
+                    if warnings:mb.showwarning('Event-Anhänge','Nicht alle Anhänge konnten übernommen werden:\n\n'+'\n'.join(warnings),parent=w)
+                    w.destroy()
+                if with_files:
+                    background(lambda:import_event_attachments(client,event['id'],self.data_home,self.import_image,import_presentation),finish)
+                    info.set('Event-Anhänge werden heruntergeladen und vorbereitet …')
+                else:finish(([],[]))
             background(lambda:client.agenda(event['id']),loaded,missing_agenda=True)
+        include_files=tk.BooleanVar(master=w,value=True)
+        ttk.Checkbutton(f,text='Event-Anhänge mit importieren (am Ende des Ablaufs)',variable=include_files).pack(anchor='w',pady=(12,0))
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
         ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
