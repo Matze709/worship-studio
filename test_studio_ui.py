@@ -76,6 +76,20 @@ class StudioFeatures(unittest.TestCase):
             self.assertEqual(plan_row_colors(p,'song',error=True)[:3],(p['danger'],p['red'],p['red']))
             self.assertEqual(plan_row_colors(p,'combination')[0],p['combo'])
             self.assertIsNone(plan_row_colors(p,'bible_reference')[0])
+    def test_event_attachment_colors(self):
+        from workspace_style import plan_content_kind, plan_row_colors
+        for mode in ('light','dark'):
+            p=palette(mode)
+            for kind in ('image','presentation'):
+                row={'kind':kind,'churchtools_attachment':True}
+                color_kind=plan_content_kind(row)
+                self.assertEqual(color_kind,'event_attachment')
+                self.assertEqual(plan_content_kind({'kind':kind}),kind)
+                normal=plan_row_colors(p,color_kind)
+                self.assertNotEqual(normal[0],plan_row_colors(p,kind)[0])
+                self.assertNotEqual(normal[0],plan_row_colors(p,color_kind,selected=True)[0])
+                self.assertEqual(plan_row_colors(p,color_kind,error=True)[0],p['danger'])
+
     def test_shared_slide_geometry(self):
         from slide_layout import slide_rect
         self.assertEqual(slide_rect(0,0,960,540),(0,0,960,540))
