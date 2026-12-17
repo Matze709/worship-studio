@@ -51,7 +51,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-Setup-0.17.2-Windows-x64
+          name: Worship-Studio-Setup-0.17.3-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 3
@@ -94,7 +94,7 @@ jobs:
           cmp assets/WorshipStudio.icns "$APP/Contents/Resources/WorshipStudio.icns"
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien lokal importieren' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.2' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.3' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -103,7 +103,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.2-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.3-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -113,7 +113,7 @@ jobs:
           hdiutil verify "$DMG"
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-0.17.2-macOS-${{ matrix.arch }}
+          name: Worship-Studio-0.17.3-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 3
@@ -134,9 +134,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.2-preview
+          tag=v0.17.3-preview
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Preview already exists; refusing to overwrite immutable version."
             exit 1
           fi
-          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.2 Preview" --notes "ChurchTools import redesign, missing agenda handling, license settings and countdown previews. Test version."
+          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.3 Preview" --notes "ChurchTools import redesign, missing agenda handling, license settings and countdown previews. Test version."
