@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: Worship Studio 0.17.6 – Bibelübersetzungen korrigiert
+run-name: Worship Studio 0.17.6 – getestete Bibelmodul-Korrektur
 on:
   push:
     branches: [feature/license-management]
