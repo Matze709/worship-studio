@@ -1133,7 +1133,9 @@ class App(StudioUI):
             self.sync_song_live_monitors(prepared,active)
             self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
-        elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg,deadline=self.countdown_deadline(row))
+        elif row['kind']=='countdown':
+            self.live_countdown_row=row
+            self.start_timer(int(row['seconds']),active,bg,fg,deadline=self.countdown_deadline(row))
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         sel=self.parts.curselection()
