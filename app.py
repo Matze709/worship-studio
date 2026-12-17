@@ -864,13 +864,14 @@ class App(StudioUI):
                 self.record_undo('Bildregie geändert: '+row.get('title',''))
                 if mapping:row['image_direction']=mapping
                 else:row.pop('image_direction',None)
-                self.autosave();self.list.schedule();self.preview_slide()
+                self.autosave();self.list.schedule();self.parts.schedule();self.preview_slide()
             w.destroy()
         ttk.Button(footer,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
 
     def slide_payload(self,row,head,body,bg,fg,output,index):
-        show=slide_heading(row['kind'],self.override.get(),self.headers[output].get())
+        header=self.headers.get(output)
+        show=slide_heading(row['kind'],self.override.get(),header.get() if header is not None else output=='Stage')
         footer=''
         if output=='Stage' and row['kind']=='song' and index+1<len(self.slides):
             nh,nt=self.slides[index+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
