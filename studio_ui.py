@@ -313,14 +313,19 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=0,column=0,sticky='w',pady=(0,10))
         self.live_frame=tk.Frame(monitor,bg=p['edge'],padx=3,pady=3);self.live_frame.grid(row=1,column=0,sticky='nsew')
         self.live=SlideSurface(self.live_frame,preview=True,width=245,height=115);self.live.pack(fill='both',expand=True);self.live.clear()
-        self.live_status_label=tk.Label(monitor,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.grid(row=2,column=0,sticky='ew',pady=(7,12))
-        tk.Label(monitor,text='VORSCHAU',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
+        live_info=tk.Frame(monitor,bg=PANEL);live_info.grid(row=2,column=0,sticky='ew',pady=(7,12))
+        self.live_status_label=tk.Label(live_info,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.pack(anchor='w')
+        self.live_format_text=tk.StringVar(master=self.r,value='')
+        tk.Label(live_info,textvariable=self.live_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
+        self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
+        tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
         self.preview_frame=tk.Frame(monitor,bg=PANEL);self.preview_frame.grid(row=4,column=0,sticky='nsew')
         self.preview=SlideSurface(self.preview_frame,preview=True,width=240,height=95);self.preview.pack(fill='both',expand=True);self.preview.clear('Vorschau')
         self.direction_panels={}
+        self.stage_format_text=tk.StringVar(master=self.r,value='Stagemonitor')
         for key,parent in [('live',self.live_frame),('preview',self.preview_frame)]:
             panel=tk.Frame(parent,bg=PANEL)
-            tk.Label(panel,text='Stagemonitor',bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+            tk.Label(panel,textvariable=self.stage_format_text,bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold'),wraplength=155,justify='left').pack(anchor='w')
             surface=SlideSurface(panel,preview=True,width=120,height=75);surface.pack(fill='both',expand=True);surface.clear()
             self.direction_panels[key]=(panel,surface)
         self.direction_live=False
@@ -424,7 +429,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         p=self.ui_palette
         # Recolor operator widgets in place; never rebuild or touch output surfaces.
         def recolor(widget):
-            if isinstance(widget,(tk.Toplevel,SlideSurface)):return
+            if isinstance(widget,tk.Toplevel):return
+            if isinstance(widget,SlideSurface):
+                if widget.preview_mode:widget.draw()
+                return
             if not isinstance(widget,ttk.Widget):
                 changes={}
                 for option in ('background','foreground','activebackground','activeforeground',
