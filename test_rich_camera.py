@@ -18,6 +18,13 @@ class RichCameraTests(unittest.TestCase):
         self.assertEqual(runs[1]['size'],32)
         self.assertEqual(normalize_runs(json.loads(json.dumps(runs))),runs)
         self.assertEqual(normalize_runs(None,'Alt')[0]['text'],'Alt')
+    def test_underline_runs_preserved(self):
+        runs=normalize_runs([{'text':'Unterstrichen','underline':True},{'text':' normal'},{'text':' kursiv','italic':True,'underline':True}])
+        self.assertEqual(len(runs),3)
+        self.assertTrue(runs[0]['underline'])
+        self.assertFalse(runs[1]['underline'])
+        self.assertTrue(runs[2]['italic'])
+        self.assertEqual(normalize_runs(json.loads(json.dumps(runs))),runs)
     def test_camera_remapping(self):
         saved={'name':'USB Camera','path':'device-a','index':0,'backend':700}
         devices=[dict(saved,index=3),dict(saved,path='device-b',index=0)]
