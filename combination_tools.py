@@ -137,8 +137,8 @@ def combination_slides(row,resolve_bible,section_key,format_timer):
         for key in song['order']:
             part=parts.get(section_key(key))
             if not part or not part['text'].strip():raise ValueError('Liedabschnitt fehlt: '+key)
-            lines=part['text'].splitlines()
-            slides.extend((part['label'],'\n'.join(lines[i:i+6])) for i in range(0,len(lines),6))
+            from importer import section_pages
+            slides.extend((part['label'],page) for page in section_pages(part['text']))
     elif kind=='bible_reference':slides=resolve_bible(content['reference'])
     elif kind=='countdown':
         seconds=int(content.get('seconds',0))
