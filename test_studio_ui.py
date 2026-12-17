@@ -308,6 +308,32 @@ class StudioFeatures(unittest.TestCase):
         self.assertEqual(palette('invalid'),light)
         light['bg']='changed'
         self.assertNotEqual(palette('light')['bg'],'changed')
+    def test_image_direction_tile_modes_and_inheritance(self):
+        from slide_browser import direction_tile_info
+        row={'kind':'song','image_direction':{'0':'/images/first.jpg','2':':black:','4':':lyrics:','6':'/images/second.jpg'}}
+        for index,expected in enumerate([
+            ('image','/images/first.jpg',False),
+            ('image','/images/first.jpg',True),
+            ('black',':black:',False),
+            ('black',':black:',True),
+            ('lyrics',':lyrics:',False),
+            ('lyrics',':lyrics:',True),
+            ('image','/images/second.jpg',False),
+        ]):
+            self.assertEqual(direction_tile_info(row,index),expected)
+        self.assertEqual(direction_tile_info({'image_direction':{'2':'/a.jpg'}},0),('lyrics','',False))
+    def test_direction_grid_geometry(self):
+        from slide_browser import direction_tile_rects
+        for width,target in ((600,200),(600,300),(150,300),(1200,200)):
+            cols,tile,normal=grid_metrics(width,target)
+            dcols,dtile,height=grid_metrics(width,target,True)
+            self.assertEqual((cols,tile),(dcols,dtile))
+            self.assertGreater(height,normal)
+            stage,beamer=direction_tile_rects(12,12,tile,height)
+            self.assertEqual(stage[2:],beamer[2:])
+            self.assertLess(stage[1]+stage[3],beamer[1])
+            self.assertLessEqual(beamer[1]+beamer[3],12+height-42)
+
     def test_grid_metrics(self):
         cols,tile,h=grid_metrics(600,175)
         self.assertEqual(cols,3)
