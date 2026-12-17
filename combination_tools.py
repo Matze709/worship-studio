@@ -289,10 +289,10 @@ class CombinationTools:
                     if key in row:value[key]=copy.deepcopy(row[key])
                     else:value.pop(key,None)
                 index=next(i for i,r in enumerate(self.rows) if r is row)
-                self.undo_rows=copy.deepcopy(self.rows)
+                self.record_undo('Kombination bearbeitet: '+row.get('title',''))
                 index=replace_combination_content(self.rows,row,b,value);self.refresh(index)
             else:
-                self.undo_rows=copy.deepcopy(self.rows)
+                self.record_undo('Ablaufpositionen kombiniert: '+row.get('title',''))
                 index=group_positions(self.rows,a,b,value);self.refresh(index)
             w.destroy()
         buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(8,0))
@@ -303,4 +303,4 @@ class CombinationTools:
         from tkinter import messagebox as mb
         if not mb.askyesno('Kombination auflösen','Nur die Kombination entfernen? Beide enthaltenen Positionen bleiben im Ablauf erhalten.',parent=self.r):return
         if not any(r is row for r in self.rows):return
-        self.undo_rows=copy.deepcopy(self.rows);index=release_combination(self.rows,row);self.refresh(index)
+        self.record_undo('Kombination aufgelöst: '+row.get('title',''));index=release_combination(self.rows,row);self.refresh(index)
