@@ -88,9 +88,12 @@ class StudioFeatures(unittest.TestCase):
         from workspace_style import plan_row_colors
         for mode in ('light','dark'):
             p=palette(mode)
-            kinds=('song','image','presentation')
+            kinds=('song','image','presentation','bible_reference','countdown')
             normal=[plan_row_colors(p,k) for k in kinds]
-            self.assertEqual(len({colors[0] for colors in normal}),3)
+            self.assertEqual(len({colors[0] for colors in normal}),len(kinds))
+            selected_colors=[plan_row_colors(p,k,selected=True) for k in kinds]
+            self.assertEqual(len({colors[0] for colors in selected_colors}),len(kinds))
+            self.assertTrue(all(active[0] not in {other[0] for other in normal} for active in selected_colors))
             for k,colors in zip(kinds,normal):
                 active=plan_row_colors(p,k,selected=True)
                 self.assertNotEqual(active[0],colors[0])
@@ -98,7 +101,9 @@ class StudioFeatures(unittest.TestCase):
                 self.assertEqual(active[3],p['accent'])
             self.assertEqual(plan_row_colors(p,'song',error=True)[:3],(p['danger'],p['red'],p['red']))
             self.assertEqual(plan_row_colors(p,'combination')[0],p['combo'])
-            self.assertIsNone(plan_row_colors(p,'bible_reference')[0])
+            self.assertIsNotNone(plan_row_colors(p,'bible_reference')[0])
+            self.assertIsNotNone(plan_row_colors(p,'countdown')[0])
+            self.assertEqual(plan_row_colors(p,'note',selected=True)[0],p['raised'])
     def test_event_attachment_heading_colors(self):
         from workspace_style import heading_colors
         for mode in ('light','dark'):
