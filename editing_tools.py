@@ -101,8 +101,8 @@ class EditingTools:
             band=tk.Frame(parent,bg=bg);band.pack(fill='x',pady=(4,2))
             tk.Frame(band,bg=p['red'] if danger else p['accent'],width=4).pack(side='left',fill='y')
             tk.Label(band,text=title.upper(),bg=bg,fg=p['red'] if danger else p['ink'],font=('TkDefaultFont',9,'bold'),anchor='w',padx=9,pady=4).pack(side='left',fill='x',expand=True)
-        if output_row is not None and len(self.output_profiles)<=4:
-            # Compact direct checkboxes; larger configurations use the scrollable picker.
+        if output_row is not None:
+            # The menu itself scrolls, so all outputs can use the direct checkboxes.
             section_header(frame,'Anzeige auf')
             section=tk.Frame(frame,bg=p['panel'],padx=17,pady=2);section.pack(fill='x')
             chosen=set(self.row_outputs(output_row))
@@ -117,15 +117,30 @@ class EditingTools:
             ttk.Checkbutton(section,text='Alle Ausgaben',variable=all_choice,command=all_changed).grid(row=1,column=0,columnspan=2,sticky='w')
             for j,profile in enumerate(self.output_profiles):
                 name=profile['name']
-                ttk.Checkbutton(section,text=name if len(name)<=24 else name[:23]+'…',variable=choices[profile['id']],command=persist).grid(row=2+j//2,column=j%2,sticky='w',padx=(0,8))
+                columns=2 if len(self.output_profiles)<=4 and all(len(p['name'])<=24 for p in self.output_profiles) else 1
+                ttk.Checkbutton(section,text=name,variable=choices[profile['id']],command=persist).grid(row=2+j//columns,column=j%columns,sticky='w',padx=(0,8))
             tk.Frame(frame,bg=p['edge'],height=1).pack(fill='x',padx=7,pady=3)
         rows=[];commands=[];current=[0];oldfocus=widget.focus_get()
-        def close():
+        pending={'pointer':None,'focus':None}
+        def cancel_pending():
+            for key,job in pending.items():
+                if job is not None:
+                    try:w.after_cancel(job)
+                    except tk.TclError:pass
+                    pending[key]=None
+        def close(restore_focus=True):
             if w.winfo_exists():
+                cancel_pending()
                 try:w.grab_release()
                 except tk.TclError:pass
                 w.destroy()
-                if oldfocus is not None and oldfocus.winfo_exists():oldfocus.focus_set()
+                if self.context_window is w:self.context_window=None
+                if restore_focus and oldfocus is not None and oldfocus.winfo_exists():oldfocus.focus_set()
+        def destroyed(e):
+            if e.widget is w:
+                cancel_pending()
+                if self.context_window is w:self.context_window=None
+        w.bind('<Destroy>',destroyed,add='+')
         def activate(i):
             current[0]=i
             for j,(label,fg) in enumerate(rows):
@@ -150,9 +165,34 @@ class EditingTools:
         if not rows:w.destroy();return 'break'
         def step(d):
             activate((current[0]+d)%len(rows));return 'break'
+        def inside(x,y):
+            return w.winfo_rootx()<=x<w.winfo_rootx()+w.winfo_width() and w.winfo_rooty()<=y<w.winfo_rooty()+w.winfo_height()
         def outside(e):
-            if not (w.winfo_rootx()<=e.x_root<w.winfo_rootx()+w.winfo_width() and w.winfo_rooty()<=e.y_root<w.winfo_rooty()+w.winfo_height()):close();return 'break'
-        w.bind('<ButtonPress-1>',outside);w.bind('<ButtonPress-3>',outside)
+            if not inside(e.x_root,e.y_root):close(False);return 'break'
+        for button in (1,2,3):w.bind(f'<ButtonPress-{button}>',outside)
+        def focus_check():
+            pending['focus']=None
+            if not w.winfo_exists():return
+            focused=w.focus_displayof()
+            if focused is None or focused.winfo_toplevel()!=w:close(False)
+        def focus_out(e):
+            if pending['focus'] is None:pending['focus']=w.after(100,focus_check)
+        w.bind('<FocusOut>',focus_out,add='+')
+        # Allow brief excursions across menu edges and keep keyboard navigation usable.
+        import time
+        pointer_start=[None];seen_inside=[False];outside_since=[None]
+        def watch_pointer():
+            pending['pointer']=None
+            if not w.winfo_exists():return
+            point=w.winfo_pointerxy()
+            if inside(*point):
+                seen_inside[0]=True;outside_since[0]=None
+            elif seen_inside[0] or point!=pointer_start[0]:
+                now=time.monotonic()
+                if outside_since[0] is None:outside_since[0]=now
+                elif now-outside_since[0]>=0.45:
+                    close(False);return
+            pending['pointer']=w.after(100,watch_pointer)
         w.bind('<Escape>',lambda e:close());w.bind('<Up>',lambda e:step(-1));w.bind('<Down>',lambda e:step(1))
         w.bind('<Return>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]));w.bind('<space>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]))
         def wheel(e):
@@ -175,13 +215,14 @@ class EditingTools:
         y=max(w.winfo_vrooty(),min(y,w.winfo_vrooty()+w.winfo_vrootheight()-w.winfo_reqheight()-6))
         w.geometry(f'+{max(0,x)}+{max(0,y)}')
         w.deiconify();w.lift();w.update_idletasks();w.grab_set();w.focus_force();activate(0)
+        pointer_start[0]=w.winfo_pointerxy()
+        pending['pointer']=w.after(100,watch_pointer)
         return 'break'
 
     def context_selected(self,event,widget=None):
         i=self.idx();items=[]
         row=self.rows[i] if i is not None else None
         if row is not None:
-            items.append(('Ausgaben','Anzeige auf …',lambda:self.output_picker(row)))
             if row.get('kind') in VISUAL|TEXT:items.append(('Kombination','Mit anderer Ablaufposition kombinieren …',lambda:self.combination_dialog(row)))
             elif row.get('kind')=='combination':
                 items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
