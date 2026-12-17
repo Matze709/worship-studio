@@ -260,7 +260,15 @@ class PlanBrowser(tk.Frame):
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
-            c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else fg if combination or row.get('kind') in p['plan_colors'] else p['muted'],font=self.meta_font)
+            if row.get('kind')=='song' and row.get('image_direction') and not error and not row.get('warning'):
+                left=40+indent
+                label=ellipsis(desc,self.meta_font,max(0,w-left-38))
+                if label:
+                    right=left+self.meta_font.measure(label)+12
+                    rounded(c,left-3,y+27,right,y+47,5,fill='#086C73',outline='')
+                    c.create_text(left+3,y+37,text=label,anchor='w',fill='#FFFFFF',font=self.meta_font)
+            else:
+                c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else fg if combination or row.get('kind') in p['plan_colors'] else p['muted'],font=self.meta_font)
             draw_hint(40+indent)
             if children:
                 left=18+indent
