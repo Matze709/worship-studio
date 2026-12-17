@@ -124,7 +124,11 @@ def normalize_plan_songs(rows):
             normalize_plan_songs([child for k in ('visual','content') if isinstance((child:=row.get(k)),dict)])
 
 def song(data):
-    text=decode(data); blocks=re.split(r'^---\s*$',text,flags=re.M); meta={}
+    text=decode(data); meta={}
+    # The first separator introduces the lyric body; subsequent double
+    # dashes can indicate either a named section or a slide break.
+    first=re.search(r'^[ \t]*-{2,3}[ \t]*\r?$',text,flags=re.M)
+    blocks=[text] if first is None else [text[:first.start()]]+re.split(r'^[ \t]*---[ \t]*\r?$',text[first.end():],flags=re.M)
     for line in blocks[0].splitlines():
         if line.startswith('#') and '=' in line:
             k,v=line[1:].split('=',1); meta[k]=v
