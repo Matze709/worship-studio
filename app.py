@@ -564,6 +564,14 @@ class App(StudioUI):
                 self.record_undo('Präsentationsdesign / Überschrift geändert: '+row.get('title',''));row.update(changes);self.autosave()
         self.preview_slide();self.parts.schedule()
     def select(self,e=None):
+        editor=getattr(self,'inline_note_editor',None)
+        idx=self.idx();next_row=self.rows[idx] if idx is not None and 0<=idx<len(self.rows) else None
+        if editor is not None:
+            if not editor.confirm_switch(next_row):
+                previous=next((i for i,row in enumerate(self.rows) if row is editor.row),None)
+                if previous is not None:self.list.selection_set(previous);self.list.see(previous)
+                return
+            editor.select_row(next_row)
         self.direction_monitor_layout('preview',False)
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
         self.update_bible_editor(self.rows[i] if i is not None else None)
@@ -1464,6 +1472,8 @@ class App(StudioUI):
                     'Möchtest du Worship Studio wirklich beenden?\n\nAlle geöffneten Ausgabefenster werden geschlossen. Der aktuelle Ablauf und die Einstellungen werden automatisch gespeichert.',
                     icon=mb.WARNING,default=mb.CANCEL,parent=self.r):
                 return False
+            editor=getattr(self,'inline_note_editor',None)
+            if editor is not None and not editor.confirm_switch(None):return False
             try:
                 self.autosave()
                 for n,(window,_) in self.windows.items():self.remember_manual_output_geometry(n,window)
