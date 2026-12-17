@@ -17,13 +17,56 @@ class ChurchTools:
         self.base='https://'+u.netloc+'/api'
         self.token=token.strip()
         if not self.token:raise ValueError('Login-Token fehlt.')
-    def get(self,path):
+    def get_response(self,path):
         req=urllib.request.Request(self.base+path,headers={'Authorization':'Login '+self.token,'Accept':'application/json'})
         opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
         with opener.open(req,timeout=15) as response:
             raw=response.read(10*1024*1024+1)
         if len(raw)>10*1024*1024:raise ValueError('ChurchTools-Antwort zu groß.')
-        return json.loads(raw)['data']
+        return json.loads(raw)
+    def get(self,path):
+        return self.get_response(path)['data']
+    def songs(self):
+        result=[];seen=set()
+        for page in range(1,201):
+            response=self.get_response('/songs?'+urllib.parse.urlencode({'page':page,'limit':100}))
+            items=response.get('data')
+            if not isinstance(items,list):raise ValueError('Ungültige ChurchTools-Liederliste.')
+            if not items:return result
+            count=0
+            for item in items:
+                if not isinstance(item,dict) or item.get('id') is None:continue
+                key=str(item['id'])
+                if key in seen:continue
+                seen.add(key);result.append(item);count+=1
+            if not count:raise ValueError('ChurchTools wiederholt eine Ergebnisseite.')
+            pagination=(response.get('meta') or {}).get('pagination') or {}
+            last=pagination.get('lastPage') or pagination.get('totalPages')
+            if last is not None and page>=int(last):return result
+        raise ValueError('ChurchTools-Liederliste überschreitet das Seitenlimit.')
+
+    def song_files(self,item):
+        files=[]
+        arrangements=item.get('arrangements') or []
+        if not isinstance(arrangements,list):arrangements=[]
+        sources=[('song',item.get('id'),'Lied')]
+        sources.extend(('song_arrangement',a.get('id'),str(a.get('name') or 'Arrangement')) for a in arrangements if isinstance(a,dict))
+        seen=set()
+        for domain,identifier,label in sources:
+            if identifier is None:continue
+            try:data=self.get('/files/'+domain+'/'+str(int(identifier)))
+            except urllib.error.HTTPError as exc:
+                if exc.code in (403,404):continue
+                raise
+            if not isinstance(data,list):continue
+            for file in data:
+                if not isinstance(file,dict):continue
+                name=str(file.get('filename') or file.get('fileName') or file.get('name') or '')
+                url=file.get('fileUrl') or file.get('url')
+                if name.lower().endswith('.sng') and isinstance(url,str) and url not in seen:
+                    seen.add(url);files.append((label+' · '+name,url))
+        return files
+
     def events(self):
         today=datetime.date.today()
         data=self.get('/events?'+urllib.parse.urlencode({'from':today.isoformat(),'to':(today+datetime.timedelta(days=60)).isoformat()}))
