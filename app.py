@@ -443,6 +443,8 @@ class App(StudioUI):
                 if with_sermon and data.get('_sermon_warning'):sermon_warnings.append(data['_sermon_warning'])
                 rows=agenda_rows(data,lookup,book_aliases=ALIASES if with_sermon else None,versions=installed_versions(self.db),sermon_warnings=sermon_warnings)
                 for row in rows:
+                    if row.get('churchtools_origin'):row['churchtools_origin']['base']=client.base
+                for row in rows:
                     if row.get('kind')=='bible_reference':
                         try:self.resolve_bible(row['reference'])
                         except ValueError:sermon_warnings.append('Bibelstelle nicht verfügbar: '+row['reference'])
@@ -1628,7 +1630,11 @@ class App(StudioUI):
                     def work():
                         with tempfile.TemporaryDirectory() as temp:
                             dest=Path(temp)/'song.sng';connection.download_file(url,dest,limit=4*1024*1024)
-                            parsed=song(dest.read_bytes())
+                            raw=dest.read_bytes();parsed=song(raw)
+                            origin=getattr(connection,'song_file_origins',{}).get((int(item['id']),url))
+                            if origin:
+                                from churchtools_writeback import digest
+                                parsed['churchtools_origin']=dict(origin,sha256=digest(raw))
                             if not any(x.get('text','').strip() for x in parsed.get('sections',[])):raise ValueError('Kein Liedtext')
                             parsed['metadata'].setdefault('Title',title);return parsed
                     def loaded(parsed):
@@ -1662,7 +1668,13 @@ class App(StudioUI):
                 self.append({'title':title,'kind':'song','song':parsed});w.destroy()
             get_song(done)
         def edit():
-            get_song(lambda title,parsed:self.edit_existing(library_song=parsed,on_saved=refresh))
+            def opened(title,parsed):
+                key=current_key()
+                def updated(result):
+                    if key is not None:cache[key]=result;file_options.pop(key,None)
+                    refresh()
+                self.edit_existing(library_song=parsed,on_saved=refresh,on_result=updated)
+            get_song(opened)
         def context(e):
             if getattr(e,'type',None)!=tk.EventType.KeyPress:
                 item=table.identify_row(e.y)
