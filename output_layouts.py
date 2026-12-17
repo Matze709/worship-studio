@@ -3,7 +3,7 @@ import math
 import re
 from datetime import datetime
 
-DEFAULT_CLOCK={'enabled':False,'x':0.87,'y':0.08,'size':42,'color':'#FFFFFF','background':True,'seconds':False,'auto_open':False}
+DEFAULT_CLOCK={'enabled':False,'x':0.87,'y':0.08,'size':42,'color':'#FFFFFF','background':False,'seconds':False,'auto_open':False,'background_version':1}
 def clock_layout(raw=None):
     raw=raw if isinstance(raw,dict) else {}
     result=dict(DEFAULT_CLOCK)
@@ -22,7 +22,15 @@ def clock_layout(raw=None):
 def clock_layouts(cfg,ids):
     raw=cfg.get('output_layouts',{})
     raw=raw if isinstance(raw,dict) else {}
-    return {n:clock_layout(raw.get(n)) for n in ids}
+    layouts={}
+    for n in ids:
+        saved=raw.get(n)
+        if isinstance(saved,dict) and saved.get('background_version')!=1:
+            # Previous versions defaulted to an opaque black rectangle.
+            # Switch those layouts to transparent once, preserving other settings.
+            saved=dict(saved,background=False)
+        layouts[n]=clock_layout(saved)
+    return layouts
 
 def clock_visual_signature(raw):
     layout=clock_layout(raw)
@@ -83,7 +91,7 @@ def open_clock_layout_dialog(app):
     ttk.Checkbutton(left,text='Beispielinhalt anzeigen',variable=sample,command=lambda:paint()).pack(anchor='w',pady=6)
     ttk.Checkbutton(right,text='Uhrzeit immer anzeigen',variable=enabled,command=lambda:change()).pack(anchor='w',pady=4)
     ttk.Checkbutton(right,text='Sekunden anzeigen',variable=seconds,command=lambda:change()).pack(anchor='w',pady=4)
-    ttk.Checkbutton(right,text='Schwarzer Uhr-Hintergrund',variable=background,command=lambda:change()).pack(anchor='w',pady=4)
+    ttk.Checkbutton(right,text='Schwarzen Hintergrund optional einblenden',variable=background,command=lambda:change()).pack(anchor='w',pady=4)
     ttk.Checkbutton(right,text='Beim Programmstart öffnen*',variable=auto_open,command=lambda:change()).pack(anchor='w',pady=4)
     for label,var,lo,hi in [('Horizontal',xpos,0,100),('Vertikal',ypos,0,100),('Schriftgröße',size,12,180)]:
         row=ttk.Frame(right);row.pack(fill='x',pady=(8,0))
@@ -108,8 +116,8 @@ def open_clock_layout_dialog(app):
         rect=slide_rect(0,0,canvas.winfo_width(),canvas.winfo_height())
         x,y,cw,ch=rect
         if cw<10 or ch<10:return
-        canvas.create_rectangle(x,y,x+cw,y+ch,fill='#142B35' if sample.get() else '#000000',outline='#344951')
-        if sample.get():canvas.create_text(x+cw/2,y+ch/2,text='Beispiel · Präsentation',fill='#FFFFFF',font=('TkDefaultFont',max(9,int(cw/32))),width=cw*.85)
+        canvas.create_rectangle(x,y,x+cw,y+ch,fill=app.bg.get() if sample.get() else '#000000',outline='#344951')
+        if sample.get():canvas.create_text(x+cw/2,y+ch/2,text='Beispiel · Präsentation',fill=app.fg.get(),font=('TkDefaultFont',max(9,int(cw/32))),width=cw*.85)
         draw_clock(canvas,values(),rect)
     def change():
         if loading[0]:return
