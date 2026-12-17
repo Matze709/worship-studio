@@ -262,7 +262,9 @@ class PlanBrowser(tk.Frame):
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
             if row.get('kind')=='song' and row.get('image_direction') and not error and not row.get('warning'):
                 left=40+indent
-                label=ellipsis('Bildregie',self.meta_font,max(0,w-left-38))
+                c.create_text(left,y+37,text='Lied',anchor='w',fill=fg,font=self.meta_font)
+                left+=self.meta_font.measure('Lied')+12
+                label=ellipsis('Bildregie aktiv',self.meta_font,max(0,w-left-38))
                 if label:
                     right=left+self.meta_font.measure(label)+12
                     rounded(c,left-3,y+27,right,y+47,5,fill='#086C73',outline='')
