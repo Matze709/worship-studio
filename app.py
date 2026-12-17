@@ -174,7 +174,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
