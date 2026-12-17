@@ -6,7 +6,7 @@ import tkinter as tk
 from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb, filedialog as fd
 from pathlib import Path
-from importer import song
+from importer import song, normalize_song_sections
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
 SECTION_NAMES={'verse':'Vers / Strophe','chorus':'Refrain / Chorus','bridge':'Bridge','prechorus':'Pre-Chorus','intro':'Intro','outro':'Outro / Schluss','other':'Sonstige'}
@@ -61,7 +61,7 @@ def validate_song(original, metadata, sections, order, key):
     result['order']=[seen[key(x)] for x in order]
     result['metadata']['VerseOrder']=','.join(result['order'])
     result.pop('warnings',None)
-    return result
+    return normalize_song_sections(result)
 
 def bind_context(widget, callback):
     widget.bind('<Button-3>',callback)
@@ -301,7 +301,7 @@ class EditingTools:
         """Edit an independent draft; commit only after validation."""
         source=row.get('song') if row is not None else library_song
         if not source:return
-        original=copy.deepcopy(source)
+        original=copy.deepcopy(normalize_song_sections(source))
         sections=copy.deepcopy(original.get('sections',[]))
         order=list(original.get('order',[]))
         w=self.dialog_window('Liedtext und Reihenfolge bearbeiten','Liedabschnitte, Text, Metadaten und Abspielreihenfolge individuell anpassen.',(1040,780))
