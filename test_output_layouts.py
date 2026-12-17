@@ -32,6 +32,54 @@ class OutputLayoutTests(unittest.TestCase):
         layout=clock_layout({'x':.25,'y':.75})
         self.assertEqual(clock_position(layout,(0,0,960,540),100,50),(240,405))
         self.assertEqual(clock_position(layout,(0,0,1920,1080),200,100),(480,810))
+    def test_shared_next_slide_layout_and_text(self):
+        from output_layouts import next_slide_layout,next_slide_payload,next_slide_text
+        slides=[('Vers 1','Aktuell'),('Refrain','Erste Zeile\nZweite Zeile')]
+        layout=next_slide_layout({'x':.25,'y':.8,'size':36,'color':'#FFCC00','background':True,'background_color':'#123456'})
+        self.assertEqual(next_slide_layout(json.loads(json.dumps(layout))),layout)
+        footer=next_slide_payload(slides,0,layout)
+        self.assertEqual(next_slide_text(footer),'ALS NÄCHSTES · Refrain\nErste Zeile')
+        self.assertEqual(next_slide_text(dict(footer,layout=dict(layout,full_text=True))),'ALS NÄCHSTES · Refrain\nErste Zeile\nZweite Zeile')
+        self.assertEqual(next_slide_text(dict(footer,layout=dict(layout,enabled=False))),'')
+        self.assertEqual(next_slide_payload(slides,1,layout),'')
+        self.assertEqual(next_slide_layout({'x':-1,'y':2,'size':999,'color':'bad'})['size'],90)
+    def test_next_slide_payload_same_for_all_outputs(self):
+        from unittest.mock import Mock
+        from app import App
+        a=Mock()
+        a.cfg={'next_slide_layout':{'enabled':True,'size':32}}
+        a.headers={}
+        a.override.get.return_value='Aus'
+        a.font.get.return_value='Arial'
+        a.slide_size.return_value=48
+        a.slides=[('Vers 1','Aktuell'),('Vers 2','Weiter\nNoch eine Zeile')]
+        payloads=[App.slide_payload(a,{'kind':'song'},'Vers 1','Aktuell','#000000','#FFFFFF',n,0)
+                  for n in ('Beamer','Stage','Foyer')]
+        self.assertEqual(payloads[0],payloads[1])
+        self.assertEqual(payloads[1],payloads[2])
+        self.assertEqual(payloads[0][-1]['layout']['size'],32)
+        self.assertEqual(App.slide_payload(a,{'kind':'note'},'','Notiz','#000000','#FFFFFF','Stage',0)[-1],'')
+    def test_next_slide_canvas_visibility(self):
+        import tkinter as tk
+        from studio_ui import SlideSurface
+        from output_layouts import next_slide_payload
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('640x480')
+            surface=SlideSurface(root);surface.pack(fill='both',expand=True)
+            root.update_idletasks()
+            slides=[('Vers 1','Aktuell'),('Vers 2','Weiter')]
+            footer=next_slide_payload(slides,0,{'background':True,'background_color':'#123456'})
+            surface.text_slide('Vers 1','Aktuell','#000000','#FFFFFF',footer=footer)
+            items=surface.find_withtag('next-slide-preview')
+            self.assertTrue(items)
+            self.assertEqual(surface.itemcget(items[0],'fill'),'#123456')
+            surface.text_slide('Vers 1','Aktuell','#000000','#FFFFFF',footer=dict(footer,layout={'enabled':False}))
+            self.assertFalse(surface.find_withtag('next-slide-preview'))
+            surface.clear()
+            self.assertFalse(surface.find_withtag('next-slide-preview'))
+        finally:root.destroy()
     def test_clock_survives_black_and_image(self):
         import tkinter as tk
         from studio_ui import SlideSurface
