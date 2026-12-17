@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.6 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.7 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -144,7 +144,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.17.6 – Testversion')
+        r.title('Worship Studio 0.17.7 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
