@@ -4,7 +4,7 @@ import os
 import re
 import unicodedata
 from pathlib import Path
-from importer import song
+from importer import song, normalize_song_sections
 
 def init_folder_index(db):
     with db:
@@ -90,7 +90,7 @@ def recover_missing_songs(db,folder,rows):
             continue
         if not candidates:continue
         path,_,data=candidates[0]
-        item=json.loads(data)
+        item=normalize_song_sections(json.loads(data))
         if not item.get('sections') or not any(p['text'].strip() for p in item['sections']):continue
         row['song']=item
         row['resolved_file']=str(Path(folder)/path)
