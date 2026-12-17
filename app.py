@@ -375,12 +375,19 @@ class App(StudioUI):
         def take():
             if busy or selected is None or client is None:return
             event=events[selected]
-            with_files=include_files.get()
+            with_files=include_files.get();with_sermon=include_sermon.get()
             def loaded(data):
                 def lookup(title):
                     found=self.db.execute('SELECT data FROM songs WHERE title=?',(title,)).fetchone()
                     return json.loads(found[0]) if found else None
-                rows=agenda_rows(data,lookup)
+                sermon_warnings=[]
+                if with_sermon and data.get('_sermon_warning'):sermon_warnings.append(data['_sermon_warning'])
+                rows=agenda_rows(data,lookup,book_aliases=ALIASES if with_sermon else None,versions=installed_versions(self.db),sermon_warnings=sermon_warnings)
+                for row in rows:
+                    if row.get('kind')=='bible_reference':
+                        try:self.resolve_bible(row['reference'])
+                        except ValueError:sermon_warnings.append('Bibelstelle nicht verfügbar: '+row['reference'])
+                if sermon_warnings:mb.showwarning('Bibelstellen aus ChurchTools','\n'.join(dict.fromkeys(sermon_warnings)),parent=w)
                 preview='\\n'.join(r['title'] for r in rows[:20])
                 if not mb.askyesno('Ablauf übernehmen',f'{len(rows)} Positionen ersetzen den aktuellen Ablauf.\\n\\n'+preview,parent=w):info.set('Import abgebrochen');return
                 if self.cfg.get('song_folder'):
@@ -401,7 +408,9 @@ class App(StudioUI):
                     background(lambda:import_event_attachments(client,event['id'],self.data_home,self.import_image,import_presentation),finish)
                     info.set('Event-Anhänge werden heruntergeladen und vorbereitet …')
                 else:finish(([],[]))
-            background(lambda:client.agenda(event['id']),loaded,missing_agenda=True)
+            background(lambda:client.agenda_with_sermon(event['id']) if with_sermon else client.agenda(event['id']),loaded,missing_agenda=True)
+        include_sermon=tk.BooleanVar(master=w,value=True)
+        ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,0))
         include_files=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Event-Anhänge mit importieren (am Ende des Ablaufs)',variable=include_files).pack(anchor='w',pady=(12,0))
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
