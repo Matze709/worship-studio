@@ -65,7 +65,7 @@ class CameraTools:
             if row is None:self.append(value)
             else:
                 i=next(i for i,r in enumerate(self.rows) if r is row)
-                self.undo_rows=copy.deepcopy(self.rows);self.rows[i]=value;self.refresh(i)
+                self.record_undo('Kamera geändert: '+row.get('title',''));self.rows[i]=value;self.refresh(i)
             w.destroy()
         def local():
             i=combo.current()
