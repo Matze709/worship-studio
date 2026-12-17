@@ -31,6 +31,35 @@ class ChurchTools:
     def agenda(self,event_id):
         return self.get('/events/'+str(int(event_id))+'/agenda')
 
+    def event_files(self,event_id):
+        files=self.get('/files/service/'+str(int(event_id)))
+        if not isinstance(files,list):raise ValueError('Unerwartete Antwort für Event-Anhänge.')
+        return files
+
+    def download_file(self,url,destination,limit=50*1024*1024):
+        # File URLs can also be arbitrary external links. Never forward the login
+        # token to other hosts, follow redirects, or execute remote content.
+        origin=urllib.parse.urlsplit(self.base)
+        target=urllib.parse.urlsplit(urllib.parse.urljoin(self.base+'/',url))
+        if (target.scheme,target.hostname,target.port or 443)!=(origin.scheme,origin.hostname,origin.port or 443) or target.username or target.password:
+            raise ValueError('Externer Link wird nicht automatisch heruntergeladen.')
+        req=urllib.request.Request(target.geturl(),headers={'Authorization':'Login '+self.token,'Accept':'*/*'})
+        opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
+        total=0
+        with opener.open(req,timeout=30) as response:
+            size=response.headers.get('Content-Length')
+            if size and int(size)>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
+            with open(destination,'wb') as out:
+                while True:
+                    chunk=response.read(65536)
+                    if not chunk:break
+                    total+=len(chunk)
+                    if total>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
+                    out.write(chunk)
+        if not total:raise ValueError('Datei ist leer.')
+        return total
+
+
 def agenda_rows(agenda,lookup=lambda title:None):
     rows=[]
     for item in agenda['items']:
