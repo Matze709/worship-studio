@@ -37,27 +37,57 @@ class ChurchTools:
         return files
 
     def download_file(self,url,destination,limit=50*1024*1024):
-        # File URLs can also be arbitrary external links. Never forward the login
-        # token to other hosts, follow redirects, or execute remote content.
+        import http.cookiejar
+        from urllib.error import HTTPError
         origin=urllib.parse.urlsplit(self.base)
-        target=urllib.parse.urlsplit(urllib.parse.urljoin(self.base+'/',url))
-        if (target.scheme,target.hostname,target.port or 443)!=(origin.scheme,origin.hostname,origin.port or 443) or target.username or target.password:
-            raise ValueError('Externer Link wird nicht automatisch heruntergeladen.')
-        req=urllib.request.Request(target.geturl(),headers={'Authorization':'Login '+self.token,'Accept':'*/*'})
-        opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
-        total=0
-        with opener.open(req,timeout=30) as response:
-            size=response.headers.get('Content-Length')
-            if size and int(size)>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
-            with open(destination,'wb') as out:
-                while True:
-                    chunk=response.read(65536)
-                    if not chunk:break
-                    total+=len(chunk)
-                    if total>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
-                    out.write(chunk)
-        if not total:raise ValueError('Datei ist leer.')
-        return total
+        root=urllib.parse.urlunsplit((origin.scheme,origin.netloc,'/','',''))
+        def checked(url,base):
+            target=urllib.parse.urlsplit(urllib.parse.urljoin(base,url))
+            if (target.scheme,target.hostname,target.port or 443)!=(origin.scheme,origin.hostname,origin.port or 443) or target.username or target.password:
+                raise ValueError('Externer Download oder Weiterleitung blockiert.')
+            return target.geturl()
+        target=checked(url,root)
+        cookies=http.cookiejar.CookieJar()
+        opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(cookies),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
+        def request(url,accept):
+            for _ in range(6):
+                req=urllib.request.Request(url,headers={'Authorization':'Login '+self.token,'Accept':accept})
+                try:return opener.open(req,timeout=30)
+                except HTTPError as exc:
+                    if exc.code not in (301,302,303,307,308):raise
+                    location=exc.headers.get('Location');exc.close()
+                    if not location:raise ValueError('Weiterleitung ohne Ziel.')
+                    url=checked(location,url)
+            raise ValueError('Zu viele Weiterleitungen.')
+        # Legacy file downloads can require a session even though REST calls do not.
+        def establish_session():
+            with request(self.base+'/whoami?with_session=true','application/json') as response:
+                response.read(1024*1024)
+        def transfer():
+            total=0
+            with request(target,'*/*') as response:
+                content_type=response.headers.get('Content-Type','').lower()
+                if 'text/html' in content_type or 'application/json' in content_type:
+                    raise ValueError('Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.')
+                size=response.headers.get('Content-Length')
+                if size and int(size)>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
+                with open(destination,'wb') as out:
+                    while True:
+                        chunk=response.read(65536)
+                        if not chunk:break
+                        total+=len(chunk)
+                        if total>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
+                        out.write(chunk)
+            if not total:raise ValueError('Datei ist leer.')
+            return total
+        try:return transfer()
+        except HTTPError as exc:
+            if exc.code not in (401,403):raise
+            exc.close()
+        except ValueError as exc:
+            if 'Anmelde- oder Fehlerseite' not in str(exc):raise
+        establish_session()
+        return transfer()
 
 
 IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
@@ -122,8 +152,13 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
                     row.update(title=title,source_name=name)
                 row['churchtools_attachment']=True
                 rows.append(row)
-        except Exception:
-            warnings.append(name+': Download oder Import fehlgeschlagen.')
+        except Exception as exc:
+            from urllib.error import HTTPError,URLError
+            if isinstance(exc,HTTPError):detail=f'HTTP {exc.code} (Download verweigert oder Datei nicht erreichbar)'
+            elif isinstance(exc,URLError):detail='Netzwerk- oder TLS-Fehler'
+            elif isinstance(exc,ValueError) and str(exc) in ('Externer Download oder Weiterleitung blockiert.','Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.','Datei überschreitet das Downloadlimit.','Datei ist leer.','Zu viele Weiterleitungen.','Weiterleitung ohne Ziel.'):detail=str(exc)
+            else:detail='Datei konnte nicht verarbeitet werden ('+type(exc).__name__+')'
+            warnings.append(name+': '+detail)
     if rows:
         rows.insert(0,{'kind':'heading','title':'Event-Anhänge','project':False,
                        'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
