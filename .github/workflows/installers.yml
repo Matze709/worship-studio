@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: Worship Studio 0.17.4 – Bildregie, Bildschirmpositionen und Kontextmenü
+run-name: Worship Studio 0.17.4 – korrigierter Test und Installer
 on:
   push:
     branches: [feature/license-management]
