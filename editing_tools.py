@@ -252,7 +252,7 @@ class EditingTools:
                       ('Hinzufügen','Countdown …',self.add_countdown),
                       ('Hinzufügen','Live-Kamera …',self.add_camera)])
         if row is not None:
-            items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Kombination entfernen (Unterpunkte behalten)' if row.get('kind')=='combination' else 'Position entfernen',self.remove)])
+            items.append(('Entfernen','Kombination entfernen (Unterpunkte behalten)' if row.get('kind')=='combination' else 'Position entfernen',self.remove))
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf',output_row=row)
 
     def missing_song_dialog(self,rows):
