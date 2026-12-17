@@ -10,6 +10,34 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_song_live_monitor_layout(self):
+        from types import SimpleNamespace
+        a=Mock()
+        a.monitor_output='Beamer'
+        a.output_name.side_effect=lambda n:n
+        a.same_live_content=app.App.same_live_content
+        payload=('', 'Liedtext','#101820','#ffffff','Arial',48,'song','')
+        beamer=SimpleNamespace(mode='text',payload=payload,rich_runs=None)
+        stage=SimpleNamespace(mode='text',payload=payload,rich_runs=None)
+        prepared={'Beamer':(Mock(),beamer),'Stage':(Mock(),stage)}
+        app.App.sync_song_live_monitors(a,prepared,['Beamer','Stage'])
+        a.direction_monitor_layout.assert_called_with('live',False)
+        a.live.text_slide.assert_called_with(*payload,rich_runs=None)
+        stage.payload=payload[:-1]+('ALS NÄCHSTES · Vers 2',)
+        app.App.sync_song_live_monitors(a,prepared,['Beamer','Stage'])
+        a.direction_monitor_layout.assert_called_with('live',True)
+        a.direction_monitor_layout.return_value.text_slide.assert_called_with(*stage.payload,rich_runs=None)
+        stage.payload=payload
+        beamer.mode='image';beamer.original=object()
+        app.App.sync_song_live_monitors(a,prepared,['Beamer','Stage'])
+        a.direction_monitor_layout.assert_called_with('live',True)
+        a.live.image_slide.assert_called_with(beamer.original)
+        beamer.mode='text'
+        app.App.sync_song_live_monitors(a,prepared,['Beamer','Stage'])
+        a.direction_monitor_layout.assert_called_with('live',False)
+        app.App.sync_song_live_monitors(a,{'Stage':prepared['Stage']},['Stage'])
+        a.direction_monitor_layout.assert_called_with('live',False)
+        a.live_monitor_title.set.assert_called_with('Live · Stage')
     def test_plan_content_colors(self):
         from workspace_style import plan_row_colors
         for mode in ('light','dark'):
