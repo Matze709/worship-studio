@@ -10,7 +10,7 @@ def normalize_runs(runs, text='', size=48):
     for r in runs or [{'text':text,'size':size}]:
         t=str(r.get('text',''))
         if not t:continue
-        style={'bold':bool(r.get('bold')),'strike':bool(r.get('strike')),'italic':bool(r.get('italic')),
+        style={'bold':bool(r.get('bold')),'strike':bool(r.get('strike')),'italic':bool(r.get('italic')),'underline':bool(r.get('underline')),
                'size':max(12,min(120,int(r.get('size',size))))}
         if result and all(result[-1][k]==v for k,v in style.items()):result[-1]['text']+=t
         else:result.append(dict(style,text=t))
@@ -25,9 +25,9 @@ def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=(),display_sc
     def layout(scale):
         fonts={};lines=[];line=[];used=0;lineheight=0
         def font(r):
-            key=(r['bold'],r['strike'],r['italic'],max(6,round(r['size']*factor*scale)))
+            key=(r['bold'],r['strike'],r['italic'],max(6,round(r['size']*factor*scale)),r['underline'])
             if key not in fonts:
-                fonts[key]=tkfont.Font(root=canvas,family=family,size=-key[3],weight='bold' if key[0] else 'normal',overstrike=key[1],slant='italic' if key[2] else 'roman')
+                fonts[key]=tkfont.Font(root=canvas,family=family,size=-key[3],weight='bold' if key[0] else 'normal',overstrike=key[1],slant='italic' if key[2] else 'roman',underline=key[4])
             return fonts[key]
         def finish(f):
             nonlocal line,used,lineheight
@@ -63,7 +63,7 @@ def render_rich(canvas,runs,x,y,width,height,fg,family,factor,tags=(),display_sc
     scaled={}
     for f in fonts.values():
         actual=f.actual()
-        scaled[str(f)]=tkfont.Font(root=canvas,family=family,size=-max(1,round(abs(actual['size'])*display_scale)),weight=actual['weight'],overstrike=actual['overstrike'],slant=actual['slant'])
+        scaled[str(f)]=tkfont.Font(root=canvas,family=family,size=-max(1,round(abs(actual['size'])*display_scale)),weight=actual['weight'],overstrike=actual['overstrike'],slant=actual['slant'],underline=actual['underline'])
         # Tk actual size can be expressed in points; use configured pixel size.
         scaled[str(f)].configure(size=-max(1,round(abs(int(f.cget('size')))*display_scale)))
     yy=max(0,(height-total)/2)
@@ -90,14 +90,14 @@ class RichNoteTools:
         text.pack(side='left',fill='both',expand=True);text.configure(yscrollcommand=scroll.set)
         styles={};fonts={}
         def tag_for(r):
-            key=(bool(r.get('bold')),bool(r.get('strike')),bool(r.get('italic')),int(r.get('size',self.size.get())))
+            key=(bool(r.get('bold')),bool(r.get('strike')),bool(r.get('italic')),int(r.get('size',self.size.get())),bool(r.get('underline')))
             tag='fmt'+str(key).replace(' ','')
             if tag not in styles:
-                styles[tag]=dict(bold=key[0],strike=key[1],italic=key[2],size=key[3])
-                fonts[tag]=tkfont.Font(root=w,family='TkDefaultFont',size=max(10,round(key[3]*.36)),weight='bold' if key[0] else 'normal',overstrike=key[1],slant='italic' if key[2] else 'roman')
+                styles[tag]=dict(bold=key[0],strike=key[1],italic=key[2],size=key[3],underline=key[4])
+                fonts[tag]=tkfont.Font(root=w,family='TkDefaultFont',size=max(10,round(key[3]*.36)),weight='bold' if key[0] else 'normal',overstrike=key[1],slant='italic' if key[2] else 'roman',underline=key[4])
                 text.tag_configure(tag,font=fonts[tag])
             return tag
-        default=dict(bold=False,strike=False,italic=False,size=self.size.get())
+        default=dict(bold=False,strike=False,italic=False,underline=False,size=self.size.get())
         def style_at(idx):
             return next((styles[t] for t in text.tag_names(idx) if t in styles),default)
         for r in normalize_runs(row.get('rich_runs') if row else None,row.get('body',row.get('title','')) if row else '',self.size.get()):
@@ -126,7 +126,7 @@ class RichNoteTools:
                 from tkinter import messagebox
                 messagebox.showerror('Schriftgröße','Bitte 12 bis 120 eingeben.',parent=w);return
             format_text('size',n)
-        for label,key in [('Fett','bold'),('Kursiv','italic'),('Durchgestrichen','strike')]:
+        for label,key in [('Fett','bold'),('Kursiv','italic'),('Unterstrichen','underline'),('Durchgestrichen','strike')]:
             ttk.Button(toolbar,text=label,command=lambda k=key:format_text(k)).pack(side='left',padx=(0,5))
         ttk.Label(toolbar,text='Größe').pack(side='left',padx=(8,4))
         combo=ttk.Combobox(toolbar,textvariable=size,values=[18,24,32,40,48,56,64,80,96,120],width=5);combo.pack(side='left')
@@ -150,3 +150,164 @@ class RichNoteTools:
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text='Speichern' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
         text.focus_set()
+
+class InlineNoteEditor(ttk.Frame):
+    """Edit the selected note locally, then commit a single undoable plan change."""
+    def __init__(self,parent,app):
+        super().__init__(parent,padding=(0,8,0,0))
+        self.app=app;self.row=None;self.loading=False;self.styles={};self.fonts={}
+        ttk.Label(self,text='TEXT DIREKT BEARBEITEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,5))
+        toolbar=ttk.Frame(self);toolbar.pack(fill='x',pady=(0,5))
+        for label,key in [('Fett','bold'),('Kursiv','italic'),('Unterstr.','underline'),('Durchgestr.','strike')]:
+            ttk.Button(toolbar,text=label,command=lambda k=key:self.format(k)).pack(side='left',padx=(0,3))
+        sizes=ttk.Frame(self);sizes.pack(fill='x',pady=(0,5))
+        ttk.Label(sizes,text='Schriftgröße').pack(side='left',padx=(0,5))
+        self.size=tk.StringVar(master=self,value=str(app.size.get()))
+        box=ttk.Combobox(sizes,textvariable=self.size,values=(18,24,32,40,48,56,64,80,96,120),width=5)
+        box.pack(side='left')
+        box.bind('<<ComboboxSelected>>',self.apply_size);box.bind('<Return>',self.apply_size)
+        ttk.Button(sizes,text='Anwenden',command=self.apply_size).pack(side='left',padx=3)
+        ttk.Button(sizes,text='Aufzählung',command=self.bullet).pack(side='left',padx=3)
+        holder=ttk.Frame(self);holder.pack(fill='x')
+        p=app.ui_palette
+        self.text=tk.Text(holder,wrap='word',undo=True,height=6,padx=10,pady=8,exportselection=False,
+                          font=('TkDefaultFont',12),bg=p['well'],fg=p['ink'],insertbackground=p['ink'],
+                          selectbackground=p['active'],selectforeground='#ffffff',highlightthickness=1,
+                          highlightbackground=p['edge'])
+        scroll=ttk.Scrollbar(holder,command=self.text.yview);scroll.pack(side='right',fill='y')
+        self.text.pack(side='left',fill='both',expand=True);self.text.configure(yscrollcommand=scroll.set)
+        self.text.bind('<<Modified>>',self.modified)
+        for key,style in [('b','bold'),('i','italic'),('u','underline')]:
+            for modifier in ('Control','Command') if __import__('sys').platform=='darwin' else ('Control',):
+                self.text.bind('<'+modifier+'-'+key+'>',lambda e,s=style:self.format(s))
+        self.text.bind('<Control-Return>',lambda e:self.apply())
+        if __import__('sys').platform=='darwin':self.text.bind('<Command-Return>',lambda e:self.apply())
+        footer=ttk.Frame(self);footer.pack(fill='x',pady=(6,0))
+        self.message=tk.StringVar(master=self,value='')
+        ttk.Label(footer,textvariable=self.message,style='DialogMuted.TLabel',wraplength=260).pack(side='left',fill='x',expand=True)
+        self.reset_button=ttk.Button(footer,text='Verwerfen',command=self.reset,state='disabled')
+        self.reset_button.pack(side='right',padx=(4,0))
+        self.save_button=ttk.Button(footer,text='Übernehmen',style='Accent.TButton',command=self.apply,state='disabled')
+        self.save_button.pack(side='right')
+        self.dirty=False
+
+    def default_style(self):
+        return dict(bold=False,italic=False,strike=False,underline=False,size=self.app.size.get())
+
+    def tag_for(self,r):
+        style={k:r.get(k,v) for k,v in self.default_style().items()}
+        key=tuple(style.values())
+        tag='inline_fmt_'+str(key).replace(' ','')
+        if tag not in self.styles:
+            self.styles[tag]=style
+            self.fonts[tag]=tkfont.Font(root=self,family='TkDefaultFont',size=max(10,round(style['size']*.36)),
+                weight='bold' if style['bold'] else 'normal',slant='italic' if style['italic'] else 'roman',
+                underline=style['underline'],overstrike=style['strike'])
+            self.text.tag_configure(tag,font=self.fonts[tag])
+        return tag
+
+    def style_at(self,index):
+        return next((self.styles[tag] for tag in self.text.tag_names(index) if tag in self.styles),self.default_style())
+
+    def set_dirty(self,dirty):
+        self.dirty=dirty
+        self.message.set('Nicht übernommen' if dirty else 'Änderungen wirken erst nach Übernehmen auf die Vorschau.')
+        for button in (self.save_button,self.reset_button):button.configure(state='normal' if dirty else 'disabled')
+
+    def modified(self,event=None):
+        if self.text.edit_modified():
+            self.text.edit_modified(False)
+            if not self.loading and self.row is not None:self.set_dirty(True)
+
+    def load(self,row):
+        self.row=row;self.loading=True
+        try:
+            self.text.delete('1.0','end')
+            if row:
+                for run in normalize_runs(row.get('rich_runs'),row.get('body',row.get('title','')),self.app.size.get()):
+                    self.text.insert('end',run['text'],self.tag_for(run))
+            self.text.edit_reset();self.text.edit_modified(False)
+            self.size.set(str(self.app.size.get()));self.set_dirty(False)
+        finally:self.loading=False
+
+    def select_row(self,row):
+        row=row if row is not None and row.get('kind')=='note' else None
+        if row is self.row:return
+        self.load(row)
+        if row is None:self.pack_forget()
+        else:self.pack(fill='x',before=self.app.bible_editor_footer,pady=(5,0))
+
+    def format(self,key,value=None):
+        bounds=self.text.tag_ranges('sel')
+        a,b=(bounds[0],bounds[1]) if bounds else ('1.0','end-1c')
+        if not self.text.compare(a,'<',b):return 'break'
+        if value is None:value=not self.style_at(a)[key]
+        runs=[];idx=self.text.index(a)
+        while self.text.compare(idx,'<',b):
+            nxt=self.text.index(idx+'+1c');style=dict(self.style_at(idx));style[key]=value
+            tag=self.tag_for(style)
+            if runs and runs[-1][2]==tag:runs[-1]=(runs[-1][0],nxt,tag)
+            else:runs.append((idx,nxt,tag))
+            idx=nxt
+        for tag in self.styles:self.text.tag_remove(tag,a,b)
+        for start,end,tag in runs:self.text.tag_add(tag,start,end)
+        self.set_dirty(True);self.text.focus_set()
+        return 'break'
+
+    def apply_size(self,event=None):
+        from tkinter import messagebox
+        try:
+            size=int(self.size.get())
+            if not 12<=size<=120:raise ValueError()
+        except ValueError:
+            messagebox.showerror('Schriftgröße','Bitte 12 bis 120 eingeben.',parent=self.app.r);return 'break'
+        return self.format('size',size)
+
+    def bullet(self):
+        text=self.text;bounds=text.tag_ranges('sel')
+        start=text.index((str(bounds[0]) if bounds else 'insert')+' linestart')
+        end=text.index((str(bounds[1])+'-1c' if bounds else 'insert')+' linestart')
+        line=int(start.split('.')[0]);last=int(end.split('.')[0])
+        for n in range(last,line-1,-1):
+            idx=f'{n}.0'
+            if not text.get(idx,idx+'+2c').startswith('• '):text.insert(idx,'• ',self.tag_for(self.style_at(idx)))
+        self.set_dirty(True);text.focus_set()
+
+    def value(self):
+        body=self.text.get('1.0','end-1c')
+        if not body.strip():raise ValueError('Bitte Text eingeben.')
+        if len(body)>6000:raise ValueError('Bitte den Text auf mehrere Folien verteilen (max. 6000 Zeichen je Text).')
+        runs=[];idx='1.0'
+        while self.text.compare(idx,'<','end-1c'):
+            nxt=self.text.index(idx+'+1c');runs.append(dict(self.style_at(idx),text=self.text.get(idx,nxt)));idx=nxt
+        return dict(self.row,body=body,rich_runs=normalize_runs(runs))
+
+    def commit(self):
+        if not self.dirty or self.row is None:return True
+        from tkinter import messagebox
+        try:
+            i=next(i for i,row in enumerate(self.app.rows) if row is self.row)
+            value=self.value()
+            self.app.record_undo('Text bearbeitet: '+self.row.get('title',''))
+            self.app.rows[i]=value
+            self.row=value;self.set_dirty(False)
+            self.app.autosave();self.app.list.schedule()
+            return True
+        except (ValueError,OSError,StopIteration) as exc:
+            messagebox.showerror('Text bearbeiten',str(exc) or 'Textposition nicht mehr vorhanden.',parent=self.app.r)
+            return False
+
+    def apply(self):
+        if self.commit():self.app.select()
+        return 'break'
+
+    def reset(self):
+        self.load(self.row)
+
+    def confirm_switch(self,next_row):
+        if not self.dirty or next_row is self.row or not any(row is self.row for row in self.app.rows):return True
+        from tkinter import messagebox
+        answer=messagebox.askyesnocancel('Text bearbeiten','Die Textänderungen wurden noch nicht übernommen. Jetzt übernehmen?',parent=self.app.r)
+        if answer is None:return False
+        if answer:return self.commit()
+        self.load(self.row);return True
