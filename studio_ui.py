@@ -229,6 +229,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.bible_editor_panel=ttk.Frame(work)
         self.bible_editor_footer=tk.Label(work,text='Ein Klick bereitet vor. Doppelklick sendet live.',bg=PANEL,fg=MUTED,anchor='w')
         self.bible_editor_footer.pack(fill='x',pady=(8,0))
+        from rich_notes import InlineNoteEditor
+        self.inline_note_editor=InlineNoteEditor(work,self)
 
         # Keep the actual output visually distinct from the operator workspace.
         monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(4,weight=1)
