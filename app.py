@@ -1340,8 +1340,7 @@ class App(StudioUI):
             else:
                 parsed=paste(read_lyrics(source))
             if not parsed.get('sections'):raise ValueError('Kein Liedtext erkannt')
-            w=self.dialog_window('Liedimport','Datei eingelesen – bitte Liedtext prüfen.')
-            self.edit_song(parsed,w)
+            self.edit_song(parsed,self.r)
         self.guarded(load)
 
     def song_metadata_fields(self,parent,metadata=None):
@@ -1402,7 +1401,12 @@ class App(StudioUI):
             sequence=[a.strip() for a in order.get().split(',') if a.strip()]
             x=validate_song(s,x['metadata'],x['sections'],sequence,section_key)
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
-            self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
+            title=x['metadata']['Title']
+            self.store(x,overwrite=True)
+            self.append({'title':title,'kind':'song','song':x})
+            w.destroy()
+            if parent is not self.r:parent.destroy()
+            mb.showinfo('Lied erfolgreich gespeichert',f'„{title}“ wurde in der Liedbibliothek gespeichert und zum Ablaufplan hinzugefügt.',parent=self.r)
         footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(footer,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
