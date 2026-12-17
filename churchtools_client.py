@@ -203,7 +203,7 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
             else:detail='Datei konnte nicht verarbeitet werden ('+type(exc).__name__+')'
             warnings.append(name+': '+detail)
     if rows:
-        rows.insert(0,{'kind':'heading','title':'Event-Anhänge','project':False,
+        rows.insert(0,{'kind':'heading','title':'Event-Anhänge','project':False,'churchtools_attachment_group':True,
                        'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
     return rows,warnings
 
