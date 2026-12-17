@@ -54,6 +54,75 @@ def section_key(s):
     s=s.strip().rstrip(':').casefold()
     return re.sub(r'^(verse|strophe)\b','vers',re.sub(r'^chorus$','refrain',s))
 
+_SECTION_HEADING=re.compile(r'(?:Vers|Verse|Strophe|Refrain|Chorus|Bridge|Brücke|Pre[- ]?Chorus|Pre[- ]?Refrain|Intro|Outro|Schluss|Zwischenspiel)(?:\s*\d+)?\s*:?',re.I)
+_SEPARATOR=re.compile(r'-{2,3}')
+
+def normalize_song_sections(item):
+    """Repair legacy imports containing section headings after double-dash lines."""
+    sections=[];expansions={};changed=False
+    for part in item.get('sections',[]):
+        lines=part.get('text','').splitlines()
+        label=part['label'];body=[];labels=[];idx=0
+        def emit():
+            text='\n'.join(body).strip('\n')
+            if not text.strip():return
+            sections.append(dict(part,label=label,text=text));labels.append(label)
+        while idx<len(lines):
+            line=lines[idx]
+            if _SEPARATOR.fullmatch(line.strip()):
+                following=idx+1
+                while following<len(lines) and not lines[following].strip():following+=1
+                if following<len(lines) and _SECTION_HEADING.fullmatch(lines[following].strip()):
+                    emit();body=[];label=lines[following].strip().rstrip(':').strip()
+                    idx=following+1;changed=True;continue
+            body.append(line);idx+=1
+        emit()
+        expansions[section_key(part['label'])]=labels
+    if not changed:return item
+    # Keep an explicit complete playback order; expand legacy orders that
+    # only refer to the first section of a formerly merged block.
+    keys={section_key(p['label']) for p in sections}
+    original_order=item.get('order') or [p['label'] for p in item.get('sections',[])]
+    listed={section_key(label) for label in original_order}
+    order=[]
+    for label in original_order:
+        expanded=expansions.get(section_key(label),[label])
+        if len(expanded)>1 and any(section_key(v) not in listed for v in expanded[1:]):
+            order.extend(v for n,v in enumerate(expanded) if n==0 or section_key(v) not in listed)
+        else:order.append(label)
+    # A repeated heading can describe an identical repeated chorus. Do not
+    # silently discard conflicting lyrics under the same name.
+    unique={}
+    for part in sections:
+        key=section_key(part['label'])
+        if key in unique and unique[key]['text']!=part['text']:return item
+        unique.setdefault(key,part)
+    result=dict(item,sections=list(unique.values()),order=order)
+    result['metadata']=dict(item.get('metadata',{}))
+    if 'VerseOrder' in result['metadata']:result['metadata']['VerseOrder']=','.join(order)
+    result['warnings']=[f'Unbekannter Abschnitt: {v}' for v in order if section_key(v) not in keys]
+    return result
+
+def section_pages(text):
+    """A standalone -- is a hard slide break, not projected lyric text."""
+    pages=[];lines=[]
+    def flush():
+        while lines and not lines[-1].strip():lines.pop()
+        while lines and not lines[0].strip():lines.pop(0)
+        pages.extend('\n'.join(lines[i:i+6]) for i in range(0,len(lines),6))
+        lines.clear()
+    for line in text.splitlines():
+        if _SEPARATOR.fullmatch(line.strip()):flush()
+        else:lines.append(line)
+    flush()
+    return pages
+
+def normalize_plan_songs(rows):
+    for row in rows:
+        if isinstance(row.get('song'),dict):row['song']=normalize_song_sections(row['song'])
+        if row.get('kind')=='combination':
+            normalize_plan_songs([child for k in ('visual','content') if isinstance((child:=row.get(k)),dict)])
+
 def song(data):
     text=decode(data); blocks=re.split(r'^---\s*$',text,flags=re.M); meta={}
     for line in blocks[0].splitlines():
@@ -67,7 +136,7 @@ def song(data):
         if lyrics and section_key(lyrics[0])==section_key(label): lyrics.pop(0)
         sections.append({'label':label,'text':'\n'.join(lyrics)})
     order=meta.get('VerseOrder','').split(',') if meta.get('VerseOrder') else [x['label'] for x in sections]
-    return {'metadata':meta,'sections':sections,'order':order,'warnings':[f'Unbekannter Abschnitt: {x}' for x in order if section_key(x) not in {section_key(y['label']) for y in sections}]}
+    return normalize_song_sections({'metadata':meta,'sections':sections,'order':order,'warnings':[f'Unbekannter Abschnitt: {x}' for x in order if section_key(x) not in {section_key(y['label']) for y in sections}]})
 
 def song_marker(props, churchtools=False):
     """Known export markers; blue is a ChurchTools-specific heuristic."""
