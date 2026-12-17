@@ -33,6 +33,13 @@ def contrast(hexcolor):
     lum=sum(a*b for a,b in zip(values,(.2126,.7152,.0722)))
     return '#111111' if (lum+.05)/.05 >= 1.05/(lum+.05) else '#FFFFFF'
 
+def sequence_row_colors(label, colors=None, surface='#F3F6F7'):
+    """Tint idle rows by section; use the full section color for selection."""
+    accent=section_color(label,colors)
+    surface=safe_color(surface,'#F3F6F7')
+    bg='#'+''.join(f'{round(int(surface[i:i+2],16)*.60+int(accent[i:i+2],16)*.40):02X}' for i in (1,3,5))
+    return dict(background=bg,foreground=contrast(bg),selectbackground=accent,selectforeground=contrast(accent))
+
 def validate_song(original, metadata, sections, order, key):
     """Preserve unknown metadata and section data; validate order with repeats."""
     result=copy.deepcopy(original)
@@ -332,7 +339,9 @@ class EditingTools:
                     if self.section_key(v)==self.section_key(old):order[j]=new
         def seq_refresh(i=None):
             sequence.delete(0,'end')
-            for n,v in enumerate(order):sequence.insert('end',f'{n+1:02d}  {v}')
+            for n,v in enumerate(order):
+                sequence.insert('end',f'{n+1:02d}  {v}')
+                sequence.itemconfigure(n,**sequence_row_colors(v,self.cfg.get('section_colors',{}),self.ui_palette['well']))
             if i is not None and 0<=i<len(order):sequence.selection_set(i);sequence.see(i)
         def load(i):
             current[0]=i;name.set(sections[i]['label'] if i is not None else '')
