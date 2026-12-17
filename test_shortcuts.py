@@ -17,6 +17,46 @@ class ShortcutTests(unittest.TestCase):
         disabled={key:'Nicht belegt' for key in DEFAULTS}
         self.assertEqual(validate_shortcuts(disabled),disabled)
         self.assertEqual(load_shortcuts({'shortcuts':{'next':'F5'}}),DEFAULTS)
+    def test_free_keys_and_modifier_capture(self):
+        from shortcuts import capture_shortcut, parse_shortcut
+        self.assertEqual(capture_shortcut(Mock(keysym='Right',state=8),'darwin'),'Cmd + Pfeil rechts')
+        self.assertEqual(capture_shortcut(Mock(keysym='space',state=4),'win32'),'Strg + Leertaste')
+        self.assertEqual(capture_shortcut(Mock(keysym='A',state=1),'darwin'),'Umschalt + A')
+        self.assertEqual(capture_shortcut(Mock(keysym='F9',state=0),'win32'),'F9')
+        self.assertEqual(capture_shortcut(Mock(keysym='F9',state=0x20000),'win32'),'Alt + F9')
+        self.assertIsNone(capture_shortcut(Mock(keysym='Shift_L',state=1),'darwin'))
+        custom=validate_shortcuts(dict(DEFAULTS,next='Control + Right',previous='Alt + 7'))
+        self.assertEqual(custom['next'],'Strg + Pfeil rechts')
+        self.assertEqual(custom['previous'],'Alt + 7')
+        self.assertEqual(parse_shortcut('Cmd + Umschalt + A'),(('Cmd','Umschalt'),'a'))
+        with self.assertRaises(ValueError):validate_shortcuts(dict(DEFAULTS,next='Ctrl + Right',previous='Strg + Pfeil rechts'))
+        for value in ('Cmd + Q','Strg + S','Cmd + Umschalt + F12','F11','Escape'):
+            with self.assertRaises(ValueError):validate_shortcuts(dict(DEFAULTS,next=value))
+
+    def test_modified_dispatch(self):
+        from unittest.mock import patch
+        a=Mock()
+        a.shortcuts=dict(DEFAULTS,next='Cmd + Pfeil rechts')
+        a.shortcut_buttons={}
+        root=a.r
+        root.winfo_toplevel.return_value=root
+        root.grab_current.return_value=None
+        root.bindtags.return_value=('.', 'all')
+        root.winfo_children.return_value=[]
+        install_shortcuts(a)
+        handler=root.bind_class.call_args.args[2]
+        event=Mock(keysym='Right',state=8)
+        event.widget.winfo_toplevel.return_value=root
+        event.widget.winfo_class.return_value='Canvas'
+        with patch('shortcuts.sys.platform','darwin'):
+            self.assertEqual(handler(event),'break')
+            a.guarded.assert_called_once_with(a.next)
+            event.state=0
+            self.assertIsNone(handler(event))
+            event.state=8
+            event.widget.winfo_class.return_value='Text'
+            self.assertIsNone(handler(event))
+
     def test_dispatch_and_focus_protection(self):
         a=Mock()
         a.shortcuts=dict(DEFAULTS,next='Pfeil rechts')
