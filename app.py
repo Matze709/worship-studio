@@ -1175,21 +1175,113 @@ class App(StudioUI):
         except (OSError,ValueError) as e:message=str(e)
         self.status.set(message);return message
     def library(self):
-        w=self.dialog_window('Liedbibliothek','Lieder nach Titel oder Text suchen, bearbeiten und hinzufügen.',(960,720));f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True);q=tk.StringVar();folder=tk.StringVar(master=w,value=self.cfg.get('song_folder',''));info=tk.StringVar(master=w)
+        import threading,queue,tempfile
+        from churchtools_client import ChurchTools
+        from churchtools_connection import load_connection
+        w=self.dialog_window('Liedbibliothek','Lieder finden, ansehen und zum Ablauf hinzufügen.',(1060,740))
+        w.minsize(760,520)
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        q=tk.StringVar(master=w);folder=tk.StringVar(master=w,value=self.cfg.get('song_folder',''))
+        info=tk.StringVar(master=w);count_text=tk.StringVar(master=w)
+        source=tk.StringVar(master=w,value='Lokale Lieder')
+        top=ttk.Frame(f);top.pack(fill='x',pady=(0,8))
+        ttk.Label(top,text='QUELLE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
+        sources=ttk.Combobox(top,textvariable=source,values=('Lokale Lieder','ChurchTools'),state='readonly',width=20);sources.pack(side='left')
+        ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='right')
         folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
-        ttk.Label(folderbar,text='VERKNÜPFTER LIEDERORDNER',style='DialogSection.TLabel').pack(anchor='w')
-        line=ttk.Frame(folderbar);line.pack(fill='x',pady=5)
-        ttk.Entry(line,textvariable=folder,state='readonly').pack(side='left',fill='x',expand=True)
-        ttk.Button(line,text='Ordner wählen …',command=lambda:self.guarded(choose_folder)).pack(side='left',padx=5)
-        ttk.Button(line,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='left')
-        ttk.Button(folderbar,text='Verknüpfung lösen',command=lambda:self.guarded(unlink)).pack(anchor='e')
-        ttk.Label(folderbar,textvariable=info,style='DialogMuted.TLabel',wraplength=700).pack(anchor='w')
-        ttk.Label(f,text='Suchen',style='DialogSection.TLabel').pack(anchor='w');ttk.Entry(f,textvariable=q).pack(fill='x',ipady=3,pady=(6,12));box=ttk.Frame(f);box.pack(fill='both',expand=True);l=tk.Listbox(box,width=65,height=12,exportselection=False,activestyle='none');sb=ttk.Scrollbar(box,command=l.yview);sb.pack(side='right',fill='y');l.pack(side='left',fill='both',expand=True);l.configure(yscrollcommand=sb.set);data=[]
-        def refresh(*a):
-            data[:]=library_entries(self.db,folder.get(),q.get());l.delete(0,'end')
-            for title,_,source in data:l.insert('end',title+'  ·  '+source)
+        ttk.Label(folderbar,textvariable=folder,style='DialogMuted.TLabel',wraplength=430).pack(side='left',fill='x',expand=True)
+        ttk.Button(folderbar,text='Ordner wählen …',command=lambda:self.guarded(choose_folder)).pack(side='right',padx=3)
+        ttk.Button(folderbar,text='Verknüpfung lösen',command=lambda:self.guarded(unlink)).pack(side='right',padx=3)
+        filters=ttk.Frame(f);filters.pack(fill='x',pady=(4,8))
+        ttk.Label(filters,text='Suche').pack(side='left',padx=(0,6))
+        search=ttk.Entry(filters,textvariable=q);search.pack(side='left',fill='x',expand=True,ipady=3)
+        ttk.Label(filters,textvariable=count_text,style='DialogMuted.TLabel').pack(side='right',padx=(12,0))
+        ttk.Label(f,textvariable=info,style='DialogMuted.TLabel',wraplength=900).pack(anchor='w',pady=(0,6))
+        body=ttk.Panedwindow(f,orient='horizontal');body.pack(fill='both',expand=True)
+        left=ttk.Frame(body);right=ttk.Frame(body,padding=(12,0,0,0))
+        body.add(left,weight=3);body.add(right,weight=2)
+        table=ttk.Treeview(left,columns=('title','source'),show='headings',selectmode='browse',height=12)
+        table.heading('title',text='Liedtitel');table.heading('source',text='Herkunft')
+        table.column('title',width=290,minwidth=150,stretch=True);table.column('source',width=120,minwidth=90,stretch=False)
+        sb=ttk.Scrollbar(left,command=table.yview);sb.pack(side='right',fill='y')
+        table.pack(fill='both',expand=True);table.configure(yscrollcommand=sb.set)
+        ttk.Label(right,text='LIEDVORSCHAU',style='DialogSection.TLabel').pack(anchor='w')
+        preview_title=tk.StringVar(master=w,value='Lied auswählen')
+        ttk.Label(right,textvariable=preview_title,font=('TkDefaultFont',14,'bold'),wraplength=310).pack(anchor='w',pady=(6,4))
+        preview_meta=tk.StringVar(master=w)
+        ttk.Label(right,textvariable=preview_meta,style='DialogMuted.TLabel',wraplength=310).pack(anchor='w',pady=(0,6))
+        pane=ttk.Frame(right);pane.pack(fill='both',expand=True)
+        preview=tk.Text(pane,wrap='word',width=28,height=10,padx=10,pady=8,state='disabled')
+        ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
+        preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
+        data=[];catalog=[];cache={};client=None;busy=False
+        def current():
+            sel=table.selection()
+            return data[int(sel[0])] if sel and sel[0].isdigit() and int(sel[0])<len(data) else None
+        def show_text(value):
+            preview.configure(state='normal');preview.delete('1.0','end');preview.insert('1.0',value);preview.configure(state='disabled')
+        def selected(e=None):
+            row=current()
+            if not row:
+                preview_title.set('Lied auswählen');preview_meta.set('');show_text('');return
+            title,raw,origin,item=row
+            preview_title.set(title);preview_meta.set(origin)
+            parsed=cache.get(str(item['id'])) if item else (json.loads(raw) if raw else None)
+            if parsed:
+                meta=parsed.get('metadata',{})
+                preview_meta.set(' · '.join(v for v in (origin,meta.get('Author',''),meta.get('CCLI','')) if v))
+                show_text('\n\n'.join(part['label']+'\n'+part['text'] for part in parsed.get('sections',[])))
+            elif item:
+                show_text('ChurchTools-Lied. Wähle „Liedtext laden“, um eine hinterlegte SongBeamer-Datei (.sng) zu übernehmen.')
+            else:show_text('Kein Liedtext vorhanden.')
+        def refresh(*args):
+            data.clear();table.delete(*table.get_children())
+            if source.get()=='ChurchTools':
+                term=q.get().strip().casefold()
+                for item in sorted(catalog,key=lambda x:str(x.get('name') or x.get('title') or '').casefold()):
+                    title=str(item.get('name') or item.get('title') or 'Unbenanntes Lied')
+                    if not term or term in title.casefold():data.append((title,None,'ChurchTools',item))
+            else:
+                data.extend((title,raw,origin,None) for title,raw,origin in library_entries(self.db,folder.get(),q.get()))
+            for n,(title,raw,origin,item) in enumerate(data):
+                table.insert('','end',iid=str(n),values=(title,origin if origin in ('Intern','ChurchTools') else 'Liederordner'))
+            count_text.set(f'{len(data)} Lieder');selected()
+        def background(work,done):
+            nonlocal busy
+            if busy:return
+            busy=True;info.set('ChurchTools wird abgefragt …')
+            out=queue.Queue()
+            def worker():
+                try:out.put((True,work()))
+                except Exception as exc:out.put((False,exc))
+            def poll():
+                nonlocal busy
+                if not w.winfo_exists():return
+                try:ok,value=out.get_nowait()
+                except queue.Empty:w.after(100,poll);return
+                busy=False
+                if ok:self.guarded(lambda:done(value))
+                else:info.set('ChurchTools: '+type(value).__name__+' – Verbindung, Berechtigung oder Dateiformat prüfen.')
+            threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         def sync():
-            info.set(self.refresh_song_folder());refresh()
+            nonlocal client
+            if busy:return
+            if source.get()=='ChurchTools':
+                address=getattr(self,'churchtools_url','');secret=getattr(self,'churchtools_token','')
+                if not address or not secret:address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
+                if not address or not secret:
+                    info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
+                client=ChurchTools(address,secret)
+                def loaded(items):
+                    catalog[:]=items;cache.clear();refresh();info.set(f'{len(items)} ChurchTools-Lieder geladen.')
+                background(client.songs,loaded)
+            else:
+                info.set(self.refresh_song_folder());refresh()
+        def switch(e=None):
+            if source.get()=='ChurchTools':
+                folderbar.pack_forget();refresh();sync()
+            else:
+                folderbar.pack(fill='x',pady=(0,8),before=filters);info.set('Lokale Lieder · offline verfügbar');refresh()
         def choose_folder():
             p=fd.askdirectory(parent=w,title='Liederordner auswählen',initialdir=folder.get() or str(Path.home()))
             if not p:return
@@ -1199,22 +1291,67 @@ class App(StudioUI):
         def unlink():
             self.cfg['song_folder']='';self.prefs();folder.set('');info.set('Ordnerverknüpfung gelöst. Originaldateien bleiben unverändert.');refresh()
         def imp():
-            for p in fd.askopenfilenames(filetypes=[('SongBeamer','*.sng')]):
+            for p in fd.askopenfilenames(parent=w,filetypes=[('SongBeamer','*.sng')]):
                 s=song(Path(p).read_bytes());s['metadata'].setdefault('Title',Path(p).stem);self.store(s)
             refresh()
+        def get_song(done):
+            row=current()
+            if not row:return
+            title,raw,origin,item=row
+            if not item:
+                if raw:done(title,json.loads(raw))
+                return
+            key=str(item['id'])
+            if key in cache:done(title,cache[key]);return
+            if not client or busy:return
+            def got_files(files):
+                if not files:
+                    info.set('Keine SongBeamer-Datei (.sng) für dieses Lied gefunden.');return
+                def download(index):
+                    url=files[index][1]
+                    def work():
+                        with tempfile.TemporaryDirectory() as temp:
+                            dest=Path(temp)/'song.sng';client.download_file(url,dest,limit=4*1024*1024)
+                            parsed=song(dest.read_bytes())
+                            if not any(x.get('text','').strip() for x in parsed.get('sections',[])):raise ValueError('Kein Liedtext')
+                            parsed['metadata'].setdefault('Title',title);return parsed
+                    def loaded(parsed):
+                        cache[key]=parsed;selected();info.set('Liedtext geladen.');done(title,parsed)
+                    background(work,loaded)
+                if len(files)==1:download(0);return
+                picker=self.dialog_window('Arrangement auswählen','Gewünschte SongBeamer-Datei auswählen.',(640,420),parent=w)
+                frame=ttk.Frame(picker,padding=14);frame.pack(fill='both',expand=True)
+                choices=tk.Listbox(frame,exportselection=False);choices.pack(fill='both',expand=True)
+                for label,_ in files:choices.insert('end',label)
+                def take(e=None):
+                    sel=choices.curselection()
+                    if sel:picker.destroy();download(sel[0])
+                ttk.Button(frame,text='Übernehmen',command=take,style='Accent.TButton').pack(anchor='e',pady=8)
+                choices.bind('<Double-Button-1>',take);choices.selection_set(0)
+            background(lambda:client.song_files(item),got_files)
         def add():
-            if l.curselection():
-                title,d,_=data[l.curselection()[0]];self.append({'title':title,'kind':'song','song':json.loads(d)});w.destroy()
+            def done(title,parsed):
+                self.append({'title':title,'kind':'song','song':parsed});w.destroy()
+            get_song(done)
         def edit():
-            if l.curselection():self.edit_existing(library_song=json.loads(data[l.curselection()[0]][1]),on_saved=refresh)
+            get_song(lambda title,parsed:self.edit_existing(library_song=parsed,on_saved=refresh))
         def context(e):
-            if getattr(e,'type',None)!=tk.EventType.KeyPress and data:
-                i=l.nearest(e.y);l.selection_clear(0,'end');l.selection_set(i)
-            if not l.curselection():return 'break'
-            return self.modern_menu(e,l,[('Bearbeiten','Lied bearbeiten …',edit),('Hinzufügen','Zum Ablauf hinzufügen',add)],title=data[l.curselection()[0]][0])
-        bind_context(l,context)
+            if getattr(e,'type',None)!=tk.EventType.KeyPress:
+                item=table.identify_row(e.y)
+                if item:table.selection_set(item)
+            row=current()
+            if not row:return 'break'
+            return self.modern_menu(e,table,[('Bearbeiten','Lied bearbeiten …',edit),('Hinzufügen','Zum Ablauf hinzufügen',add)],title=row[0])
+        bind_context(table,context)
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
-        ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left');ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right');ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8);l.bind('<Double-Button-1>',lambda e:add());q.trace_add('write',refresh);sync()
+        ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left')
+        ttk.Button(buttons,text='Liedtext laden',command=lambda:get_song(lambda title,parsed:selected())).pack(side='left',padx=6)
+        ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right')
+        ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
+        table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
+        sources.bind('<<ComboboxSelected>>',switch);q.trace_add('write',refresh)
+        refresh();search.focus_set()
+
     def modules(self):
         w=self.dialog_window('Bibelmodule','Übersetzungen einmal importieren und dauerhaft offline verwenden.',(700,500))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
