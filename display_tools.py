@@ -299,7 +299,7 @@ class DisplayTools:
                 ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance)]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
-                ('◷','Bildschirmlayout','Uhrzeit je Ausgabe mit Position, Größe und Farbe konfigurieren.',self.output_layout_settings),
+                ('◷','Bildschirmlayout','Uhrzeit je Ausgabe und gemeinsame Vorschau der nächsten Liedfolie konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
                 ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings),
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings)]),
