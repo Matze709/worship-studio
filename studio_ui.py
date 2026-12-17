@@ -232,7 +232,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.live=SlideSurface(self.live_frame,preview=True,width=245,height=115);self.live.pack(fill='both',expand=True);self.live.clear()
         self.live_status_label=tk.Label(monitor,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.grid(row=2,column=0,sticky='ew',pady=(7,12))
         tk.Label(monitor,text='VORSCHAU',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
-        self.preview=SlideSurface(monitor,preview=True,width=240,height=95);self.preview.grid(row=4,column=0,sticky='nsew');self.preview.clear('Vorschau')
+        self.preview_frame=tk.Frame(monitor,bg=PANEL);self.preview_frame.grid(row=4,column=0,sticky='nsew')
+        self.preview=SlideSurface(self.preview_frame,preview=True,width=240,height=95);self.preview.pack(fill='both',expand=True);self.preview.clear('Vorschau')
+        self.direction_panels={}
+        for key,parent in [('live',self.live_frame),('preview',self.preview_frame)]:
+            panel=tk.Frame(parent,bg=PANEL)
+            tk.Label(panel,text='Stagemonitor',bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+            surface=SlideSurface(panel,preview=True,width=120,height=75);surface.pack(fill='both',expand=True);surface.clear()
+            self.direction_panels[key]=(panel,surface)
+        self.direction_live=False
+        self.direction_preview_title=tk.Label(self.preview_frame,text='Beamer',bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold'))
         control=tk.Frame(monitor,bg=PANEL);control.grid(row=5,column=0,sticky='ew',pady=(10,0))
         tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
         opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x',pady=(4,3))
