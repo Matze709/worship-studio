@@ -311,6 +311,7 @@ class EditingTools:
                 items.append(('Bearbeiten','Übersetzung wechseln …',lambda:self.bible_version_menu(row)))
                 items.append(('Bearbeiten','Bibelstelle bearbeiten …',self.edit_selected))
             elif row.get('kind')=='note':items.append(('Bearbeiten','Text bearbeiten …',lambda:self.note_editor(row)))
+            elif row.get('kind')=='countdown':items.append(('Bearbeiten','Countdown bearbeiten …',lambda:self.add_countdown(row)))
             elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
             elif row.get('kind')=='heading':
                 items.append(('Bearbeiten','Überschrift bearbeiten …',lambda:self.heading_dialog(row)))
