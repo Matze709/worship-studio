@@ -271,6 +271,7 @@ class DisplayTools:
                 ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance)]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
+                ('◷','Bildschirmlayout','Uhrzeit je Ausgabe mit Position, Größe und Farbe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
                 ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings),
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings)]),
@@ -348,6 +349,10 @@ class DisplayTools:
         canvas.bind('<MouseWheel>',wheel)
         query.trace_add('write',render)
         render()
+
+    def output_layout_settings(self):
+        from output_layouts import open_clock_layout_dialog
+        open_clock_layout_dialog(self)
 
     def display_settings(self):
         import copy
