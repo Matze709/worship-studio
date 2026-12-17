@@ -551,6 +551,62 @@ class App(StudioUI):
     def slide_size(self,row):
         if row['kind']=='heading':return max(18,min(120,int(row.get('heading_size',56))))
         return 92 if row['kind']=='countdown' else self.size.get()
+    def image_direction(self,row,index,output):
+        if row.get('kind')!='song' or output!='Beamer':return ''
+        mapping=row.get('image_direction',{})
+        for j in range(index,-1,-1):
+            value=mapping.get(str(j))
+            if value:return value
+        return ''
+
+    def configure_image_direction(self,row):
+        import copy
+        if 'Beamer' not in self.targets or 'Stage' not in self.targets:
+            mb.showerror('Bildregie','Beamer und Stage müssen als Ausgaben vorhanden sein.',parent=self.r);return
+        song=row.get('song')
+        if not song:return
+        parts={section_key(x['label']):x for x in song['sections']}
+        w=self.dialog_window('Lied mit Bildregie','Stage zeigt Liedtext, Beamer zeigt zugeordnete Bilder.',(760,650))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        enabled=tk.BooleanVar(master=w,value=bool(row.get('image_direction')))
+        ttk.Checkbutton(f,text='Bildregie aktivieren',variable=enabled).pack(anchor='w')
+        holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
+        canvas=tk.Canvas(holder,highlightthickness=0)
+        bar=ttk.Scrollbar(holder,command=canvas.yview);bar.pack(side='right',fill='y')
+        canvas.configure(yscrollcommand=bar.set);canvas.pack(side='left',fill='both',expand=True)
+        inner=ttk.Frame(canvas);win=canvas.create_window((0,0),window=inner,anchor='nw')
+        inner.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+        values={};index=0
+        for occurrence,key in enumerate(song['order'],1):
+            part=parts.get(section_key(key))
+            if not part:continue
+            count=(len(part['text'].splitlines())+5)//6
+            if not count:continue
+            v=tk.StringVar(master=w,value=row.get('image_direction',{}).get(str(index),''))
+            values[str(index)]=v;index+=count
+            line=ttk.Frame(inner,padding=6);line.pack(fill='x')
+            ttk.Label(line,text=f'{occurrence:02d} · {part["label"]}').pack(anchor='w')
+            ttk.Entry(line,textvariable=v,state='readonly').pack(fill='x')
+            def choose(v=v):
+                p=fd.askopenfilename(parent=w,filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp')])
+                if p:v.set(p);enabled.set(True)
+            ttk.Button(line,text='Bild wählen',command=choose).pack(side='left')
+            ttk.Button(line,text='Vorheriges Bild',command=lambda v=v:v.set('')).pack(side='left')
+            ttk.Button(line,text='Liedtext',command=lambda v=v:v.set(':lyrics:')).pack(side='left')
+            ttk.Button(line,text='Schwarz',command=lambda v=v:v.set(':black:')).pack(side='left')
+        def save():
+            mapping={k:v.get() for k,v in values.items() if v.get()} if enabled.get() else {}
+            try:
+                for p in set(mapping.values())- {':lyrics:',':black:'}:self.combo_image({'path':p})
+            except Exception as e:mb.showerror('Bildregie',str(e),parent=w);return
+            self.undo_rows=copy.deepcopy(self.rows)
+            if mapping:row['image_direction']=mapping
+            else:row.pop('image_direction',None)
+            self.autosave();self.list.schedule();self.preview_slide();w.destroy()
+        ttk.Button(f,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
+        ttk.Button(f,text='Abbrechen',command=w.destroy).pack(side='right')
+
     def slide_payload(self,row,head,body,bg,fg,output,index):
         show=slide_heading(row['kind'],self.override.get(),self.headers[output].get())
         footer=''
@@ -592,6 +648,8 @@ class App(StudioUI):
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
+            elif self.image_direction(row,sel[0],self.monitor_output)==':black:':self.preview.clear()
+            elif self.image_direction(row,sel[0],self.monitor_output) not in ('',':lyrics:'):self.draw_image(self.preview,self.image_direction(row,sel[0],self.monitor_output))
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:
@@ -765,6 +823,11 @@ class App(StudioUI):
                 path=presentation_pages(row)[sel[0]] if row['kind']=='presentation' else row['path']
                 image=self.combo_image({'path':path})
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
+        direction=self.image_direction(row,sel[0],'Beamer') if 'Beamer' in active else ''
+        directed_image=None
+        if direction not in ('',':lyrics:',':black:'):
+            try:directed_image=self.combo_image({'path':direction})
+            except Exception as e:self.status.set('Bildregie: '+str(e));return
         try:
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:
@@ -777,10 +840,14 @@ class App(StudioUI):
                 continue
             w,v=prepared[n];w.update_idletasks()
             payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
-            if image is not None:v.image_slide(image)
+            output_image=directed_image if n=='Beamer' and directed_image is not None else image
+            blackout=n=='Beamer' and direction==':black:'
+            if blackout:v.clear()
+            elif output_image is not None:v.image_slide(output_image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
             if n==self.monitor_output:
-                if image is not None:self.live.image_slide(image)
+                if blackout:self.live.clear()
+                elif output_image is not None:self.live.image_slide(output_image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
