@@ -293,6 +293,26 @@ class StudioFeatures(unittest.TestCase):
         self.assertGreater(tile,100)
         self.assertEqual(grid_metrics(150,280)[0],1)
         self.assertNotEqual(section_color('Vers 1'),section_color('Refrain'))
+    def test_edit_countdown_settings(self):
+        from datetime import datetime
+        from studio_ui import countdown_settings
+        now=datetime(2026,12,17,20,30,30)
+        row={'kind':'countdown','title':'Countdown bis 23:00','seconds':8970,'end_time':'23:00','end_date':'2026-12-17','outputs':['Stage'],'theme':'Studio'}
+        changed=countdown_settings(row,'target','','21:00',now)
+        self.assertEqual(changed['title'],'Countdown bis 21:00')
+        self.assertEqual(changed['seconds'],1770)
+        self.assertEqual(changed['outputs'],['Stage'])
+        self.assertEqual(row['end_time'],'23:00')
+        duration=countdown_settings(changed,'duration','00:04:30','',now)
+        self.assertEqual(duration['seconds'],270)
+        self.assertEqual(duration['title'],'Countdown · 00:04:30')
+        self.assertNotIn('end_time',duration)
+        self.assertNotIn('end_date',duration)
+        custom=countdown_settings(dict(row,title='Gottesdienstbeginn'),'duration','00:05:00','',now)
+        self.assertEqual(custom['title'],'Gottesdienstbeginn')
+        for mode,d,t in [('duration','00:60:00',''),('duration','00:00:00',''),('target','','20:00'),('target','','25:00')]:
+            with self.assertRaises(ValueError):countdown_settings(row,mode,d,t,now)
+
     def test_timer(self):
         self.assertEqual(format_timer(60.1),'01:01')
         self.assertEqual(format_timer(-1),'00:00')
