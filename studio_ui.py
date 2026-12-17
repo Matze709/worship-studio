@@ -59,6 +59,38 @@ def format_timer(seconds):
     n=max(0,math.ceil(seconds))
     return f'{n//3600:02d}:{(n//60)%60:02d}:{n%60:02d}' if n>=3600 else f'{n//60:02d}:{n%60:02d}'
 
+def countdown_settings(row,mode,duration,target,now=None):
+    """Build a validated countdown, retaining routing and custom plan labels."""
+    import datetime,re
+    original=row or {}
+    value=dict(original,kind='countdown')
+    old_seconds=int(original.get('seconds',0))
+    old_duration=f'{old_seconds//3600:02d}:{old_seconds//60%60:02d}:{old_seconds%60:02d}'
+    old_default=('Countdown bis '+original['end_time']) if original.get('end_time') else 'Countdown · '+old_duration
+    if mode=='duration':
+        raw=duration.strip()
+        if not re.fullmatch(r'[0-9]{2}:[0-9]{2}:[0-9]{2}',raw):raise ValueError('Bitte hh:mm:ss eingeben.')
+        h,m,s=map(int,raw.split(':'))
+        seconds=h*3600+m*60+s
+        if m>=60 or s>=60 or not 1<=seconds<=86400:raise ValueError('Bitte eine Dauer zwischen 00:00:01 und 24:00:00 eingeben.')
+        value.update(seconds=seconds)
+        value.pop('end_time',None);value.pop('end_date',None)
+        title='Countdown · '+raw
+    elif mode=='target':
+        raw=target.strip()
+        if not re.fullmatch(r'[0-9]{2}:[0-9]{2}',raw):raise ValueError('Bitte hh:mm eingeben.')
+        try:clock=datetime.datetime.strptime(raw,'%H:%M').time()
+        except ValueError:raise ValueError('Bitte eine gültige Zieluhrzeit eingeben.') from None
+        now=now if now is not None else datetime.datetime.now()
+        finish=datetime.datetime.combine(now.date(),clock)
+        if finish<=now:raise ValueError('Die Zieluhrzeit muss heute noch in der Zukunft liegen.')
+        label=clock.strftime('%H:%M')
+        value.update(seconds=max(1,math.ceil((finish-now).total_seconds())),end_time=label,end_date=now.date().isoformat())
+        title='Countdown bis '+label
+    else:raise ValueError('Bitte Timerdauer oder Zieluhrzeit auswählen.')
+    value['title']=original.get('title') if original.get('title') and original['title']!=old_default else title
+    return value
+
 class SlideSurface(tk.Canvas):
     """Resizable, letterboxed preview or full-area presentation canvas."""
     def __init__(self,parent,preview=False,**kw):
@@ -356,6 +388,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             if ';' in row['reference']:self.edit_bible_reference_text(row)
             else:self.edit_bible_passage(row)
         elif row.get('kind')=='note':self.note_editor(row)
+        elif row.get('kind')=='countdown':self.add_countdown(row)
         elif row.get('kind')=='camera':self.camera_dialog(row)
         elif row.get('kind')=='combination':self.combination_dialog(row)
         elif row.get('kind')=='heading':self.heading_dialog(row)
@@ -595,13 +628,14 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Label(bottom,text='Bild anklicken, um es zum Ablauf hinzuzufügen.').pack(side='right')
         query.trace_add('write',refresh);refresh()
 
-    def add_countdown(self):
-        import datetime
-        w=self.dialog_window('Countdown hinzufügen','Timerdauer oder Zieluhrzeit auswählen.',(620,430))
+    def add_countdown(self,row=None):
+        w=self.dialog_window('Countdown bearbeiten' if row is not None else 'Countdown hinzufügen','Timerdauer oder Zieluhrzeit auswählen.',(620,450))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
-        mode=tk.StringVar(master=w,value='duration')
-        duration=tk.StringVar(master=w,value='00:05:00')
-        target=tk.StringVar(master=w,value='10:00')
+        original=row or {}
+        seconds=int(original.get('seconds',300))
+        mode=tk.StringVar(master=w,value='target' if original.get('end_time') else 'duration')
+        duration=tk.StringVar(master=w,value=f'{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}')
+        target=tk.StringVar(master=w,value=original.get('end_time') or '10:00')
         def sync():
             if mode.get() not in ('duration','target'):mode.set('duration')
             d.configure(state='normal' if mode.get()=='duration' else 'disabled')
@@ -610,29 +644,33 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         d=ttk.Entry(f,textvariable=duration);d.pack(fill='x',pady=(6,16))
         ttk.Checkbutton(f,text='Zieluhrzeit (hh:mm)',variable=mode,onvalue='target',offvalue='duration',command=sync).pack(anchor='w')
         t=ttk.Entry(f,textvariable=target);t.pack(fill='x',pady=(6,16))
+        if row is not None:
+            ttk.Label(f,text='Eine neue Dauer beginnt beim nächsten Live-Anzeigen. Bei laufender Ausgabe kannst du die neue Zeit sofort übernehmen.',style='DialogMuted.TLabel',wraplength=510).pack(anchor='w',pady=(0,8))
         def save():
             try:
-                if mode.get()=='duration':
-                    raw=duration.get().strip()
-                    import re
-                    if not re.fullmatch(r'[0-9]{2}:[0-9]{2}:[0-9]{2}',raw):raise ValueError('Bitte hh:mm:ss eingeben.')
-                    h,m,s=map(int,raw.split(':'))
-                    seconds=h*3600+m*60+s
-                    if m>=60 or s>=60 or not 1<=seconds<=86400:raise ValueError('Bitte eine Dauer zwischen 00:00:01 und 24:00:00 eingeben.')
-                    row={'title':f'Countdown · {raw}','kind':'countdown','seconds':seconds}
+                value=countdown_settings(row,mode.get(),duration.get(),target.get())
+                if row is None:self.append(value)
                 else:
-                    clock=datetime.datetime.strptime(target.get().strip(),'%H:%M').time()
-                    now=datetime.datetime.now()
-                    finish=datetime.datetime.combine(now.date(),clock)
-                    if finish<=now:raise ValueError('Die Zieluhrzeit muss heute noch in der Zukunft liegen.')
-                    label=clock.strftime('%H:%M')
-                    row={'title':f'Countdown bis {label}','kind':'countdown','seconds':max(1,int((finish-now).total_seconds())),'end_time':label,'end_date':now.date().isoformat()}
-                self.append(row);w.destroy()
+                    index=next((i for i,item in enumerate(self.rows) if item is row),None)
+                    if index is None:raise ValueError('Countdown ist nicht mehr im Ablauf vorhanden.')
+                    live=getattr(self,'live_countdown_row',None) is row
+                    restart=False
+                    if live:
+                        answer=mb.askyesnocancel('Countdown ist live','Neue Zeit sofort live übernehmen?\n\nJa: Countdown mit neuer Zeit starten.\nNein: Nur Ablauf ändern; laufende Ausgabe bleibt unverändert.',parent=w,default='no')
+                        if answer is None:return
+                        restart=answer
+                    self.record_undo('Countdown bearbeitet: '+row.get('title',''))
+                    self.rows[index]=value
+                    getattr(self,'countdown_deadlines',{}).pop(id(row),None)
+                    self.refresh(index)
+                    if restart:self.go()
+                    else:self.status.set('Countdown gespeichert · Live-Ausgabe unverändert')
+                w.destroy()
             except ValueError as exc:mb.showerror('Countdown',str(exc),parent=w)
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=8)
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right')
         ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=save).pack(side='right',padx=8)
-        sync();d.focus_set()
+        sync();(t if mode.get()=='target' else d).focus_set()
 
     def countdown_deadline(self,row):
         import datetime
@@ -665,6 +703,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Button(w,text='Position öffnen',command=jump,style='Accent.TButton').pack(pady=(0,10))
 
     def stop_timer(self):
+        self.live_countdown_row=None
         if self.timer_job is not None:self.r.after_cancel(self.timer_job);self.timer_job=None
 
     def start_timer(self,seconds,active,bg,fg,deadline=None):
