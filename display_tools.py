@@ -196,7 +196,8 @@ class DisplayTools:
         ink=style.lookup('TLabel','foreground') or '#172d38'
         muted=style.lookup('DialogMuted.TLabel','foreground') or ink
         surface=style.lookup('Treeview','fieldbackground') or bg
-        accent=style.lookup('Treeview','background',('selected',)) or '#087f86'
+        # Native macOS buttons may ignore custom background colors.
+        accent=self.ui_palette['active']
         edge=style.lookup('Treeview','bordercolor') or muted
         groups=[
             ('Allgemein',[
@@ -244,7 +245,8 @@ class DisplayTools:
             term=query.get().strip().casefold()
             heading.set('Suchergebnisse' if term else current[0])
             for name,b in buttons.items():
-                b.configure(bg=accent if name==current[0] and not term else surface,fg='#ffffff' if name==current[0] and not term else ink)
+                selected=name==current[0] and not term
+                b.configure(bg=accent if selected else surface,fg='#ffffff' if selected else ink,font=('TkDefaultFont',11,'bold' if selected else 'normal'))
             count=0
             for category,items in groups:
                 if not term and category!=current[0]:continue
@@ -273,7 +275,10 @@ class DisplayTools:
             else:render()
         tk.Label(nav,text='KATEGORIEN',bg=surface,fg=muted,font=('TkDefaultFont',10,'bold')).pack(anchor='w',padx=8,pady=(0,12))
         for category,_ in groups:
-            b=tk.Button(nav,text=category,anchor='w',relief='flat',borderwidth=0,padx=12,pady=10,width=17,highlightthickness=0,command=lambda name=category:select(name))
+            b=tk.Label(nav,text=category,anchor='w',relief='flat',borderwidth=0,padx=12,pady=10,width=17,highlightthickness=1,highlightbackground=surface,highlightcolor=self.ui_palette['accent'],bg=surface,fg=ink,cursor='hand2',takefocus=True,font=('TkDefaultFont',11))
+            def choose_category(event,name=category):
+                event.widget.focus_set();select(name);return 'break'
+            b.bind('<Button-1>',choose_category);b.bind('<Return>',choose_category);b.bind('<space>',choose_category)
             b.pack(fill='x',pady=3);buttons[category]=b
         canvas.bind('<MouseWheel>',wheel)
         query.trace_add('write',render)
