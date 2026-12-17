@@ -227,6 +227,8 @@ class PlanBrowser(tk.Frame):
         c.configure(scrollregion=(0,0,w,max(c.winfo_height(),offsets[-1]+4)))
         if not self.items:
             c.create_text(w/2,50,text='Noch kein Ablauf',fill=p['muted'],font=self.meta_font)
+            if getattr(self,'external_drop_slot',None) is not None:
+                c.create_rectangle(5,5,w-5,max(60,c.winfo_height()-5),outline=p['accent'],width=3,dash=(5,3))
             return
         names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination','presentation':'PowerPoint'}
         grouped=False
@@ -294,6 +296,11 @@ class PlanBrowser(tk.Frame):
                         c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=child_fg if child_bg else p['muted'],font=self.meta_font)
             for dx in (0,5):
                 for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
+        external=getattr(self,'external_drop_slot',None)
+        if external is not None and 0<=external<len(offsets):
+            y=offsets[external]+2
+            c.create_line(5,y,w-5,y,fill=p['accent'],width=3)
+            c.create_oval(2,y-4,10,y+4,fill=p['accent'],outline='')
         if self.dragging:
             source=self.source_index()
             if source is not None:
