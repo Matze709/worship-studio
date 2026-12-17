@@ -1,0 +1,145 @@
+"""Per-output clock overlay, in normalized screen coordinates."""
+import math
+import re
+from datetime import datetime
+
+DEFAULT_CLOCK={'enabled':False,'x':0.87,'y':0.08,'size':42,'color':'#FFFFFF','background':True,'seconds':False,'auto_open':False}
+def clock_layout(raw=None):
+    raw=raw if isinstance(raw,dict) else {}
+    result=dict(DEFAULT_CLOCK)
+    for k in ('enabled','background','seconds','auto_open'):
+        result[k]=raw.get(k,result[k]) is True
+    for k in ('x','y','size'):
+        try:
+            v=float(raw.get(k,result[k]))
+            if not math.isfinite(v):continue
+            result[k]=max(12,min(180,int(v))) if k=='size' else max(0.,min(1.,v))
+        except (ValueError,TypeError,OverflowError):pass
+    color=raw.get('color')
+    if isinstance(color,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',color):result['color']=color
+    return result
+
+def clock_layouts(cfg,ids):
+    raw=cfg.get('output_layouts',{})
+    raw=raw if isinstance(raw,dict) else {}
+    return {n:clock_layout(raw.get(n)) for n in ids}
+
+def clock_visual_signature(raw):
+    layout=clock_layout(raw)
+    if not layout['enabled']:return None
+    return tuple(layout[k] for k in ('x','y','size','color','background','seconds'))
+
+def clock_position(layout,rect,width,height):
+    x,y,w,h=rect
+    half_w=min(w/2,width/2);half_h=min(h/2,height/2)
+    return (min(x+w-half_w,max(x+half_w,x+w*layout['x'])),
+            min(y+h-half_h,max(y+half_h,y+h*layout['y'])))
+
+def draw_clock(canvas,layout,rect,now=None):
+    """Draw after all slide elements; update only the tagged clock each second."""
+    from tkinter import font as tkfont
+    canvas.delete('output-clock')
+    if not layout['enabled']:return
+    x,y,w,h=rect
+    if w<10 or h<10:return
+    text=(now or datetime.now()).strftime('%H:%M:%S' if layout['seconds'] else '%H:%M')
+    size=max(5,round(layout['size']*min(w/960,h/540)))
+    font=tkfont.Font(root=canvas,family='TkDefaultFont',size=-size,weight='bold')
+    pad=max(2,round(size*.18))
+    while font.measure(text)+2*pad>w and size>5:
+        size-=1; font.configure(size=-size);pad=max(2,round(size*.18))
+    tw=font.measure(text)+2*pad;th=font.metrics('linespace')+2*pad
+    cx,cy=clock_position(layout,rect,tw,th)
+    if layout['background']:
+        canvas.create_rectangle(cx-tw/2,cy-th/2,cx+tw/2,cy+th/2,fill='#000000',outline='',tags=('output-clock',))
+    canvas.create_text(cx,cy,text=text,font=font,fill=layout['color'],tags=('output-clock',))
+    canvas._output_clock_font=font
+    canvas.tag_raise('output-clock')
+
+def open_clock_layout_dialog(app):
+    import tkinter as tk
+    from tkinter import ttk, colorchooser
+    from slide_layout import slide_rect
+    w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe unabhängig von den Präsentationsfolien gestalten.',(960,690))
+    w.minsize(720,550)
+    f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+    profiles=app.output_profiles
+    drafts=clock_layouts(app.cfg,[p['id'] for p in profiles])
+    selected=tk.StringVar(master=w,value=profiles[0]['name'])
+    mapping={p['name']:p['id'] for p in profiles}
+    top=ttk.Frame(f);top.pack(fill='x',pady=(0,12))
+    ttk.Label(top,text='AUSGABE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
+    choice=ttk.Combobox(top,textvariable=selected,values=list(mapping),state='readonly',width=30);choice.pack(side='left')
+    enabled=tk.BooleanVar(master=w);background=tk.BooleanVar(master=w);seconds=tk.BooleanVar(master=w);auto_open=tk.BooleanVar(master=w)
+    xpos=tk.DoubleVar(master=w);ypos=tk.DoubleVar(master=w);size=tk.DoubleVar(master=w)
+    color=tk.StringVar(master=w);loading=[False];current=[mapping[selected.get()]]
+    body=ttk.Frame(f);body.pack(fill='both',expand=True)
+    left=ttk.Frame(body);left.pack(side='left',fill='both',expand=True,padx=(0,16))
+    right=ttk.Frame(body);right.pack(side='right',fill='y')
+    ttk.Label(left,text='LAYOUTVORSCHAU · UHR MIT DER MAUS VERSCHIEBEN',style='DialogSection.TLabel').pack(anchor='w')
+    canvas=tk.Canvas(left,width=490,height=300,bg='#111820',highlightthickness=0)
+    canvas.pack(fill='both',expand=True,pady=(8,0))
+    sample=tk.BooleanVar(master=w,value=True)
+    ttk.Checkbutton(left,text='Beispielinhalt anzeigen',variable=sample,command=lambda:paint()).pack(anchor='w',pady=6)
+    ttk.Checkbutton(right,text='Uhrzeit immer anzeigen',variable=enabled,command=lambda:change()).pack(anchor='w',pady=4)
+    ttk.Checkbutton(right,text='Sekunden anzeigen',variable=seconds,command=lambda:change()).pack(anchor='w',pady=4)
+    ttk.Checkbutton(right,text='Schwarzer Uhr-Hintergrund',variable=background,command=lambda:change()).pack(anchor='w',pady=4)
+    ttk.Checkbutton(right,text='Beim Programmstart öffnen*',variable=auto_open,command=lambda:change()).pack(anchor='w',pady=4)
+    for label,var,lo,hi in [('Horizontal',xpos,0,100),('Vertikal',ypos,0,100),('Schriftgröße',size,12,180)]:
+        row=ttk.Frame(right);row.pack(fill='x',pady=(8,0))
+        ttk.Label(row,text=label).pack(side='left')
+        value=tk.StringVar(master=w)
+        def update_label(*args,var=var,value=value,label=label):
+            value.set(str(round(var.get()))+(' %' if label!='Schriftgröße' else ''))
+        var.trace_add('write',update_label);update_label()
+        ttk.Label(row,textvariable=value).pack(side='right')
+        ttk.Scale(right,from_=lo,to=hi,variable=var,command=lambda _v:change()).pack(fill='x')
+    def pick_color():
+        _,chosen=colorchooser.askcolor(color=color.get(),parent=w,title='Uhrfarbe')
+        if chosen:color.set(chosen);change()
+    ttk.Button(right,text='Schriftfarbe wählen …',command=pick_color).pack(fill='x',pady=(12,3))
+    ttk.Label(right,textvariable=color).pack(anchor='w')
+    ttk.Label(right,text='* Nur bereits zugeordnete, angeschlossene externe Bildschirme. Manuelle Fenster bleiben geschlossen.',style='DialogMuted.TLabel',wraplength=230,justify='left').pack(anchor='w',pady=12)
+    def values():
+        return clock_layout(dict(enabled=enabled.get(),background=background.get(),seconds=seconds.get(),auto_open=auto_open.get(),
+            x=xpos.get()/100,y=ypos.get()/100,size=size.get(),color=color.get()))
+    def paint(event=None):
+        canvas.delete('all')
+        rect=slide_rect(0,0,canvas.winfo_width(),canvas.winfo_height())
+        x,y,cw,ch=rect
+        if cw<10 or ch<10:return
+        canvas.create_rectangle(x,y,x+cw,y+ch,fill='#142B35' if sample.get() else '#000000',outline='#344951')
+        if sample.get():canvas.create_text(x+cw/2,y+ch/2,text='Beispiel · Präsentation',fill='#FFFFFF',font=('TkDefaultFont',max(9,int(cw/32))),width=cw*.85)
+        draw_clock(canvas,values(),rect)
+    def change():
+        if loading[0]:return
+        drafts[current[0]]=values();paint()
+    def load(identifier):
+        loading[0]=True
+        current[0]=identifier;v=drafts[identifier]
+        for var,k in ((enabled,'enabled'),(background,'background'),(seconds,'seconds'),(auto_open,'auto_open'),(size,'size'),(color,'color')):var.set(v[k])
+        xpos.set(v['x']*100);ypos.set(v['y']*100)
+        loading[0]=False;paint()
+    def switch(event=None):
+        change();load(mapping[selected.get()])
+    def drag(event):
+        if not enabled.get():return
+        x,y,cw,ch=slide_rect(0,0,canvas.winfo_width(),canvas.winfo_height())
+        if cw<=0 or ch<=0:return
+        xpos.set(max(0,min(100,100*(event.x-x)/cw)));ypos.set(max(0,min(100,100*(event.y-y)/ch)));change()
+    def reset():
+        drafts[current[0]]=dict(DEFAULT_CLOCK);load(current[0])
+    def save():
+        change()
+        app.save_output_layouts(drafts)
+        w.destroy()
+    canvas.bind('<Configure>',paint);canvas.bind('<Button-1>',drag);canvas.bind('<B1-Motion>',drag)
+    choice.bind('<<ComboboxSelected>>',switch)
+    footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
+    ttk.Button(footer,text='Zurücksetzen',command=reset).pack(side='left')
+    ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+    ttk.Button(footer,text='Speichern',style='Accent.TButton',command=lambda:app.guarded(save)).pack(side='right')
+    load(current[0])
+    def tick():
+        if w.winfo_exists():paint();w.after(1000,tick)
+    w.after(1000,tick)
