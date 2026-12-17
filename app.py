@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
-from importer import import_path, song, section_key, missing_songs
+from importer import import_path, song, section_key, missing_songs, normalize_song_sections, normalize_plan_songs, section_pages
 from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
 from combination_tools import combination_parts, combination_slides, migrate_combinations, release_combination
@@ -32,12 +32,15 @@ def paste(raw):
         m=re.match(r'^(Titel|Text|Autor|Musik|Komponist|CCLI(?:-Nummer)?|Copyright|Verlag|Reihenfolge)\s*:\s*(.*)$',l,re.I)
         if m: meta[keys[m[1].casefold()]]=m[2]; continue
         if re.fullmatch(r'(Vers|Verse|Strophe|Refrain|Chorus|Bridge|Pre-Chorus|Intro|Outro|Zwischenspiel)(?:\s*\d+)?\s*:?',l,re.I):
+            if sections:
+                previous=sections[-1]['text'].splitlines()
+                if previous and previous[-1].strip() in ('--','---'):sections[-1]['text']='\n'.join(previous[:-1])
             sections.append({'label':l.rstrip(':'),'text':''}); continue
         if not l: continue
         if not sections: sections.append({'label':'Vers 1','text':''})
         sections[-1]['text']+=('\n' if sections[-1]['text'] else '')+l
     if not sections: raise ValueError('Kein Liedtext erkannt.')
-    return {'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]}
+    return normalize_song_sections({'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]})
 def bible_initial(ref,version):
     part=ref.split(';')[0].strip()
     m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part)
@@ -178,6 +181,7 @@ class App(StudioUI):
         atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
+        normalize_plan_songs(self.rows)
         self.list.delete(0,'end')
         for n,row in enumerate(self.rows):
             marker='! ' if row.get('warning') else ''
@@ -620,7 +624,7 @@ class App(StudioUI):
                 for key in s['order']:
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
-                    lines=x['text'].splitlines();self.slides.extend((x['label'],'\n'.join(lines[j:j+6])) for j in range(0,len(lines),6))
+                    self.slides.extend((x['label'],page) for page in section_pages(x['text']))
             elif row['kind']=='song':raise ValueError(row.get('warning','Keine .sng-Lieddatei hinterlegt'))
             elif row['kind']=='heading':
                 if not row.get('project',False):
@@ -758,7 +762,7 @@ class App(StudioUI):
         for occurrence,key in enumerate(song['order'],1):
             part=parts.get(section_key(key))
             if not part:continue
-            count=(len(part['text'].splitlines())+5)//6
+            count=len(section_pages(part['text']))
             if not count:continue
             slot=str(index);index+=count
             v=tk.StringVar(master=w,value=row.get('image_direction',{}).get(slot,''))
@@ -1217,6 +1221,7 @@ class App(StudioUI):
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
         ttk.Button(buttons,text='Anwenden',style='Accent.TButton',command=lambda:self.guarded(apply)).pack(side='right')
     def store(self,s,overwrite=False):
+        s=normalize_song_sections(s)
         title=s['metadata'].get('Title','').strip()
         if not title:raise ValueError('Titel fehlt')
         with self.db:self.db.execute(('INSERT OR REPLACE' if overwrite else 'INSERT OR IGNORE')+' INTO songs VALUES(?,?)',(title,json.dumps(s,ensure_ascii=False)))
@@ -1324,7 +1329,7 @@ class App(StudioUI):
                 preview_title.set('Lied auswählen');preview_meta.set('');show_text('');return
             title,raw,origin,item=row
             preview_title.set(title);preview_meta.set(origin)
-            parsed=cache.get(str(item['id'])) if item else (json.loads(raw) if raw else None)
+            parsed=cache.get(str(item['id'])) if item else (normalize_song_sections(json.loads(raw)) if raw else None)
             if parsed:
                 meta=parsed.get('metadata',{})
                 preview_meta.set(' · '.join(v for v in (origin,meta.get('Author',''),meta.get('CCLI','')) if v))
@@ -1404,7 +1409,7 @@ class App(StudioUI):
             if not row:return
             title,raw,origin,item=row
             if not item:
-                if raw:done(title,json.loads(raw))
+                if raw:done(title,normalize_song_sections(json.loads(raw)))
                 return
             key=str(item['id'])
             if key in cache:done(title,cache[key]);return
