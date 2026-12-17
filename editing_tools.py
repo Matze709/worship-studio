@@ -228,7 +228,7 @@ class EditingTools:
                 items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
             if row.get('kind')=='song':
-                if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
+                if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
                 if row.get('song'):items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
                 else:
                     items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))
@@ -297,7 +297,7 @@ class EditingTools:
         original=copy.deepcopy(source)
         sections=copy.deepcopy(original.get('sections',[]))
         order=list(original.get('order',[]))
-        w=self.dialog_window('Lied bearbeiten','Text, Metadaten und Abspielreihenfolge individuell anpassen.',(1040,780))
+        w=self.dialog_window('Liedtext und Reihenfolge bearbeiten','Liedabschnitte, Text, Metadaten und Abspielreihenfolge individuell anpassen.',(1040,780))
         w.minsize(760,560);w.grab_set()
         root=ttk.Frame(w,padding=16);root.pack(fill='both',expand=True)
         ttk.Label(root,text='LIEDINFORMATIONEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
@@ -372,11 +372,12 @@ class EditingTools:
             if sel:
                 i=sel[0];order.pop(i);seq_refresh(min(i,len(order)-1))
         parts.bind('<<ListboxSelect>>',choose)
+        parts.bind('<Double-Button-1>',lambda e:add_order())
         ttk.Button(left,text='+ Abschnitt',command=add_section).pack(fill='x',pady=2)
         ttk.Button(left,text='Entfernen',command=delete_section).pack(fill='x',pady=2)
         ttk.Button(center,text='Abschnitt zur Reihenfolge hinzufügen →',command=add_order).pack(fill='x',pady=(8,0))
         buttons=ttk.Frame(right);buttons.pack(fill='x')
-        for label,fn in [('↑',lambda:move_order(-1)),('↓',lambda:move_order(1)),('−',remove_order)]:ttk.Button(buttons,text=label,width=3,command=fn).pack(side='left',padx=2)
+        for label,fn in [('↑ Nach oben',lambda:move_order(-1)),('↓ Nach unten',lambda:move_order(1)),('− Aus Reihenfolge entfernen',remove_order)]:ttk.Button(buttons,text=label,command=fn).pack(fill='x',pady=2)
         parts_refresh(0 if sections else None)
         save_library=tk.BooleanVar(value=row is None)
         foot=ttk.Frame(root);foot.pack(fill='x')
