@@ -1337,6 +1337,8 @@ class App(StudioUI):
                 from score_lyrics import read_score
                 parsed=read_score(source)
                 if parsed is None:parsed=paste(read_lyrics(source))
+                elif not parsed.get('metadata',{}).get('Title'):
+                    parsed.setdefault('metadata',{})['Title']=source.stem
             else:
                 parsed=paste(read_lyrics(source))
             if not parsed.get('sections'):raise ValueError('Kein Liedtext erkannt')
