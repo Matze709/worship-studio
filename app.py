@@ -685,8 +685,17 @@ class App(StudioUI):
             for n in active:
                 if message.startswith(n+':'):message=self.output_name(n)+message[len(n):];break
             raise ValueError(message) from exc
+    def remember_manual_output_geometry(self,n,w):
+        # Never replace an assigned display or a newly edited setting with a live window position.
+        if n not in self.geometry or self.cfg.get('display_assignments',{}).get(n):return
+        if not w.winfo_exists() or w.state()!='normal' or w.overrideredirect() or w.attributes('-fullscreen'):return
+        if self.geometry[n].get()!=getattr(w,'configured_geometry',None):return
+        actual=w.geometry()
+        if w.winfo_width()>1 and w.winfo_height()>1:
+            self.geometry[n].set(actual);w.configured_geometry=actual
     def close_output(self,n):
         entry=self.windows.pop(n,None)
+        if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
         if n==self.monitor_output:
             self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
@@ -729,7 +738,7 @@ class App(StudioUI):
     def window(self,n,screen=None,checked=False):
         if not checked:screen=self.output_screens([n]).get(n)
         if n not in self.windows or not self.windows[n][0].winfo_exists():
-            w=tk.Toplevel(self.r);w.title(self.output_name(n));w.geometry(self.geometry[n].get())
+            w=tk.Toplevel(self.r);w.title(self.output_name(n));w.configured_geometry=self.geometry[n].get();w.geometry(w.configured_geometry)
             w.attributes('-topmost',False)
             view=SlideSurface(w);view.pack(fill='both',expand=True);view.clear()
             def leave_full(e=None):
@@ -1124,6 +1133,7 @@ class App(StudioUI):
                 return False
             try:
                 self.autosave()
+                for n,(window,_) in self.windows.items():self.remember_manual_output_geometry(n,window)
                 self.prefs()
             except Exception as e:
                 mb.showerror('Speichern fehlgeschlagen','Worship Studio bleibt geöffnet.\n\n'+str(e),parent=self.r)
