@@ -1306,7 +1306,8 @@ class App(StudioUI):
         source=tk.StringVar(master=w,value='Lokale Lieder')
         top=ttk.Frame(f);top.pack(fill='x',pady=(0,8))
         ttk.Label(top,text='QUELLE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
-        sources=ttk.Combobox(top,textvariable=source,values=('Lokale Lieder','ChurchTools'),state='readonly',width=20);sources.pack(side='left')
+        from workspace_style import SourceSwitch
+        sources=SourceSwitch(top,source,('Lokale Lieder','ChurchTools'),lambda:switch(),self.ui_palette);sources.pack(side='left')
         ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='right')
         folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
         ttk.Label(folderbar,textvariable=folder,style='DialogMuted.TLabel',wraplength=430).pack(side='left',fill='x',expand=True)
@@ -1537,7 +1538,7 @@ class App(StudioUI):
         ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right')
         ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
         table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
-        sources.bind('<<ComboboxSelected>>',switch);q.trace_add('write',refresh)
+        q.trace_add('write',refresh)
         refresh();search.focus_set()
 
     def modules(self):
