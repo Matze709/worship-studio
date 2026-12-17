@@ -653,6 +653,30 @@ class App(StudioUI):
             self.live_monitor_title.set('Live · Beamer / Stagemonitor' if enabled else 'Live · '+self.output_name(self.monitor_output))
         return surface
 
+    @staticmethod
+    def same_live_content(first,second):
+        if first.mode!=second.mode:return False
+        if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
+        if first.mode=='image':return first.original is second.original
+        return False
+
+    def sync_song_live_monitors(self,prepared,active):
+        # Compare what the output windows actually received, not the Bildregie flag.
+        first=prepared.get(self.monitor_output) or prepared.get('Stage') or next(iter(prepared.values()))
+        second=prepared.get('Stage') if 'Beamer' in prepared and 'Stage' in prepared else None
+        main=first[1]
+        split=second is not None and not self.same_live_content(main,second[1])
+        stage=self.direction_monitor_layout('live',split)
+        def copy_surface(target,source):
+            if source.mode=='image':target.image_slide(source.original)
+            else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
+        copy_surface(self.live,main)
+        if split:copy_surface(stage,second[1])
+        else:
+            stage.clear()
+            names=[self.output_name(n) for n in active]
+            self.live_monitor_title.set('Live · '+('Alle Ausgaben' if len(names)>1 else names[0]))
+
     def preview_slide(self,e=None):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -869,9 +893,8 @@ class App(StudioUI):
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.combo_session=None;self.stop_camera();self.stop_timer()
-        directed=bool(row.get('image_direction')) and row.get('kind')=='song'
-        stage=self.direction_monitor_layout('live',directed)
-        if directed:stage.clear('Keine Ausgabe')
+        is_song=row['kind']=='song'
+        if not is_song:self.direction_monitor_layout('live',False)
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
@@ -884,13 +907,14 @@ class App(StudioUI):
             if blackout:v.clear()
             elif output_image is not None:v.image_slide(output_image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
-            if directed and n=='Stage':
-                stage.text_slide(*payload,rich_runs=row.get('rich_runs'))
-            if n==self.monitor_output and (not directed or n=='Beamer'):
+            if n==self.monitor_output and not is_song:
                 if blackout:self.live.clear()
                 elif output_image is not None:self.live.image_slide(output_image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
+        if is_song:
+            self.sync_song_live_monitors(prepared,active)
+            self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':self.start_timer(int(row['seconds']),active,bg,fg,deadline=self.countdown_deadline(row))
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
@@ -905,7 +929,7 @@ class App(StudioUI):
         self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
-        self.direction_panels['live'][1].clear();self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
+        self.direction_monitor_layout('live',False);self.direction_panels['live'][1].clear();self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
     def note(self):
         self.note_editor()
     def add_bible(self):
