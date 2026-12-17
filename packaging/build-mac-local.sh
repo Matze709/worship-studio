@@ -9,7 +9,7 @@ source .venv-build/bin/activate
 python -m pip install -r requirements-build.txt
 python packaging/prepare_branding.py
 python -m unittest -v
-VERSION=0.17.7
+VERSION=0.17.8
 python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch arm64 --osx-bundle-identifier local.worshipstudio.prototype --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
 APP='dist/Worship Studio.app'
 cp assets/WorshipStudio.icns "$APP/Contents/Resources/WorshipStudio.icns"
