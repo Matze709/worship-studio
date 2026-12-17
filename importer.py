@@ -54,7 +54,7 @@ def section_key(s):
     s=s.strip().rstrip(':').casefold()
     return re.sub(r'^(verse|strophe)\b','vers',re.sub(r'^chorus$','refrain',s))
 
-_SECTION_HEADING=re.compile(r'(?:Vers|Verse|Strophe|Refrain|Chorus|Bridge|Brücke|Pre[- ]?Chorus|Pre[- ]?Refrain|Intro|Outro|Schluss|Zwischenspiel)(?:\s*\d+)?\s*:?',re.I)
+_SECTION_HEADING=re.compile(r'(?:Vers|Verse|Strophe|Refrain|Chorus|Bridge|Brücke|Pre[- ]?Chorus|Pre[- ]?Refrain|Teil|Part|Intro|Outro|Schluss|Zwischenspiel)(?:\s*\d+)?\s*:?',re.I)
 _SEPARATOR=re.compile(r'-{2,3}')
 
 def normalize_song_sections(item):
