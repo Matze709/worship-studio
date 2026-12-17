@@ -198,8 +198,12 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         plan.configure(width=235);work.configure(width=440);monitor.configure(width=300)
         tk.Label(plan,text='Ablauf',bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold')).pack(anchor='w')
         tk.Label(plan,textvariable=self.plan_count,bg=PANEL,fg=MUTED).pack(anchor='w',pady=(3,14))
-        tk.Label(plan,text='Zum Sortieren ziehen und ablegen',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w',pady=(0,5))
+        drop_hint=tk.Label(plan,text='Zum Sortieren ziehen und ablegen',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9),wraplength=205,justify='left')
+        drop_hint.pack(anchor='w',pady=(0,5))
         self.list=PlanBrowser(plan,self);self.list.pack(fill='both',expand=True)
+        from file_drop import install_file_drop
+        if install_file_drop(self,self.list):
+            drop_hint.configure(text='Positionen sortieren oder Dateien hier ablegen')
         self.list.bind('<<ListboxSelect>>',self.select)
         bind_context(self.list.canvas,self.context_plan)
 
