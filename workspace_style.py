@@ -23,13 +23,13 @@ PLAN_COLORS={
         'song':('#E4EFFA','#CCE3FA','#204A74','#548AC0'),
         'image':('#E4F3E7','#CDEAD5','#245D39','#589669'),
         'presentation':('#FBE7D9','#F8D4BB','#854519','#C7793D'),
-        'event_attachment':('#FFF2C4','#FBE39A','#654B08','#C4A02A'),
+        'event_attachments_heading':('#FFF2C4','#FBE39A','#654B08','#C4A02A'),
     },
     'dark':{
         'song':('#253C55','#304F70','#D6E8FF','#84B5E5'),
         'image':('#233E32','#2D5240','#D0F0D8','#83BC91'),
         'presentation':('#513728','#69452D','#FFE1C5','#E7A06B'),
-        'event_attachment':('#443B20','#605027','#FFF0B4','#D9B74A'),
+        'event_attachments_heading':('#443B20','#605027','#FFF0B4','#D9B74A'),
     }
 }
 
@@ -38,8 +38,11 @@ def palette(mode):
     p['plan_colors']=dict(PLAN_COLORS.get(mode,PLAN_COLORS['light']))
     return p
 
-def plan_content_kind(row):
-    return 'event_attachment' if row.get('churchtools_attachment') else row.get('kind')
+def heading_colors(p,row):
+    if row.get('kind')=='heading' and (row.get('churchtools_attachment_group') or row.get('title','').strip().casefold()=='event-anhänge'):
+        bg,_,fg,_=p['plan_colors']['event_attachments_heading']
+        return bg,fg
+    return safe_color(row.get('heading_bg'),'#E7D1B9'),safe_color(row.get('heading_fg'),'#51352A')
 
 def plan_row_colors(p,kind,selected=False,error=False):
     """Return background, foreground, accent and outline; errors take priority."""
@@ -241,7 +244,7 @@ class PlanBrowser(tk.Frame):
                 c.create_text(left+7,y+59,text=label,anchor='w',fill=p['red'],font=self.meta_font)
             if row.get('kind')=='heading':
                 grouped=True
-                bg=safe_color(row.get('heading_bg'),'#E7D1B9');fg=safe_color(row.get('heading_fg'),'#51352A')
+                bg,fg=heading_colors(p,row)
                 rounded(c,2,y+4,w-3,y+height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=2 if selected else 1)
                 c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,max(0,w-46)),anchor='w',fill=fg,font=self.title_font)
                 c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
@@ -254,15 +257,13 @@ class PlanBrowser(tk.Frame):
             if grouped:
                 c.create_line(14,y,14,y+height,fill=p['edge'],width=1)
                 c.create_line(14,y+18,23,y+18,fill=p['edge'],width=1)
-            color_kind=plan_content_kind(row)
-            bg,fg,edge,outline=plan_row_colors(p,color_kind,selected,error)
+            bg,fg,edge,outline=plan_row_colors(p,row.get('kind'),selected,error)
             if bg is not None:
                 rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=bg,outline=outline,width=2 if selected else 1,tags=(f'plan-row-{i}','plan-background'))
                 rounded(c,4+indent,y+10,8+indent,y+main_height-9,2,fill=edge,outline='')
             c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=fg if bg is not None else p['muted'],font=self.meta_font)
             c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=fg,font=self.title_font)
             desc=names.get(row.get('kind'),'Eintrag')
-            if row.get('churchtools_attachment'):desc+=' · CT-Anhang'
             if row.get('kind')=='song' and row.get('image_direction'):desc='Lied · Bildregie aktiv'
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
@@ -277,7 +278,7 @@ class PlanBrowser(tk.Frame):
                     rounded(c,left-3,y+27,right,y+47,5,fill='#086C73',outline='')
                     c.create_text(left+3,y+37,text=label,anchor='w',fill='#FFFFFF',font=self.meta_font)
             else:
-                c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else fg if combination or color_kind in p['plan_colors'] else p['muted'],font=self.meta_font)
+                c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else fg if combination or row.get('kind') in p['plan_colors'] else p['muted'],font=self.meta_font)
             draw_hint(40+indent)
             if children:
                 left=18+indent
@@ -287,7 +288,7 @@ class PlanBrowser(tk.Frame):
                     c.create_line(left,cy+22,left+10,cy+22,fill=p['combo_edge'])
                     if w>left+35:
                         child_error=child.get('kind')=='song' and not child.get('song')
-                        child_bg,child_fg,child_edge,_=plan_row_colors(p,plan_content_kind(child),error=child_error)
+                        child_bg,child_fg,child_edge,_=plan_row_colors(p,child.get('kind'),error=child_error)
                         rounded(c,left+10,cy+2,w-9,cy+self.child_height-3,6,fill=child_bg or p['panel'],outline='')
                         c.create_text(left+18,cy+14,text=ellipsis(position_label(self.app.rows,child,row),self.title_font,max(0,w-left-35)),anchor='w',fill=child_fg,font=self.title_font)
                         c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=child_fg if child_bg else p['muted'],font=self.meta_font)
