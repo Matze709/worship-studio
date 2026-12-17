@@ -1,4 +1,5 @@
 name: Worship Studio Installationspakete
+run-name: Worship Studio 0.17.3 – Bildregie offline vorbereiten
 on:
   push:
     branches: [feature/license-management]
