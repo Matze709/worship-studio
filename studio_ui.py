@@ -175,17 +175,17 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         # A short, task-focused navigation strip.
         toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=7);toolbar.grid(row=1,column=0,sticky='ew',pady=(0,14))
         tk.Label(toolbar,text='Arbeitsbereich',bg=PANEL,fg=ACCENT,font=('TkDefaultFont',11,'bold')).pack(side='left',padx=(5,16))
-        for label,fn in [('Lieder',self.library),('Bibel',self.add_bible),('Medien',self.media_library)]:
-            Action(toolbar,label,fn,p).pack(side='left',padx=3)
+        for label,fn,icon in [('Lieder',self.library,'music'),('Bibel',self.add_bible,'book'),('Medien',self.media_library,'media')]:
+            Action(toolbar,label,fn,p,icon=icon).pack(side='left',padx=3)
         def menu_button(parent,label,items):
             button=ttk.Menubutton(parent,text=label)
             menu=tk.Menu(button,tearoff=False)
             for name,fn in items:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
         menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
-        Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p).pack(side='left',padx=4)
-        Action(toolbar,'Einstellungen',self.software_settings,p).pack(side='left',padx=4)
-        Action(toolbar,'Ablauf prüfen',self.preflight,p).pack(side='right')
+        Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
+        Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
+        Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
         self.undo_button=ttk.Button(toolbar,text='↶ Rückgängig',command=self.undo,state='disabled')
         self.undo_button.pack(side='right',padx=(4,8))
 
