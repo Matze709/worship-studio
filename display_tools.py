@@ -125,14 +125,23 @@ class DisplayTools:
         except (OSError,ValueError,AttributeError):
             key=device=''
         ttk.Label(f,text='MEINE LIZENZ',style='DialogSection.TLabel').pack(anchor='w')
-        value=tk.StringVar(master=w,value=key)
-        entry=ttk.Entry(f,textvariable=value,show='*',state='readonly')
+        # A palette-controlled label avoids native readonly Entry rendering issues on macOS.
+        p=self.ui_palette
+        value=tk.StringVar(master=w)
+        entry=tk.Label(f,textvariable=value,bg=p['well'],fg=p['ink'],anchor='w',justify='left',
+                       padx=12,pady=10,wraplength=620,highlightthickness=1,
+                       highlightbackground=p['edge'],font=('TkFixedFont',11))
         entry.pack(fill='x',pady=8)
+        entry.bind('<Configure>',lambda e:entry.configure(wraplength=max(80,e.width-26)))
         actions=ttk.Frame(f);actions.pack(fill='x')
         visible=tk.BooleanVar(master=w,value=False)
-        ttk.Checkbutton(actions,text='Lizenzschlüssel anzeigen',variable=visible,command=lambda:entry.configure(show='' if visible.get() else '*')).pack(side='left')
+        def show_key():
+            value.set((key if visible.get() else 'WS-••••-••••-••••-••••') if key else 'Kein Lizenzschlüssel gespeichert')
+        show_key()
+        ttk.Checkbutton(actions,text='Lizenzschlüssel anzeigen',variable=visible,command=show_key,state='normal' if key else 'disabled').pack(side='left')
         def copy_key():
-            w.clipboard_clear();w.clipboard_append(key)
+            if key:
+                w.clipboard_clear();w.clipboard_append(key)
         ttk.Button(actions,text='Kopieren',command=copy_key,state='normal' if key else 'disabled').pack(side='right')
         info=tk.StringVar(master=w,value='Noch nicht geprüft' if key else 'Keine lokale Lizenz vorhanden')
         ttk.Label(f,textvariable=info,wraplength=650).pack(anchor='w',pady=12)
