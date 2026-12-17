@@ -192,13 +192,13 @@ class App(StudioUI):
         import keyring
         service='Worship Studio ChurchTools'
         saved_url=self.cfg.get('churchtools_url','')
-        saved_token=''
+        saved_token='';keychain_error=False
         if saved_url:
             try:saved_token=keyring.get_password(service,saved_url) or ''
-            except Exception:pass
-        url=tk.StringVar(master=w,value=getattr(self,'churchtools_url',saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
-        token=tk.StringVar(master=w,value=getattr(self,'churchtools_token',saved_token))
-        remember=tk.BooleanVar(master=w,value=bool(saved_token))
+            except Exception:keychain_error=True
+        url=tk.StringVar(master=w,value=(getattr(self,'churchtools_url','') or saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
+        token=tk.StringVar(master=w,value=(getattr(self,'churchtools_token','') or saved_token))
+        remember=tk.BooleanVar(master=w,value=bool(saved_url) or not getattr(self,'churchtools_token',''))
         ttk.Label(f,text='Gemeinde').pack(anchor='w')
         address=ttk.Frame(f);address.pack(fill='x')
         ttk.Label(address,text='https://').pack(side='left')
@@ -207,7 +207,7 @@ class App(StudioUI):
         ttk.Label(f,text='Login-Token').pack(anchor='w')
         ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
         ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
-        info=tk.StringVar(master=w,value='Verbindung herstellen')
+        info=tk.StringVar(master=w,value='Schlüsselbundzugriff erforderlich. Gespeicherte Adresse bleibt erhalten.' if keychain_error else 'Verbindung herstellen')
         ttk.Label(f,textvariable=info,wraplength=550).pack(anchor='w',pady=8)
         def save():
             name=url.get().strip().lower()
@@ -230,6 +230,8 @@ class App(StudioUI):
                 old=self.cfg.get('churchtools_url','')
                 try:
                     if persist:
+                        self.cfg['churchtools_url']=client.base
+                        self.prefs()
                         keyring.set_password(service,client.base,client.token)
                         if keyring.get_password(service,client.base)!=client.token:
                             raise RuntimeError('Schlüsselbund konnte Speicherung nicht bestätigen')
