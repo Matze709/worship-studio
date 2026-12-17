@@ -82,3 +82,19 @@ class ChurchToolsTests(unittest.TestCase):
         with patch('urllib.request.build_opener',return_value=opener):
             with self.assertRaises(ValueError):client.download_file('/file','unused')
         self.assertEqual(opener.open.call_count,1)
+
+    def test_paginated_songs_and_arrangement_files(self):
+        from unittest.mock import patch
+        client=ChurchTools('https://example.church.tools','token')
+        with patch.object(client,'get_response',side_effect=[
+            {'data':[{'id':1,'name':'A'}],'meta':{'pagination':{'lastPage':2}}},
+            {'data':[{'id':2,'name':'B'}],'meta':{'pagination':{'lastPage':2}}}
+        ]) as get:
+            self.assertEqual([x['id'] for x in client.songs()],[1,2])
+            self.assertEqual(get.call_count,2)
+        with patch.object(client,'get',side_effect=[
+            [{'filename':'Chords.pdf','fileUrl':'/a'}],
+            [{'filename':'Text.sng','fileUrl':'/b'}]
+        ]) as get:
+            self.assertEqual(client.song_files({'id':1,'arrangements':[{'id':3,'name':'Standard'}]}),[('Standard · Text.sng','/b')])
+            self.assertEqual(get.call_args.args[0],'/files/song_arrangement/3')
