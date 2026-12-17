@@ -370,19 +370,28 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         try:
             # Official emblem for the application/window; full wordmark on About.
             iconpath=bundled_icon if bundled_icon.is_file() else p
-            with Image.open(iconpath) as image:icon=image.convert('RGBA')
-            icon.thumbnail((128,128))
-            self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
             if sys.platform=='darwin':
-                # Explicit native application icon, not just Tk's window icon.
-                try:
-                    from AppKit import NSApplication, NSImage
-                    native=NSImage.alloc().initWithContentsOfFile_(str(iconpath))
-                    if native is None:raise ValueError('App-Symbol fehlt')
-                    NSApplication.sharedApplication().setApplicationIconImage_(native)
-                    self.native_brand_icon=native
-                except Exception:self.r.iconphoto(True,self.brand_icon)
-            else:self.r.iconphoto(True,self.brand_icon)
+                # Use the same rounded master as the bundle ICNS. Never replace
+                # the native Dock icon with the square UI image or a custom logo.
+                macpath=bundled_icon.with_name('mac-app-icon.png')
+                if macpath.is_file():
+                    try:
+                        from AppKit import NSApplication, NSImage
+                        native=NSImage.alloc().initWithContentsOfFile_(str(macpath))
+                        if native is None:raise ValueError('App-Symbol fehlt')
+                        NSApplication.sharedApplication().setApplicationIconImage_(native)
+                        self.native_brand_icon=native
+                    except Exception:
+                        with Image.open(macpath) as image:icon=image.convert('RGBA')
+                        icon.thumbnail((128,128))
+                        self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
+                        self.r.iconphoto(True,self.brand_icon)
+                # If the asset is missing, leave the bundle's native icon intact.
+            else:
+                with Image.open(iconpath) as image:icon=image.convert('RGBA')
+                icon.thumbnail((128,128))
+                self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
+                self.r.iconphoto(True,self.brand_icon)
             with Image.open(p if custom or not bundled_icon.is_file() else bundled_icon) as image:im=image.convert('RGBA')
             im.thumbnail((88,56));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
             self.logo_slot.config(image=self.brand_image,text='')
