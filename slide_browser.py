@@ -10,11 +10,27 @@ from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
+from image_direction_tools import effective_direction
 
-def grid_metrics(width, target):
+def grid_metrics(width, target, directed=False):
     cols=max(1,int((max(1,width)-12)/(target+12)))
     tile=max(1,(width-12*(cols+1))//cols)
-    return cols,tile,max(62,round(max(1,tile-12)*9/16)+6)+42
+    preview_height=max(62,round(max(1,tile-12)*9/16)+6)
+    return cols,tile,preview_height+42+(preview_height+44 if directed else 0)
+
+def direction_tile_info(row,index):
+    """Same inheritance as the real Beamer output, including reset modes."""
+    mapping=row.get('image_direction',{})
+    value=effective_direction(mapping,index)
+    inherited=bool(value and not mapping.get(str(index)))
+    mode='black' if value==':black:' else 'lyrics' if value in ('',':lyrics:') else 'image'
+    return mode,value,inherited
+
+def direction_tile_rects(x,y,tile,rh):
+    bottom=y+rh-42
+    height=(bottom-y-44)/2
+    return ((x+6,y+25,max(1,tile-12),max(1,height-3)),
+            (x+6,y+25+height+22,max(1,tile-12),max(1,height-3)))
 
 def draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,font,tag):
     """Keep the section color and reserve a separate red LIVE label."""
@@ -96,10 +112,14 @@ class SlideBrowser(tk.Frame):
         self.native.selection_clear(*a);self.schedule()
     def curselection(self):
         return self.native.curselection()
+    def directed_row(self):
+        idx=self.app.idx()
+        row=self.app.rows[idx] if idx is not None and 0<=idx<len(self.app.rows) else None
+        return row if row and row.get('kind')=='song' and row.get('image_direction') else None
     def see(self,index):
         self.native.see(index)
         if self.mode!='grid':return
-        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target)
+        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target,bool(self.directed_row()))
         total=max(1,math.ceil(self.native.size()/cols)*(rh+12)+12)
         top=12+(int(index)//cols)*(rh+12)
         cur=self.canvas.canvasy(0);height=self.canvas.winfo_height()
@@ -133,7 +153,7 @@ class SlideBrowser(tk.Frame):
         i=self._at(e)
         if i is not None and self._select(i):self.app.go()
     def _step(self,d,vertical):
-        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target)
+        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,bool(self.directed_row()))
         sel=self.curselection()
         if self.native.size():self._select(max(0,min(self.native.size()-1,(sel[0] if sel else 0)+d*(cols if vertical else 1))))
         return 'break'
@@ -151,6 +171,41 @@ class SlideBrowser(tk.Frame):
         if overlay:im=blend_text_background(im,*overlay)
         photo=ImageTk.PhotoImage(im,master=self.canvas);self.tile_photos.append(photo)
         self.canvas.create_image(x+w/2,y+h/2,image=photo,tags=tag)
+    def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag):
+        from PIL import Image,ImageOps
+        c=self.canvas;p=self.p
+        stage,beamer=direction_tile_rects(x,y,tile,rh)
+        mode,value,inherited=direction_tile_info(row,i)
+        name='Schwarz' if mode=='black' else 'Liedtext'
+        if mode=='image':
+            try:name=self.app.media_title(Path(value))
+            except Exception:name=Path(value).name
+        label='Beamer · '+('wie zuvor · ' if inherited else '')+name
+        for rect,caption in ((stage,'Stagemonitor · Liedtext'),(beamer,label)):
+            rx,ry,rw,rh=rect
+            c.create_text(rx+3,ry-10,anchor='w',text=ellipsis(caption,self.meta_font,rw-6),fill=p['ink'],font=self.meta_font,tags=tag)
+            rounded(c,rx,ry,rx+rw,ry+rh,6,fill='#07070b',outline='',tags=tag)
+        def lyrics(rect,output):
+            sx,sy,sw,sh=slide_rect(*rect)
+            payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
+            self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),tags=(tag,)))
+        lyrics(stage,'Stage')
+        if mode=='lyrics':lyrics(beamer,'Beamer')
+        elif mode=='image':
+            try:
+                path=Path(value)
+                stat=path.stat()
+                key=(str(path),stat.st_mtime_ns,stat.st_size,round(beamer[2]),round(beamer[3]))
+                if key not in self.direction_cache:
+                    with Image.open(path) as source:
+                        thumb=ImageOps.exif_transpose(source).convert('RGB')
+                        thumb.thumbnail((max(1,round(beamer[2])),max(1,round(beamer[3]))),Image.Resampling.LANCZOS)
+                    if len(self.direction_cache)>=128:self.direction_cache.clear()
+                    self.direction_cache[key]=thumb
+                self.draw_tile_image(self.direction_cache[key],slide_rect(*beamer),False,tag)
+            except Exception:
+                bx,by,bw,bh=beamer
+                c.create_text(bx+bw/2,by+bh/2,text='Bild fehlt',fill='#FFB6C1',font=self.meta_font,tags=tag)
     def render(self):
         self.pending=None
         p=self.p
@@ -163,7 +218,8 @@ class SlideBrowser(tk.Frame):
         c=self.canvas;c.delete('all')
         width=c.winfo_width()
         if width<45:return
-        cols,tile,rh=grid_metrics(width,self.target)
+        directed=bool(self.directed_row())
+        cols,tile,rh=grid_metrics(width,self.target,directed)
         n=self.native.size()
         height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)
         c.configure(scrollregion=(0,0,width,height))
@@ -176,6 +232,8 @@ class SlideBrowser(tk.Frame):
         bg,fg=self.app.colors()
         self.photo=None
         self.rich_fonts=[];self.tile_photos=[]
+        if not hasattr(self,'direction_cache'):self.direction_cache={}
+        if not directed:self.direction_cache.clear()
         image=None
         deck=row.get('pages',[]) if row and row.get('kind')=='presentation' else []
         deck_key=(id(row),tile,rh) if deck else None
@@ -195,10 +253,13 @@ class SlideBrowser(tk.Frame):
             sel=bool(selected and selected[0]==i)
             outline=p['red'] if live else p['accent'] if sel else p['edge']
             rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
-            rounded(c,x+6,y+6,x+tile-6,bottom,8,fill='#07070b',outline='',tags=tag)
+            if directed:
+                self.draw_direction_tile(row,i,h,t,bg,fg,x,y,tile,rh,tag)
+            else:
+                rounded(c,x+6,y+6,x+tile-6,bottom,8,fill='#07070b',outline='',tags=tag)
             sx,sy,sw,sh=slide_rect(x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
             scale=sw/960
-            if row:
+            if row and not directed:
                 if row.get('kind')=='presentation':
                     try:
                         if i not in self.deck_cache:
