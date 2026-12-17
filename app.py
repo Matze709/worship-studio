@@ -192,7 +192,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -566,6 +566,23 @@ class App(StudioUI):
         if self.monitor_output in self.windows:self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
         if 'Stage' in self.windows:self.direction_panels['live'][1].set_output_clock(self.output_clock_layout('Stage'))
         self.status.set('Bildschirmlayouts gespeichert')
+    def save_next_slide_layout(self,raw):
+        from output_layouts import next_slide_layout
+        layout=next_slide_layout(raw)
+        self.cfg['next_slide_layout']=layout
+        self.prefs()
+        # Update existing lyric outputs from their own live payload, not the
+        # currently selected (possibly different) song.
+        surfaces=[view for w,view in self.windows.values() if w.winfo_exists()]
+        surfaces.extend((self.live,self.preview,self.direction_panels['live'][1],self.direction_panels['preview'][1]))
+        for view in surfaces:
+            if view.mode=='text' and isinstance(view.payload[-1],dict):
+                view.payload=(*view.payload[:-1],dict(view.payload[-1],layout=layout))
+                view.draw()
+        self.parts.schedule()
+        self.preview_slide()
+        self.status.set('Vorschau der nächsten Liedfolie für alle Ausgaben gespeichert')
+
     def output_format_size(self,n):
         from slide_layout import valid_output_size,geometry_size
         entry=self.windows.get(n)
@@ -872,9 +889,8 @@ class App(StudioUI):
     def slide_payload(self,row,head,body,bg,fg,output,index):
         header=self.headers.get(output)
         show=slide_heading(row['kind'],self.override.get(),header.get() if header is not None else output=='Stage')
-        footer=''
-        if output=='Stage' and row['kind']=='song' and index+1<len(self.slides):
-            nh,nt=self.slides[index+1];footer='ALS NÄCHSTES · '+nh+'  /  '+nt.split('\n')[0]
+        from output_layouts import next_slide_payload
+        footer=next_slide_payload(self.slides,index,self.cfg.get('next_slide_layout')) if row['kind']=='song' else ''
         return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
     def refresh_countdown_preview(self):
         try:
