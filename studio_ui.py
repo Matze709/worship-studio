@@ -259,9 +259,11 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         # Persistent transport bar: only the three important live actions.
         transport=tk.Frame(root,bg=PANEL,padx=12,pady=9);transport.grid(row=3,column=0,sticky='ew',pady=(12,0))
         tk.Label(transport,textvariable=self.status,bg=PANEL,fg=MUTED,anchor='w',wraplength=380,justify='left').pack(side='left',fill='x',expand=True)
-        Action(transport,'Ausblenden',self.black,p,'danger',height=42).pack(side='right',padx=(8,0))
-        Action(transport,'Nächste Folie · F6',self.next,p,height=42).pack(side='right',padx=4)
-        Action(transport,'Live anzeigen · F5',self.go,p,'primary',height=42).pack(side='right',padx=4)
+        self.shortcut_buttons={}
+        for action,label,fn,variant in [('black','Ausblenden',self.black,'danger'),('next','Nächste Folie',self.next,'normal'),('go','Live anzeigen',self.go,'primary')]:
+            button=Action(transport,label,fn,p,variant,height=42)
+            button.pack(side='right',padx=(8,0) if action=='black' else 4)
+            self.shortcut_buttons[action]=button
         self.r.bind('<Control-o>',lambda e:self.open())
         self.r.bind('<Control-s>',lambda e:self.save())
         self.r.bind('<Control-z>',lambda e:self.undo())
