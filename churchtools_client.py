@@ -74,6 +74,18 @@ class ChurchTools:
     def agenda(self,event_id):
         return self.get('/events/'+str(int(event_id))+'/agenda')
 
+    def agenda_with_sermon(self,event_id):
+        agenda=self.agenda(event_id)
+        try:
+            groups=self.get('/servicegroups')
+            if not isinstance(groups,list):raise ValueError('Ungültige Dienstgruppenliste.')
+            sermon_ids={str(g['id']) for g in groups if isinstance(g,dict) and 'id' in g and str(g.get('name','')).strip().casefold()=='predigt'}
+            agenda['_sermon_group_ids']=sorted(sermon_ids)
+            if not sermon_ids:agenda['_sermon_warning']='Dienstgruppe „Predigt“ nicht gefunden oder nicht sichtbar.'
+        except (OSError,ValueError,TypeError,KeyError):
+            agenda['_sermon_warning']='Dienstgruppe „Predigt“ konnte nicht gelesen werden.'
+        return agenda
+
     def event_files(self,event_id):
         files=self.get('/files/service/'+str(int(event_id)))
         if not isinstance(files,list):raise ValueError('Unerwartete Antwort für Event-Anhänge.')
@@ -208,8 +220,55 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
     return rows,warnings
 
 
-def agenda_rows(agenda,lookup=lambda title:None):
+def sermon_references(note,book_aliases,versions):
+    """Parse explicit scripture lines only; never turn sermon prose into slides."""
+    import re
+    from html.parser import HTMLParser
+    class Text(HTMLParser):
+        def __init__(self):super().__init__(convert_charrefs=True);self.parts=[]
+        def handle_data(self,data):self.parts.append(data)
+        def handle_starttag(self,tag,attrs):
+            if tag in ('br','p','div','li'):self.parts.append('\n')
+        def handle_endtag(self,tag):
+            if tag in ('p','div','li'):self.parts.append('\n')
+    parser=Text();parser.feed(note)
+    lines=[line.strip() for line in ''.join(parser.parts).splitlines() if line.strip()]
+    def key(value):return ''.join(ch for ch in value.casefold() if ch.isalnum())
+    version_map={key(v):v for v in versions}
+    if 'schlachter2000' in version_map:version_map['sch2000']=version_map['schlachter2000']
+    pending=[];result=[];warnings=[]
+    for line in lines:
+        match=re.fullmatch(r'Aus\s+(.+)',line,re.I)
+        if match and pending:
+            raw=match[1].strip()
+            version=version_map.get(key(raw))
+            if version:result.extend(ref+' ('+version+')' if not ref.endswith(')') else ref for ref in pending)
+            else:
+                warnings.append('Bibelübersetzung nicht installiert: '+raw)
+                result.extend(ref+' ('+raw+')' if not ref.endswith(')') and not any(ch in raw for ch in '();') else ref for ref in pending)
+            pending=[];continue
+        refs=[]
+        for part in line.split(';'):
+            part=re.sub(r'^Bibel:\s*','',part.strip(),flags=re.I)
+            m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^()]+)\))?',part)
+            if not m or m[1].casefold() not in book_aliases or (m[4] and int(m[4])<int(m[3])):
+                refs=[];break
+            explicit=m[5]
+            ref=part
+            if explicit:
+                version=version_map.get(key(explicit))
+                if version:ref=part[:part.rfind('(')]+'('+version+')'
+                else:warnings.append('Bibelübersetzung nicht installiert: '+explicit)
+            refs.append(ref)
+        if refs:pending.extend(refs)
+        else:
+            result.extend(pending);pending=[]
+    result.extend(pending)
+    return list(dict.fromkeys(result)),list(dict.fromkeys(warnings))
+
+def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),sermon_warnings=None):
     rows=[]
+    sermon_ids=set(agenda.get('_sermon_group_ids',[]))
     for item in agenda['items']:
         kind=item.get('type','')
         song=item.get('song') or {}
@@ -224,5 +283,15 @@ def agenda_rows(agenda,lookup=lambda title:None):
         else:
             row={'kind':'heading','title':title,'project':False,'outputs':['Beamer'],'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56}
         rows.append(row)
+        if book_aliases is None:continue
+        seen={row['reference'].casefold()} if row.get('kind')=='bible_reference' else set()
+        for note in item.get('serviceGroupNotes') or []:
+            if not isinstance(note,dict) or str(note.get('serviceGroupId')) not in sermon_ids or not isinstance(note.get('note'),str):continue
+            refs,warnings=sermon_references(note['note'],book_aliases,versions)
+            if sermon_warnings is not None:sermon_warnings.extend(warnings)
+            for ref in refs:
+                if ref.casefold() not in seen:
+                    rows.append({'kind':'bible_reference','title':ref,'reference':ref})
+                    seen.add(ref.casefold())
     if not rows:raise ValueError('Kein Ablauf vorhanden.')
     return rows
