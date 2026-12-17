@@ -92,12 +92,23 @@ class ChurchToolsTests(unittest.TestCase):
         ]) as get:
             self.assertEqual([x['id'] for x in client.songs()],[1,2])
             self.assertEqual(get.call_count,2)
+        from urllib.error import HTTPError
+        with patch.object(client,'get',return_value=[{'id':3,'name':'Standard','files':[{'filename':'Text.sng','fileUrl':'/b'}]}]) as get:
+            self.assertEqual(client.song_files({'id':1}),[('Standard · Text.sng','/b')])
+            get.assert_called_once_with('/songs/1/arrangements')
         with patch.object(client,'get',side_effect=[
-            [{'filename':'Chords.pdf','fileUrl':'/a'}],
-            [{'filename':'Text.sng','fileUrl':'/b'}]
+            [{'id':3,'name':'Standard'}],
+            {'id':3,'files':[]},
+            [{'filename':'Chords.pdf','fileUrl':'/a'},{'filename':'Text.SNG','fileUrl':'/b'}]
         ]) as get:
-            self.assertEqual(client.song_files({'id':1,'arrangements':[{'id':3,'name':'Standard'}]}),[('Standard · Text.sng','/b')])
+            self.assertEqual(client.song_files({'id':1}),[('Standard · Text.SNG','/b')])
             self.assertEqual(get.call_args.args[0],'/files/song_arrangement/3')
+        with patch.object(client,'get',return_value=[{'id':3,'name':'Standard','links':[{'filename':'Text.sng','fileUrl':'/b'},{'filename':'Extern.sng','fileUrl':'https://external.test/a.sng'}]}]):
+            self.assertEqual(client.song_files({'id':1}),[('Standard · Text.sng','/b')])
+        def forbidden(path):
+            raise HTTPError('https://example.church.tools/api'+path,403,'Forbidden',{},None)
+        with patch.object(client,'get',side_effect=forbidden):
+            with self.assertRaisesRegex(ValueError,'HTTP 403'):client.song_files({'id':1})
 
     def test_sermon_column_references(self):
         from churchtools_client import sermon_references
