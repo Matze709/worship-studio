@@ -79,6 +79,25 @@ def popup(menu,event,widget):
     return 'break'
 
 class EditingTools:
+    def rename_plan_title(self,row,title):
+        """Rename the plan label, not the underlying song, file or Bible reference."""
+        i=next((i for i,item in enumerate(self.rows) if item is row),None)
+        if i is None:raise ValueError('Ablaufposition ist nicht mehr vorhanden.')
+        title=title.strip()
+        if not title:raise ValueError('Bitte einen Namen eingeben.')
+        if len(title)>200 or '\n' in title or '\r' in title:raise ValueError('Bitte einen einzeiligen Namen mit maximal 200 Zeichen eingeben.')
+        old=row.get('title','')
+        if title==old:return False
+        self.record_undo('Titel geändert: '+old+' → '+title)
+        if row.get('kind')=='note' and 'body' not in row:
+            row['body']=old
+        if row.get('kind')=='heading' and old.strip().casefold()=='event-anhänge':
+            row['churchtools_attachment_group']=True
+        row['title']=title
+        self.refresh(i)
+        self.status.set('Titel geändert · Live-Ausgabe unverändert')
+        return True
+
     def context_plan(self,event):
         if getattr(event,'type',None)!=tk.EventType.KeyPress:
             i=self.list.row_at(self.list.canvas.canvasy(event.y))
@@ -95,7 +114,45 @@ class EditingTools:
         w.withdraw();w.overrideredirect(True)
         w.configure(bg=p['edge'])
         shell=tk.Frame(w,bg=p['panel']);shell.pack(fill='both',expand=True,padx=1,pady=1)
-        tk.Label(shell,text=title[:55],bg=p['panel'],fg=p['ink'],anchor='w',font=('TkDefaultFont',11,'bold'),padx=16,pady=10).pack(fill='x')
+        header=tk.Frame(shell,bg=p['panel'],padx=12,pady=8);header.pack(fill='x')
+        title_line=tk.Frame(header,bg=p['panel']);title_line.pack(fill='x')
+        title_label=tk.Label(title_line,text=title[:55],bg=p['panel'],fg=p['ink'],anchor='w',font=('TkDefaultFont',11,'bold'),padx=4,pady=4)
+        title_label.pack(side='left',fill='x',expand=True)
+        editing=[False]
+        if output_row is not None:
+            edit_button=ttk.Button(title_line,text='✎',width=3,command=lambda:begin_title_edit())
+            edit_button.pack(side='right')
+            edit_area=ttk.Frame(header)
+            title_var=tk.StringVar(master=w,value=output_row.get('title',''))
+            title_entry=ttk.Entry(edit_area,textvariable=title_var,width=32)
+            title_entry.pack(side='left',fill='x',expand=True)
+            ttk.Button(edit_area,text='OK',width=4,command=lambda:save_title()).pack(side='left',padx=(4,0))
+            ttk.Button(edit_area,text='×',width=3,command=lambda:cancel_title()).pack(side='left',padx=(4,0))
+            title_error=tk.StringVar(master=w)
+            error_label=tk.Label(header,textvariable=title_error,bg=p['panel'],fg=p['red'],anchor='w',wraplength=310,justify='left')
+            def begin_title_edit():
+                editing[0]=True
+                title_var.set(output_row.get('title',''));title_error.set('')
+                title_line.pack_forget();edit_area.pack(fill='x')
+                error_label.pack(fill='x')
+                title_entry.focus_set();title_entry.selection_range(0,'end')
+            def cancel_title():
+                editing[0]=False
+                edit_area.pack_forget();error_label.pack_forget()
+                title_line.pack(fill='x');w.focus_set()
+                return 'break'
+            def save_title():
+                try:self.rename_plan_title(output_row,title_var.get())
+                except ValueError as exc:
+                    title_error.set(str(exc));title_entry.focus_set();return 'break'
+                except Exception as exc:
+                    title_error.set('Titel konnte nicht gespeichert werden.');title_entry.focus_set();return 'break'
+                close()
+                return 'break'
+            title_label.configure(cursor='hand2')
+            title_label.bind('<Double-Button-1>',lambda e:begin_title_edit())
+            title_entry.bind('<Return>',lambda e:save_title())
+            title_entry.bind('<Escape>',lambda e:cancel_title())
         holder=tk.Frame(shell,bg=p['panel']);holder.pack(fill='both',expand=True)
         canvas=tk.Canvas(holder,bg=p['panel'],highlightthickness=0,borderwidth=0)
         canvas.pack(side='left',fill='both',expand=True)
@@ -192,7 +249,9 @@ class EditingTools:
             pending['pointer']=None
             if not w.winfo_exists():return
             point=w.winfo_pointerxy()
-            if inside(*point):
+            if editing[0]:
+                outside_since[0]=None
+            elif inside(*point):
                 seen_inside[0]=True;outside_since[0]=None
             elif seen_inside[0] or point!=pointer_start[0]:
                 now=time.monotonic()
@@ -200,8 +259,16 @@ class EditingTools:
                 elif now-outside_since[0]>=0.45:
                     close(False);return
             pending['pointer']=w.after(100,watch_pointer)
-        w.bind('<Escape>',lambda e:close());w.bind('<Up>',lambda e:step(-1));w.bind('<Down>',lambda e:step(1))
-        w.bind('<Return>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]));w.bind('<space>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]))
+        def menu_escape(e):
+            if editing[0]:return cancel_title()
+            close();return 'break'
+        w.bind('<Escape>',menu_escape)
+        w.bind('<Up>',lambda e:None if editing[0] else step(-1))
+        w.bind('<Down>',lambda e:None if editing[0] else step(1))
+        def menu_activate(e):
+            if editing[0] or isinstance(e.widget,(ttk.Checkbutton,ttk.Button,ttk.Entry)):return
+            run(current[0]);return 'break'
+        w.bind('<Return>',menu_activate);w.bind('<space>',menu_activate)
         def wheel(e):
             delta=getattr(e,'delta',0)
             direction=-1 if getattr(e,'num',0)==4 or delta>0 else 1
