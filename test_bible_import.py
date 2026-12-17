@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from bible_import import read_bible_xml, save_translation, installed_versions, default_version
+from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
 
 class BibleImportTests(unittest.TestCase):
     def test_import_and_reopen(self):
@@ -38,3 +38,24 @@ class BibleImportTests(unittest.TestCase):
             for data in ['<broken>','<other/>','<bible/>','<bible><book number="1"><chapter number="1"><verse number="1">a</verse><verse number="1">b</verse></chapter></book></bible>']:
                 p.write_text(data,encoding='utf-8')
                 with self.assertRaises(ValueError):read_bible_xml(p)
+
+    def test_rename_and_aliases(self):
+        db=sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse))')
+        metadata={'title':'Original','copyright':'Rights','source':'Source'}
+        save_translation(db,'Alt',metadata,[(43,3,16,'Test')])
+        save_translation(db,'Andere',metadata,[(43,3,16,'Other')])
+        with self.assertRaises(ValueError):rename_translation(db,'Alt','Andere')
+        rename_translation(db,'Alt','Neu')
+        rename_translation(db,'Neu','Kurz')
+        self.assertEqual(resolve_version(db,'Alt'),'Kurz')
+        self.assertEqual(default_version(db,'Alt'),'Kurz')
+        rows=[{'kind':'bible_reference','reference':'Joh 3,16 (Alt); Joh 3,16 (Andere)','title':'Joh 3,16 (Alt); Joh 3,16 (Andere)'}]
+        normalize_plan_versions(db,rows)
+        self.assertEqual(rows[0]['reference'],'Joh 3,16 (Kurz); Joh 3,16 (Andere)')
+        self.assertEqual(db.execute('SELECT text FROM verses WHERE version=?',('Kurz',)).fetchone()[0],'Test')
+        self.assertEqual(db.execute('SELECT copyright FROM bible_modules WHERE version=?',('Kurz',)).fetchone()[0],'Rights')
+        rename_translation(db,'Kurz','Alt')
+        self.assertEqual(resolve_version(db,'Neu'),'Alt')
+        self.assertEqual(resolve_version(db,'Alt'),'Alt')
+        db.close()
