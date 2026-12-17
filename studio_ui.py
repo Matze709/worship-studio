@@ -69,7 +69,9 @@ class SlideSurface(tk.Canvas):
         self.original=None
         self.rich_runs=None
         self.photo=None
+        self.output_clock=None;self.clock_job=None
         self.bind('<Configure>',lambda e:self.draw())
+        self.bind('<Destroy>',self.cancel_clock,add='+')
     def text_slide(self,head,body,bg,fg,family='Arial',size=48,kind='song',footer='',rich_runs=None):
         self.mode='text';self.payload=(head,body,bg,fg,family,size,kind,footer);self.original=None;self.rich_runs=copy.deepcopy(rich_runs);self.draw()
     def clear(self,placeholder=''):
@@ -94,7 +96,29 @@ class SlideSurface(tk.Canvas):
         self.photo=ImageTk.PhotoImage(im,master=self)
         self.itemconfigure(self.combo_image_item,image=self.photo)
         if self.combo_placeholder is not None:self.delete(self.combo_placeholder);self.combo_placeholder=None
+        self.tag_raise('output-clock')
+    def cancel_clock(self,event=None):
+        if self.clock_job is not None:
+            self.after_cancel(self.clock_job);self.clock_job=None
+    def set_output_clock(self,layout):
+        from output_layouts import clock_layout
+        next_layout=clock_layout(layout)
+        if self.output_clock==next_layout:return
+        self.cancel_clock();self.output_clock=next_layout;self.refresh_clock()
+    def refresh_clock(self):
+        from output_layouts import draw_clock
+        self.clock_job=None
+        self.paint_clock()
+        if self.output_clock and self.output_clock['enabled']:
+            self.clock_job=self.after(1000,self.refresh_clock)
+    def paint_clock(self):
+        if self.output_clock:
+            from output_layouts import draw_clock
+            draw_clock(self,self.output_clock,slide_rect(0,0,self.winfo_width(),self.winfo_height()))
     def draw(self):
+        try:self.draw_content()
+        finally:self.paint_clock()
+    def draw_content(self):
         self.delete('all');self.combo_image_item=None
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
