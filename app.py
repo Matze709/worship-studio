@@ -12,7 +12,7 @@ from song_folder import init_folder_index, scan_folder, library_entries, recover
 from display_tools import list_displays, resolve_outputs, place_display
 from shortcuts import load_shortcuts, install_shortcuts
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
-from bible_import import read_bible_xml, save_translation, installed_versions, default_version
+from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
 
@@ -56,7 +56,7 @@ def bible(db,ref,version):
     for part in ref.split(';'):
         m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part.strip())
         if not m or m[1].casefold() not in ALIASES: raise ValueError('Bibelstelle nicht erkannt: '+part)
-        v=m[5] or version; b=ALIASES[m[1].casefold()]; c=int(m[2]); a=int(m[3] or 1); z=int(m[4] or m[3] or 999)
+        v=resolve_version(db,m[5] or version); b=ALIASES[m[1].casefold()]; c=int(m[2]); a=int(m[3] or 1); z=int(m[4] or m[3] or 999)
         if z<a or z-a>1000: raise ValueError('Ungültiger Versbereich')
         rows=db.execute('SELECT verse,text FROM verses WHERE version=? AND book=? AND chapter=? AND verse BETWEEN ? AND ? ORDER BY verse',(v,b,c,a,z)).fetchall()
         if not rows or (m[3] and [r[0] for r in rows]!=list(range(a,z+1))): raise ValueError('Bibeltext fehlt: '+part+' / '+v)
@@ -72,7 +72,9 @@ class App(StudioUI):
     theme_names=tuple(THEMES)
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
-    def bible_editor_initial(self,ref):return bible_initial(ref,self.version.get())
+    def bible_editor_initial(self,ref):
+        initial=bible_initial(ref,self.version.get())
+        return (*initial[:4],resolve_version(self.db,initial[4])) if initial else None
     def edit_bible_passage(self,row):self.bible_browser(BOOKS,row=row)
     def update_bible_editor(self,row=None,force=False):
         if row is not None and row.get('kind')!='bible_reference':row=None
@@ -141,7 +143,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
+        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
         r.title('Worship Studio 0.17.5 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
@@ -434,7 +436,7 @@ class App(StudioUI):
                 elif row.get('kind')=='song':
                     row.setdefault('warning','Keine .sng-Lieddatei hinterlegt')
             migrate_combinations(rows)
-            self.record_undo('Ablauf geöffnet: '+Path(p).name);self.rows=rows;self.refresh(0)
+            normalize_plan_versions(self.db,rows);self.record_undo('Ablauf geöffnet: '+Path(p).name);self.rows=rows;self.refresh(0)
             headings=sum(row.get('kind')=='heading' for row in rows)
             merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
             self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else '')+(f' · {recovered} Lieder aus Liederordner ergänzt' if recovered else ''))
@@ -1231,6 +1233,19 @@ class App(StudioUI):
                 if meta and meta[0]:text+='\n'+meta[0]
             info.set(text)
         c.bind('<<ComboboxSelected>>',details);details()
+        def rename():
+            old=choice.get()
+            if not old:return
+            new=self.dialog_input('Übersetzung umbenennen','Neuer Anzeigename der Bibelübersetzung',initial=old,parent=w)
+            if not new or new.strip()==old:return
+            new=rename_translation(self.db,old,new)
+            if self.version.get()==old:self.version.set(new)
+            normalize_plan_versions(self.db,self.rows)
+            if self.undo_rows is not None:normalize_plan_versions(self.db,self.undo_rows)
+            c.configure(values=installed_versions(self.db));choice.set(new);details()
+            self.prefs();self.bible_editor_row=None;self.refresh(self.idx())
+            self.status.set('Bibelübersetzung umbenannt: '+new)
+        ttk.Button(f,text='Ausgewählte Übersetzung umbenennen …',command=lambda:self.guarded(rename)).pack(anchor='w',pady=(0,8))
         ttk.Separator(f).pack(fill='x',pady=8)
         ttk.Label(f,text='XML-IMPORT',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Label(f,text='Zefania-XML und XML mit book/chapter/verse werden unterstützt. Verwende nur Übersetzungen, für die du die erforderlichen Nutzungsrechte hast.',style='DialogMuted.TLabel',wraplength=610).pack(anchor='w',pady=(6,12))
