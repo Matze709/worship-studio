@@ -1193,13 +1193,26 @@ class App(StudioUI):
         tick()
     def settings(self):self.display_settings()
     def design(self):
-        from tkinter import colorchooser
+        from tkinter import colorchooser, font as tkfont
         w=self.dialog_window('Präsentationsdesign','Farben und Schrift für die Ausgabe anpassen.',(600,540))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         bg=tk.StringVar(master=w,value=self.bg.get());fg=tk.StringVar(master=w,value=self.fg.get())
         family=tk.StringVar(master=w,value=self.font.get());size=tk.StringVar(master=w,value=str(self.size.get()))
-        sample=tk.Label(f,text='Dein Präsentationstext',bg=bg.get(),fg=fg.get(),font=('TkDefaultFont',20,'bold'),pady=30,wraplength=460)
+        # List the fonts actually available to Tk on this computer.
+        families=sorted({name for name in tkfont.families(root=w) if name and not name.startswith('@')},key=str.casefold)
+        current=family.get()
+        if current and current not in families:families.insert(0,current)
+        if not families:families=['TkDefaultFont']
+        if not current:family.set(families[0])
+        sample_font=tkfont.Font(root=w,family=family.get(),size=20)
+        sample=tk.Label(f,text='Dein Präsentationstext',bg=bg.get(),fg=fg.get(),font=sample_font,pady=30,wraplength=460)
         sample.pack(fill='x',pady=(0,14))
+        def update_sample(*args):
+            try:n=int(size.get())
+            except ValueError:return
+            if 18<=n<=90:sample_font.configure(family=family.get(),size=max(10,round(n*.45)))
+        family.trace_add('write',update_sample);size.trace_add('write',update_sample)
+        update_sample()
         for label,v in [('Hintergrund',bg),('Textfarbe',fg)]:
             line=ttk.Frame(f);line.pack(fill='x',pady=4)
             ttk.Label(line,text=label).pack(side='left')
@@ -1208,10 +1221,14 @@ class App(StudioUI):
                 c=colorchooser.askcolor(v.get(),parent=w)[1]
                 if c:v.set(c);swatch.configure(bg=c,fg=contrast(c));sample.configure(bg=bg.get(),fg=fg.get())
             ttk.Button(line,text='Farbe wählen',command=choose).pack(side='right')
-        for label,v in [('Schriftart',family),('Maximale Schriftgröße',size)]:
-            line=ttk.Frame(f);line.pack(fill='x',pady=5)
-            ttk.Label(line,text=label).pack(side='left')
-            ttk.Entry(line,textvariable=v,width=20).pack(side='right')
+        line=ttk.Frame(f);line.pack(fill='x',pady=5)
+        ttk.Label(line,text='Schriftart').pack(side='left',padx=(0,12))
+        fonts=ttk.Combobox(line,textvariable=family,values=families,state='readonly',width=24,height=14)
+        fonts.pack(side='right',fill='x',expand=True)
+        line=ttk.Frame(f);line.pack(fill='x',pady=5)
+        ttk.Label(line,text='Maximale Schriftgröße').pack(side='left')
+        ttk.Spinbox(line,textvariable=size,from_=18,to=90,width=20).pack(side='right')
+        ttk.Label(f,text='Die Liste enthält die auf diesem Computer verfügbaren Schriftarten. Die Vorschau aktualisiert sich sofort.',style='DialogMuted.TLabel',wraplength=520).pack(anchor='w',pady=(8,0))
         def apply():
             n=int(size.get())
             if not 18<=n<=90 or not family.get().strip():raise ValueError('Bitte eine Schriftart und Schriftgröße von 18 bis 90 eingeben.')
