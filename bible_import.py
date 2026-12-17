@@ -89,13 +89,14 @@ def normalize_plan_versions(db,rows):
     for row in rows:
         if row.get('kind')=='bible_reference' and isinstance(row.get('reference'),str):
             old=row['reference']
-            new=';'.join(re.sub(r'\(([^()]+)\)(\s*)$',lambda m:'('+resolve_version(db,m[1])+')'+m[2],part) for part in old.split(';'))
-            if new!=old:
-                row['reference']=new
-                if isinstance(row.get('title'),str):row['title']=row['title'].replace(old,new)
-        elif row.get('kind')=='combination':
-            normalize_plan_versions(db,[child for key in ('visual','content') if isinstance((child:=row.get(key)),dict)])
-,lambda m:'('+resolve_version(db,m[1])+')'+m[2],part) for part in old.split(';'))
+            parts=[]
+            for part in old.split(';'):
+                stripped=part.rstrip()
+                prefix,sep,suffix=stripped.rpartition('(')
+                if sep and suffix.endswith(')') and suffix[:-1] and ')' not in suffix[:-1]:
+                    part=prefix+'('+resolve_version(db,suffix[:-1])+')'+part[len(stripped):]
+                parts.append(part)
+            new=';'.join(parts)
             if new!=old:
                 row['reference']=new
                 if isinstance(row.get('title'),str):row['title']=row['title'].replace(old,new)
