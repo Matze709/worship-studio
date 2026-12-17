@@ -192,16 +192,13 @@ class App(StudioUI):
         import threading, queue, re
         w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Login-Token hinterlegen.',(620,420))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        import keyring
-        service='Worship Studio ChurchTools'
+        from churchtools_connection import load_connection,save_connection
         saved_url=self.cfg.get('churchtools_url','')
-        saved_token='';keychain_error=False
-        if saved_url:
-            try:saved_token=keyring.get_password(service,saved_url) or ''
-            except Exception:keychain_error=True
+        saved_token='';storage_error=False
+        try:saved_url,saved_token=load_connection(HOME,saved_url)
+        except Exception:storage_error=True
         url=tk.StringVar(master=w,value=(getattr(self,'churchtools_url','') or saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
         token=tk.StringVar(master=w,value=(getattr(self,'churchtools_token','') or saved_token))
-        remember=tk.BooleanVar(master=w,value=bool(saved_url) or not getattr(self,'churchtools_token',''))
         ttk.Label(f,text='Gemeinde').pack(anchor='w')
         address=ttk.Frame(f);address.pack(fill='x')
         ttk.Label(address,text='https://').pack(side='left')
@@ -209,8 +206,8 @@ class App(StudioUI):
         ttk.Label(address,text='.church.tools').pack(side='left')
         ttk.Label(f,text='Login-Token').pack(anchor='w')
         ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
-        ttk.Checkbutton(f,text='Verbindung sicher speichern',variable=remember).pack(anchor='w',pady=6)
-        info=tk.StringVar(master=w,value='Schlüsselbundzugriff erforderlich. Gespeicherte Adresse bleibt erhalten.' if keychain_error else 'Verbindung herstellen')
+        ttk.Label(f,text='Gemeinde und Token bleiben bei Programmupdates automatisch erhalten.',wraplength=550,style='DialogMuted.TLabel').pack(anchor='w',pady=6)
+        info=tk.StringVar(master=w,value='Bisheriger Token konnte nicht geladen werden. Bitte bei Bedarf einmal neu eingeben.' if storage_error else ('Verbindung gespeichert' if saved_token else 'Verbindung herstellen'))
         ttk.Label(f,textvariable=info,wraplength=550).pack(anchor='w',pady=8)
         def save():
             name=url.get().strip().lower()
@@ -218,7 +215,6 @@ class App(StudioUI):
                 info.set('Bitte nur die Gemeinde-Subdomain eingeben.');return
             try:client=ChurchTools('https://'+name+'.church.tools',token.get())
             except ValueError as exc:info.set(str(exc));return
-            persist=remember.get()
             button.configure(state='disabled');info.set('Verbindung wird geprüft …')
             q=queue.Queue()
             def worker():
@@ -230,23 +226,14 @@ class App(StudioUI):
                 button.configure(state='normal')
                 if not ok:info.set('Verbindung fehlgeschlagen: '+value);return
                 self.churchtools_url=client.base;self.churchtools_token=client.token
-                old=self.cfg.get('churchtools_url','')
                 try:
-                    if persist:
-                        self.cfg['churchtools_url']=client.base
-                        self.prefs()
-                        keyring.set_password(service,client.base,client.token)
-                        if keyring.get_password(service,client.base)!=client.token:
-                            raise RuntimeError('Schlüsselbund konnte Speicherung nicht bestätigen')
-                        self.cfg['churchtools_url']=client.base
-                    else:self.cfg.pop('churchtools_url',None)
-                    if old and (not persist or old!=client.base) and keyring.get_password(service,old):
-                        keyring.delete_password(service,old)
+                    save_connection(HOME,client.base,client.token)
+                    self.cfg['churchtools_url']=client.base
                     self.prefs()
                 except Exception as exc:
-                    info.set(f'Verbunden · {value} Veranstaltungen · nur diese Sitzung. Speicherung fehlgeschlagen ({type(exc).__name__}).')
+                    info.set(f'Verbunden · {value} Veranstaltungen · Speicherung fehlgeschlagen ({type(exc).__name__}).')
                     return
-                info.set(f'Verbunden · {value} Veranstaltungen · '+('gespeichert' if persist else 'nur diese Sitzung'))
+                info.set(f'Verbunden · {value} Veranstaltungen · dauerhaft gespeichert')
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
         button.pack(fill='x',pady=8)
@@ -369,9 +356,11 @@ class App(StudioUI):
             nonlocal client
             if busy:return
             try:
-                import keyring
-                address=getattr(self,'churchtools_url','') or self.cfg.get('churchtools_url','')
-                secret=getattr(self,'churchtools_token','') or (keyring.get_password('Worship Studio ChurchTools',address) if address else '')
+                from churchtools_connection import load_connection
+                address=getattr(self,'churchtools_url','')
+                secret=getattr(self,'churchtools_token','')
+                if not address or not secret:
+                    address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
                 client=ChurchTools(address,secret)
