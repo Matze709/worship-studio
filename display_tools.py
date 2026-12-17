@@ -226,24 +226,52 @@ class DisplayTools:
         if key and device:w.after(100,check)
 
     def shortcut_settings(self):
-        from shortcuts import ACTIONS, DEFAULTS, KEYS, validate_shortcuts, install_shortcuts
-        w=self.dialog_window('Tastenkürzel','Präsentation mit der Tastatur steuern.',(720,460))
+        from shortcuts import ACTIONS, DEFAULTS, capture_shortcut, validate_shortcuts, install_shortcuts
+        w=self.dialog_window('Tastenkürzel','Tasten und Tastenkombinationen frei festlegen.',(820,530))
+        w.minsize(680,450)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text='PRÄSENTATIONSSTEUERUNG',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
-        variables={}
+        variables={};buttons={};listening=[None]
+        error=tk.StringVar(master=w)
+        hint=tk.StringVar(master=w,value='„Taste festlegen“ anklicken und die gewünschte Taste oder Kombination drücken.')
+        def stop():
+            key=listening[0];listening[0]=None
+            if key is not None:buttons[key].configure(text='Taste festlegen …')
+            hint.set('„Taste festlegen“ anklicken und die gewünschte Taste oder Kombination drücken.')
+        def begin(key):
+            stop();error.set('');listening[0]=key
+            buttons[key].configure(text='Taste drücken …')
+            buttons[key].focus_set()
+            hint.set('Jetzt gewünschte Tastenkombination drücken. Escape bricht die Eingabe ab.')
+        def capture(event,key):
+            if listening[0]!=key:return
+            if event.keysym=='Escape':stop();return 'break'
+            try:value=capture_shortcut(event)
+            except ValueError as exc:error.set(str(exc));return 'break'
+            if value is not None:
+                variables[key].set(value);stop();error.set('')
+            return 'break'
+        def clear(key):
+            stop();variables[key].set('Nicht belegt');error.set('')
         for key,label,default in ACTIONS:
             row=ttk.Frame(f);row.pack(fill='x',pady=6)
-            ttk.Label(row,text=label).pack(side='left')
+            ttk.Label(row,text=label).pack(side='left',padx=(0,10))
             value=tk.StringVar(master=w,value=self.shortcuts[key]);variables[key]=value
-            ttk.Combobox(row,textvariable=value,values=list(KEYS),state='readonly',width=18).pack(side='right')
-        ttk.Label(f,text='Tasten wirken nur im Hauptfenster, nicht bei Texteingaben oder in Einstellungsdialogen. Individuell belegte Pfeiltasten oder die Leertaste ersetzen dort ihre bisherige Navigation. F11 und der Notfall-Shortcut bleiben unverändert.',wraplength=620,style='DialogMuted.TLabel').pack(anchor='w',pady=12)
-        error=tk.StringVar(master=w)
-        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=620).pack(anchor='w')
+            ttk.Button(row,text='Löschen',command=lambda k=key:clear(k)).pack(side='right',padx=(6,0))
+            button=ttk.Button(row,text='Taste festlegen …',command=lambda k=key:begin(k))
+            button.pack(side='right',padx=(6,0));buttons[key]=button
+            button.bind('<KeyPress>',lambda e,k=key:capture(e,k))
+            button.bind('<FocusOut>',lambda e,k=key:stop() if listening[0]==k else None)
+            ttk.Entry(row,textvariable=value,state='readonly',width=22).pack(side='right',fill='x',expand=True)
+        ttk.Label(f,textvariable=hint,wraplength=730,style='DialogMuted.TLabel').pack(anchor='w',pady=(12,5))
+        ttk.Label(f,text='Einzeltasten, Buchstaben, Zahlen und Kombinationen mit Strg, Cmd, Alt und Umschalt. Kürzel gelten nur im Hauptfenster außerhalb von Texteingaben. Systemkürzel sowie Öffnen, Speichern, Rückgängig, Beenden, F11 und der Notfall-Shortcut bleiben reserviert.',wraplength=730,style='DialogMuted.TLabel').pack(anchor='w',pady=(0,8))
+        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=730).pack(anchor='w')
         def reset():
+            stop()
             for key,default in DEFAULTS.items():variables[key].set(default)
             error.set('')
         def save():
-            old=self.shortcuts
+            stop();old=self.shortcuts
             try:
                 self.shortcuts=validate_shortcuts({key:v.get() for key,v in variables.items()})
                 self.prefs()
