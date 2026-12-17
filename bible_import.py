@@ -89,7 +89,7 @@ def normalize_plan_versions(db,rows):
     for row in rows:
         if row.get('kind')=='bible_reference' and isinstance(row.get('reference'),str):
             old=row['reference']
-            new=';'.join(re.sub(r'\(([^()]+)\)(\s*),lambda m:'('+resolve_version(db,m[1])+')'+m[2],part) for part in old.split(';'))
+            new=';'.join(re.sub(r'\(([^()]+)\)(\s*)$',lambda m:'('+resolve_version(db,m[1])+')'+m[2],part) for part in old.split(';'))
             if new!=old:
                 row['reference']=new
                 if isinstance(row.get('title'),str):row['title']=row['title'].replace(old,new)
