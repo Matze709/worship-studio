@@ -384,11 +384,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         return assets/'logo.png',assets/'app-icon.png'
     def update_logo(self):
         from PIL import Image,ImageTk
-        user=self.data_home/'logo.png'
-        bundled,bundled_icon=self.brand_paths()
-        custom=self.cfg.get('custom_logo',False) and user.is_file()
-        p=user if custom else bundled
-        if not p.is_file():return
+        p,bundled_icon=self.brand_paths()
+        if not p.is_file() and not bundled_icon.is_file():return
         try:
             # Official emblem for the application/window; full wordmark on About.
             iconpath=bundled_icon if bundled_icon.is_file() else p
@@ -405,21 +402,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     self.native_brand_icon=native
                 except Exception:self.r.iconphoto(True,self.brand_icon)
             else:self.r.iconphoto(True,self.brand_icon)
-            with Image.open(p if custom or not bundled_icon.is_file() else bundled_icon) as image:im=image.convert('RGBA')
+            with Image.open(bundled_icon if bundled_icon.is_file() else p) as image:im=image.convert('RGBA')
             im.thumbnail((88,56));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
             self.logo_slot.config(image=self.brand_image,text='')
         except Exception as e:self.status.set('Logo konnte nicht geladen werden: '+str(e))
-    def choose_logo(self):
-        p=fd.askopenfilename(parent=self.r,title='Eigenes Logo für die Oberfläche auswählen',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.webp *.bmp')])
-        if not p:return
-        def save():
-            from PIL import Image
-            with Image.open(p) as im:
-                im=im.convert('RGBA');im.thumbnail((2048,2048));im.save(self.data_home/'logo.png')
-            self.cfg['custom_logo']=True;self.prefs();self.update_logo();self.status.set('Eigenes Oberflächenlogo gespeichert')
-        self.guarded(save)
-    def reset_logo(self):
-        self.cfg['custom_logo']=False;self.prefs();self.update_logo();self.status.set('Standardlogo aktiviert')
     def about(self):
         from PIL import Image,ImageTk
         w=self.dialog_window('Über Worship Studio','Dein Gottesdienst. Ein Arbeitsbereich.')
