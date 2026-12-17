@@ -10,6 +10,29 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_named_undo_confirmation(self):
+        from types import SimpleNamespace
+        a=SimpleNamespace(rows=[{'title':'Lied A'}],idx=lambda:0,undo_button=Mock(),r=Mock(),refresh=Mock(),status=Mock())
+        a.clear_undo=lambda:app.App.clear_undo(a)
+        app.App.record_undo(a,'Position entfernt: Lied A')
+        a.undo_button.configure.assert_called_with(state='normal')
+        a.rows.clear()
+        with patch.object(app.mb,'askyesno',return_value=False) as confirm:
+            app.App.undo(a)
+            self.assertIn('Position entfernt: Lied A',confirm.call_args.args[1])
+            self.assertEqual(confirm.call_args.kwargs['default'],app.mb.NO)
+        self.assertEqual(a.rows,[])
+        a.refresh.assert_not_called()
+        with patch.object(app.mb,'askyesno',return_value=True):
+            app.App.undo(a)
+        self.assertEqual(a.rows,[{'title':'Lied A'}])
+        self.assertIsNone(a.undo_rows)
+        a.undo_button.configure.assert_called_with(state='disabled')
+        a.refresh.assert_called_once_with(0)
+        with patch.object(app.mb,'askyesno') as confirm:
+            app.App.undo(a)
+            confirm.assert_not_called()
+
     def test_song_live_monitor_layout(self):
         from types import SimpleNamespace
         a=Mock()
