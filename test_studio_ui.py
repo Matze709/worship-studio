@@ -110,6 +110,22 @@ class StudioFeatures(unittest.TestCase):
             self.assertEqual(heading_colors(p,imported),heading_colors(p,renamed))
             self.assertEqual(heading_colors(p,ordinary),('#E7D1B9','#51352A'))
 
+    def test_output_preview_aspect_and_coordinates(self):
+        from slide_layout import output_preview_rects,geometry_size,same_output_aspect
+        self.assertEqual(geometry_size('1280x1024-100+0'),(1280,1024))
+        self.assertIsNone(geometry_size('0x540+0+0'))
+        self.assertTrue(same_output_aspect((1920,1080),(1280,720)))
+        self.assertFalse(same_output_aspect((1920,1080),(1280,1024)))
+        for size in ((1920,1080),(1280,1024),(1920,1200),(1080,1920)):
+            actual,actual_slide=output_preview_rects(*size)
+            for box in ((500,500),(300,150),(150,300)):
+                screen,slide=output_preview_rects(*box,size)
+                scale=screen[2]/actual[2]
+                self.assertAlmostEqual(screen[3],actual[3]*scale)
+                self.assertAlmostEqual(slide[0]-screen[0],actual_slide[0]*scale)
+                self.assertAlmostEqual(slide[1]-screen[1],actual_slide[1]*scale)
+                self.assertAlmostEqual(slide[2],actual_slide[2]*scale)
+                self.assertAlmostEqual(slide[3],actual_slide[3]*scale)
     def test_shared_slide_geometry(self):
         from slide_layout import slide_rect
         self.assertEqual(slide_rect(0,0,960,540),(0,0,960,540))
