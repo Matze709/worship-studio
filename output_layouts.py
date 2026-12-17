@@ -67,7 +67,7 @@ def draw_clock(canvas,layout,rect,now=None):
 def open_clock_layout_dialog(app):
     import tkinter as tk
     from tkinter import ttk, colorchooser
-    from slide_layout import slide_rect
+    from slide_layout import output_preview_rects
     w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe unabhängig von den Präsentationsfolien gestalten.',(960,690))
     w.minsize(720,550)
     f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -113,7 +113,9 @@ def open_clock_layout_dialog(app):
             x=xpos.get()/100,y=ypos.get()/100,size=size.get(),color=color.get()))
     def paint(event=None):
         canvas.delete('all')
-        rect=slide_rect(0,0,canvas.winfo_width(),canvas.winfo_height())
+        screen,rect=output_preview_rects(canvas.winfo_width(),canvas.winfo_height(),app.output_format_size(current[0]))
+        sx,sy,sw,sh=screen
+        canvas.create_rectangle(sx,sy,sx+sw,sy+sh,fill='#07070b',outline='')
         x,y,cw,ch=rect
         if cw<10 or ch<10:return
         canvas.create_rectangle(x,y,x+cw,y+ch,fill=app.bg.get() if sample.get() else '#000000',outline='#344951')
@@ -132,7 +134,7 @@ def open_clock_layout_dialog(app):
         change();load(mapping[selected.get()])
     def drag(event):
         if not enabled.get():return
-        x,y,cw,ch=slide_rect(0,0,canvas.winfo_width(),canvas.winfo_height())
+        _,(x,y,cw,ch)=output_preview_rects(canvas.winfo_width(),canvas.winfo_height(),app.output_format_size(current[0]))
         if cw<=0 or ch<=0:return
         xpos.set(max(0,min(100,100*(event.x-x)/cw)));ypos.set(max(0,min(100,100*(event.y-y)/ch)));change()
     def reset():
