@@ -23,12 +23,16 @@ PLAN_COLORS={
         'song':('#E4EFFA','#CCE3FA','#204A74','#548AC0'),
         'image':('#E4F3E7','#CDEAD5','#245D39','#589669'),
         'presentation':('#FBE7D9','#F8D4BB','#854519','#C7793D'),
+        'bible_reference':('#F3E3EE','#EBCDE1','#663650','#A85F8A'),
+        'countdown':('#DDF3EF','#BFE7E0','#145A54','#42998E'),
         'event_attachments_heading':('#FFF2C4','#FBE39A','#654B08','#C4A02A'),
     },
     'dark':{
         'song':('#253C55','#304F70','#D6E8FF','#84B5E5'),
         'image':('#233E32','#2D5240','#D0F0D8','#83BC91'),
         'presentation':('#513728','#69452D','#FFE1C5','#E7A06B'),
+        'bible_reference':('#493043','#613B55','#F6D7EB','#D998BD'),
+        'countdown':('#1B403D','#245751','#C8F4EB','#76C8B9'),
         'event_attachments_heading':('#443B20','#605027','#FFF0B4','#D9B74A'),
     }
 }
@@ -52,7 +56,7 @@ def plan_row_colors(p,kind,selected=False,error=False):
     if kind in p['plan_colors']:
         bg,active,fg,edge=p['plan_colors'][kind]
         return active if selected else bg,fg,edge,p['accent'] if selected else ''
-    return p['selected'] if selected else None,p['ink'],p['accent'],p['accent'] if selected else ''
+    return p['raised'] if selected else None,p['ink'],p['accent'],p['accent'] if selected else ''
 
 def rounded(c,x1,y1,x2,y2,r=10,**kw):
     r=min(r,(x2-x1)/2,(y2-y1)/2)
@@ -341,7 +345,7 @@ class PlanBrowser(tk.Frame):
             if row.get('kind')=='heading':
                 grouped=True
                 bg,fg=heading_colors(p,row)
-                rounded(c,2,y+4,w-3,y+height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=2 if selected else 1)
+                rounded(c,2,y+4,w-3,y+height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=3 if selected else 1)
                 c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,max(0,w-46)),anchor='w',fill=fg,font=self.title_font)
                 c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
                 for dx in (0,5):
@@ -355,7 +359,7 @@ class PlanBrowser(tk.Frame):
                 c.create_line(14,y+18,23,y+18,fill=p['edge'],width=1)
             bg,fg,edge,outline=plan_row_colors(p,row.get('kind'),selected,error)
             if bg is not None:
-                rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=bg,outline=outline,width=2 if selected else 1,tags=(f'plan-row-{i}','plan-background'))
+                rounded(c,2+indent,y+2,w-3,y+height-3,10,fill=bg,outline=outline,width=3 if selected else 1,tags=(f'plan-row-{i}','plan-background'))
                 rounded(c,4+indent,y+10,8+indent,y+main_height-9,2,fill=edge,outline='')
             c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=fg if bg is not None else p['muted'],font=self.meta_font)
             c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=fg,font=self.title_font)
