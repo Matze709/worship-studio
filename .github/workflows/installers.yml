@@ -82,7 +82,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --add-data 'assets/mac-app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
           APP='dist/Worship Studio.app'
           # Explicitly register and verify the actual application icon resource.
           cp assets/WorshipStudio.icns "$APP/Contents/Resources/WorshipStudio.icns"
