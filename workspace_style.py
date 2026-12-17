@@ -131,6 +131,61 @@ class Action(tk.Canvas):
             self.create_text(left+24,h/2,text=self.text,fill=fg,font=self.f,anchor='w')
         else:self.create_text(w/2,h/2,text=self.text,fill=fg,font=self.f)
 
+class SourceSwitch(tk.Canvas):
+    """Two labelled, rounded segments, operable by click, drag or keyboard."""
+    def __init__(self,parent,variable,options,command,p):
+        super().__init__(parent,bg=p['panel'],highlightthickness=0,height=38,takefocus=True,cursor='hand2')
+        self.variable=variable;self.options=tuple(options);self.command=command;self.p=p
+        self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold')
+        self.configure(width=2*(max(self.f.measure(v) for v in self.options)+38))
+        self.focused=False;self.drag_index=None
+        self.trace=variable.trace_add('write',lambda *args:self.draw())
+        self.bind('<Configure>',lambda e:self.draw())
+        self.bind('<FocusIn>',lambda e:self.focus_change(True))
+        self.bind('<FocusOut>',lambda e:self.focus_change(False))
+        self.bind('<Button-1>',self.press);self.bind('<B1-Motion>',self.motion)
+        self.bind('<ButtonRelease-1>',self.release)
+        self.bind('<Left>',lambda e:self.choose(0))
+        self.bind('<Right>',lambda e:self.choose(1))
+        self.bind('<space>',self.toggle);self.bind('<Return>',self.toggle)
+        self.bind('<Destroy>',self.cleanup,add='+')
+    def cleanup(self,event):
+        if event.widget is self:
+            try:self.variable.trace_remove('write',self.trace)
+            except tk.TclError:pass
+    def focus_change(self,value):
+        self.focused=value;self.draw()
+    def index(self):
+        return 1 if self.variable.get()==self.options[1] else 0
+    def choose(self,index):
+        value=self.options[index]
+        self.drag_index=None
+        if self.variable.get()!=value:
+            self.variable.set(value);self.command()
+        self.draw()
+        return 'break'
+    def toggle(self,event=None):return self.choose(1-self.index())
+    def press(self,event):
+        self.focus_set();self.drag_index=int(event.x>=self.winfo_width()/2);self.draw()
+        return 'break'
+    def motion(self,event):
+        if self.drag_index is not None:
+            self.drag_index=int(event.x>=self.winfo_width()/2);self.draw()
+        return 'break'
+    def release(self,event):
+        if self.drag_index is not None:return self.choose(int(event.x>=self.winfo_width()/2))
+        return 'break'
+    def draw(self):
+        self.delete('all')
+        w=self.winfo_width();h=self.winfo_height();p=self.p
+        if w<10 or h<10:return
+        index=self.index() if self.drag_index is None else self.drag_index
+        rounded(self,2,2,w-2,h-2,h/2,fill=p['raised'],outline=p['accent'] if self.focused else p['edge'],width=2 if self.focused else 1)
+        left=5+index*(w/2-1);right=left+w/2-8
+        rounded(self,left,5,right,h-5,(h-10)/2,fill=p['active'],outline='')
+        for i,label in enumerate(self.options):
+            self.create_text(w*(.25+i*.5),h/2,text=label,font=self.f,fill=p['white'] if i==index else p['ink'])
+
 class PlanBrowser(tk.Frame):
     """Large, readable service-plan rows; compatible with existing selection API."""
     def __init__(self,parent,app):
