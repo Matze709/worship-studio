@@ -39,3 +39,43 @@ def prepare_dropped_files(paths,import_image,import_presentation,parse_song,home
         except Exception as exc:
             warnings.append(path.name+': '+str(exc)[:180])
     return rows,warnings
+
+def install_file_drop(app,browser):
+    """Register only the plan canvas; ordinary internal dragging stays separate."""
+    import tkinter as tk
+    try:
+        from tkinterdnd2 import TkinterDnD,DND_FILES,COPY,REFUSE_DROP
+        if not getattr(app.r,'_ws_dnd_loaded',False):
+            TkinterDnD.require(app.r)
+            app.r._ws_dnd_loaded=True
+        canvas=browser.canvas
+        canvas.drop_target_register(DND_FILES)
+    except (ImportError,RuntimeError,tk.TclError,AttributeError):
+        return False
+
+    def position(event):
+        y=canvas.canvasy(event.y_root-canvas.winfo_rooty())
+        return drop_boundary(browser.row_offsets(),y)
+    def allowed():
+        return not getattr(app,'file_drop_busy',False) and app.r.grab_current() is None
+    def hover(event):
+        if not allowed():return REFUSE_DROP
+        browser.external_drop_slot=position(event)
+        browser.schedule()
+        return COPY
+    def leave(event=None):
+        browser.external_drop_slot=None
+        browser.schedule()
+    def drop(event):
+        slot=position(event);leave()
+        if not allowed():return REFUSE_DROP
+        try:paths=list(canvas.tk.splitlist(event.data))
+        except tk.TclError:return REFUSE_DROP
+        if not paths:return REFUSE_DROP
+        app.import_dropped_files(paths,slot)
+        return COPY
+    canvas.dnd_bind('<<DropEnter>>',hover)
+    canvas.dnd_bind('<<DropPosition>>',hover)
+    canvas.dnd_bind('<<DropLeave>>',leave)
+    canvas.dnd_bind('<<Drop>>',drop)
+    return True
