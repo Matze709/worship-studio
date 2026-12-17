@@ -78,6 +78,28 @@ def fit_body(canvas,body,family,size,width,height):
             return lines,px,lineheight
     return lines,7,lineheight
 
+def next_slide_box(canvas,footer,family,width,height):
+    from output_layouts import next_slide_layout,next_slide_text,clock_position
+    layout=next_slide_layout(footer.get('layout'))
+    text=next_slide_text(footer)
+    if not text:return None
+    factor=min(width/DESIGN_WIDTH,height/DESIGN_HEIGHT)
+    px=max(7,round(layout['size']*factor))
+    pad=max(4,round(10*factor))
+    max_width=max(10,width*.86-2*pad)
+    lines,px,lh=fit_body(canvas,text,family,px,max_width,max(7,height*.48-2*pad))
+    font=tkfont.Font(root=canvas,family=family,size=-px)
+    max_lines=max(1,int((height*.48-2*pad)/max(1,lh)))
+    if len(lines)>max_lines:
+        lines=lines[:max_lines]
+        line=lines[-1]
+        while line and font.measure(line+'…')>max_width:line=line[:-1]
+        lines[-1]=line+'…'
+    bw=min(width,max(font.measure(line) for line in lines)+2*pad)
+    bh=min(height,len(lines)*lh+2*pad)
+    cx,cy=clock_position(layout,(0,0,width,height),bw,bh)
+    return dict(x=cx-bw/2,y=cy-bh/2,w=bw,h=bh,px=px,lh=lh,pad=pad,lines=lines,layout=layout)
+
 def text_geometry(canvas,payload,width,height):
     """Return canonical geometry, explicit lines and fitted pixel sizes."""
     head,body,bg,fg,family,size,kind,footer=payload
@@ -87,13 +109,22 @@ def text_geometry(canvas,payload,width,height):
     base=max(8,min(int(size*factor),int(height*.25)))
     header_size=max(8,round(16*factor));foot_size=max(7,round(15*factor))
     top=height*.08;bottom=height*.92
+    box=next_slide_box(canvas,footer,family,width,height) if isinstance(footer,dict) else None
+    if box:
+        gap=height*.025
+        above=max(0,min(bottom,box['y']-gap)-top)
+        below=max(0,bottom-max(top,box['y']+box['h']+gap))
+        if box['y']<bottom and box['y']+box['h']>top:
+            if above>=below:bottom=min(bottom,box['y']-gap)
+            else:top=max(top,box['y']+box['h']+gap)
+    elif footer and not isinstance(footer,dict):bottom-=height*.19
+    header_top=top
     if head:
         hf=tkfont.Font(root=canvas,family=family,size=-header_size,weight='bold')
         top+=max(header_size*2.7,len(wrap_lines(head.upper(),hf,tw))*hf.metrics('linespace')+header_size*.9)
-    if footer:bottom-=height*.19
     lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top))
-    return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_size=header_size,
-                foot_size=foot_size,lines=lines,px=px,lineheight=lineheight)
+    return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
+                foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box)
 
 def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=()):
     """Render the canonical text layout at arbitrary physical pixel dimensions."""
@@ -116,11 +147,21 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
                 anchor='nw',text=line,fill=fg,font=font,tags=tags)
     if head:
         hs=g['header_size']
-        draw_lines(head.upper(),hs,height*.08,'bold')
-        yy=y+(height*.08+hs*1.6)*scale
+        draw_lines(head.upper(),hs,g['header_top'],'bold')
+        yy=y+(g['header_top']+hs*1.6)*scale
         canvas.create_rectangle(x+pad*scale,yy,x+(pad+width*.045)*scale,
             yy+max(1,height*.006*scale),fill=fg,outline='',tags=tags)
-    if footer:
+    box=g['next_box']
+    if box:
+        bx=x+box['x']*scale;by=y+box['y']*scale
+        layout=box['layout'];btags=(*tags,'next-slide-preview')
+        if layout['background']:
+            canvas.create_rectangle(bx,by,bx+box['w']*scale,by+box['h']*scale,fill=layout['background_color'],outline='',tags=btags)
+        font=scaled_font(box['px'])
+        for i,line in enumerate(box['lines']):
+            canvas.create_text(bx+box['pad']*scale,by+(box['pad']+i*box['lh'])*scale,
+                anchor='nw',text=line,fill=layout['color'],font=font,tags=btags)
+    elif footer and not isinstance(footer,dict):
         yy=y+(bottom+height*.025)*scale
         canvas.create_line(x+pad*scale,yy,x+w-pad*scale,yy,fill=fg,tags=tags)
         draw_lines(footer,g['foot_size'],bottom+height*.05)
