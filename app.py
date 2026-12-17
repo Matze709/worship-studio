@@ -192,7 +192,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -564,7 +564,43 @@ class App(StudioUI):
         if self.monitor_output in self.windows:self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
         if 'Stage' in self.windows:self.direction_panels['live'][1].set_output_clock(self.output_clock_layout('Stage'))
         self.status.set('Bildschirmlayouts gespeichert')
+    def output_format_size(self,n):
+        from slide_layout import valid_output_size,geometry_size
+        entry=self.windows.get(n)
+        if entry and entry[0].winfo_exists():
+            size=valid_output_size(entry[1].display_size())
+            if size and min(size)>1:return size
+        identifier=self.cfg.get('display_assignments',{}).get(n)
+        if identifier:
+            saved=self.cfg.get('output_screen_sizes',{})
+            if isinstance(saved,dict):
+                size=valid_output_size(saved.get(identifier))
+                if size:return size
+        geometry=self.geometry.get(n)
+        return (geometry_size(geometry.get()) if geometry is not None else None) or (960,540)
+
+    def refresh_monitor_formats(self):
+        main=getattr(self,'live_output_id',None) or self.monitor_output
+        self.live.set_output_size(self.output_format_size(main))
+        self.preview.set_output_size(self.output_format_size(self.monitor_output))
+        for key in ('live','preview'):
+            self.direction_panels[key][1].set_output_size(self.output_format_size('Stage'))
+
+    def remember_screen_sizes(self,screens):
+        from slide_layout import valid_output_size
+        saved=self.cfg.get('output_screen_sizes',{})
+        if not isinstance(saved,dict):saved={}
+        for screen in screens:
+            size=valid_output_size((screen.get('width'),screen.get('height')))
+            if size:saved[screen['id']]=list(size)
+        self.cfg['output_screen_sizes']=saved
+
+    def output_view_resized(self,n,view):
+        if n not in self.windows or self.windows[n][1] is not view:return
+        self.refresh_monitor_formats()
+
     def update_preview_clocks(self):
+        self.refresh_monitor_formats()
         self.preview.set_output_clock(self.output_clock_layout(self.monitor_output))
         self.direction_panels['preview'][1].set_output_clock(self.output_clock_layout('Stage'))
 
@@ -868,6 +904,10 @@ class App(StudioUI):
     def same_live_content(first,second):
         from output_layouts import clock_visual_signature
         if clock_visual_signature(getattr(first,'output_clock',None))!=clock_visual_signature(getattr(second,'output_clock',None)):return False
+        from slide_layout import same_output_aspect
+        first_size=first.display_size() if callable(getattr(first,'display_size',None)) else None
+        second_size=second.display_size() if callable(getattr(second,'display_size',None)) else None
+        if not same_output_aspect(first_size,second_size):return False
         if first.mode!=second.mode:return False
         if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
         if first.mode=='image':return first.original is second.original
@@ -878,6 +918,8 @@ class App(StudioUI):
         first=prepared.get(self.monitor_output) or prepared.get('Stage') or next(iter(prepared.values()))
         second=prepared.get('Stage') if 'Beamer' in prepared and 'Stage' in prepared else None
         main=first[1]
+        self.live_output_id=next(n for n,entry in prepared.items() if entry is first)
+        self.refresh_monitor_formats()
         split=second is not None and not self.same_live_content(main,second[1])
         stage=self.direction_monitor_layout('live',split)
         def copy_surface(target,source):
@@ -955,9 +997,10 @@ class App(StudioUI):
         try:
             tracked=[(n,w,getattr(w,'assigned_screen',None)) for n,(w,_) in list(self.windows.items()) if w.winfo_exists()]
             # Also track manually positioned fullscreen windows on topology changes.
-            if tracked:
+            if tracked or any(self.cfg.get('display_assignments',{}).values()):
                 try:
                     screens=list_displays()
+                    self.remember_screen_sizes(screens)
                     signature=tuple(sorted((s['id'],s['x'],s['y'],s['width'],s['height'],s['primary']) for s in screens))
                 except Exception:
                     screens=[];signature=None
@@ -971,6 +1014,7 @@ class App(StudioUI):
                     unsafe=unsafe or (fullscreen and assigned is None and (signature is None or (previous is not None and signature!=previous)))
                     if unsafe:
                         self.close_output(n);closed.append(self.output_name(n))
+                self.refresh_monitor_formats()
                 if closed:
                     self.r.deiconify();self.r.lift()
                     self.status.set('Bildschirm getrennt oder geändert: '+', '.join(closed)+' · Ausgabe geschlossen. Erneut Live anzeigen zum Starten.')
@@ -1002,6 +1046,7 @@ class App(StudioUI):
             w.assigned_screen=None
             def close():self.close_output(n)
             w.protocol('WM_DELETE_WINDOW',close);self.windows[n]=(w,view)
+            view.bind('<Configure>',lambda e:self.output_view_resized(n,view),add='+')
         w,v=self.windows[n]
         v.set_output_clock(self.output_clock_layout(n))
         if screen is not None and getattr(w,'assigned_screen',None)!=screen:
@@ -1010,6 +1055,7 @@ class App(StudioUI):
                 self.close_output(n);raise
         elif screen is None and getattr(w,'assigned_screen',None) is not None:
             w.attributes('-fullscreen',False);w.overrideredirect(False);w.geometry(self.geometry[n].get());w.assigned_screen=None
+        self.refresh_monitor_formats()
         return w,v
     def stop_camera(self):
         if self.job is not None:self.r.after_cancel(self.job);self.job=None
@@ -1089,6 +1135,8 @@ class App(StudioUI):
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
         if row['kind']=='combination':
+            self.live_output_id=self.monitor_output
+            self.refresh_monitor_formats()
             self.direction_monitor_layout('live',False)
             return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
@@ -1110,6 +1158,8 @@ class App(StudioUI):
         self.combo_session=None;self.stop_camera();self.stop_timer()
         is_song=row['kind']=='song'
         if not is_song:
+            self.live_output_id=self.monitor_output
+            self.refresh_monitor_formats()
             self.direction_monitor_layout('live',False)
             self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
         for n in self.targets:
@@ -1148,6 +1198,8 @@ class App(StudioUI):
         self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
+        self.live_output_id=self.monitor_output
+        self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False);self.direction_panels['live'][1].set_output_clock(None);self.direction_panels['live'][1].clear()
         self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
         self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz · dauerhaft konfigurierte Uhren bleiben sichtbar')
