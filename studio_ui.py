@@ -218,9 +218,12 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
         zoom=tk.Frame(work,bg=PANEL);zoom.pack(fill='x',pady=(12,0))
         tk.Label(zoom,text='Kachelgröße',bg=PANEL,fg=MUTED).pack(side='left')
-        sizes={'Klein':140,'Mittel':200,'Groß':300}
-        initial=self.cfg.get('tile_size','Mittel')
-        self.tile_size=tk.StringVar(value=initial if initial in sizes else 'Mittel')
+        sizes={'Kompakt':200,'Detailansicht':300}
+        initial=self.cfg.get('tile_size','Kompakt')
+        initial={'Klein':'Kompakt','Mittel':'Kompakt','Groß':'Detailansicht'}.get(initial,initial)
+        initial=initial if initial in sizes else 'Kompakt'
+        self.cfg['tile_size']=initial
+        self.tile_size=tk.StringVar(value=initial)
         self.tile_checks={name:tk.BooleanVar(value=name==self.tile_size.get()) for name in sizes}
         self.tile_sizes=sizes
         for name,check in self.tile_checks.items():
