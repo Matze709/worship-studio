@@ -1,5 +1,6 @@
-"""Local, configurable presentation shortcuts (no system-wide keyboard hooks)."""
+"""Local configurable presentation shortcuts; capture actual Tk key events."""
 import sys
+import re
 
 ACTIONS=(
     ('go','Live anzeigen','F5'),
@@ -9,17 +10,61 @@ ACTIONS=(
 )
 DEFAULTS={key:default for key,_,default in ACTIONS}
 KEYS={'Nicht belegt':'',**{f'F{i}':f'F{i}' for i in (*range(1,11),12)},
-      'Bild ab':'Next','Bild auf':'Prior','Pfeil rechts':'Right','Pfeil links':'Left','Leertaste':'space'}
+      'Bild ab':'Next','Bild auf':'Prior','Pfeil rechts':'Right','Pfeil links':'Left','Leertaste':'space',
+      'Pfeil hoch':'Up','Pfeil runter':'Down','Eingabe':'Return','Entfernen':'Delete','Rücktaste':'BackSpace',
+      'Pos1':'Home','Ende':'End','Tab':'Tab'}
+MODIFIERS=('Strg','Cmd','Alt','Umschalt')
+MODIFIER_KEYS={'Shift_L','Shift_R','Control_L','Control_R','Alt_L','Alt_R','Meta_L','Meta_R','Super_L','Super_R','Command','Option','Caps_Lock','Num_Lock','ISO_Level3_Shift'}
+ALIASES={'ctrl':'Strg','control':'Strg','strg':'Strg','cmd':'Cmd','command':'Cmd','alt':'Alt','option':'Alt','shift':'Umschalt','umschalt':'Umschalt'}
+REVERSE={v:k for k,v in KEYS.items() if v}
+def parse_shortcut(value):
+    if not isinstance(value,str):raise ValueError('Ungültiges Tastenkürzel.')
+    if value=='Nicht belegt':return (), ''
+    parts=[s.strip() for s in value.split('+')]
+    mods=[]
+    for part in parts[:-1]:
+        mod=ALIASES.get(part.casefold())
+        if not mod or mod in mods:raise ValueError('Ungültige Tastenkombination: '+value)
+        mods.append(mod)
+    key=KEYS.get(parts[-1],parts[-1])
+    if len(key)==1 and key.isalpha():key=key.lower()
+    if not re.fullmatch(r'[A-Za-z0-9_]+',key) or key in MODIFIER_KEYS or key in ('NoSymbol','VoidSymbol','Escape'):
+        raise ValueError('Diese Taste kann nicht belegt werden.')
+    if key=='F11' or (key=='F12' and 'Umschalt' in mods and ('Strg' in mods or 'Cmd' in mods)):
+        raise ValueError('Vollbild und Notfall-Tastenkürzel bleiben reserviert.')
+    if key in ('o','s','z','q') and ('Strg' in mods or 'Cmd' in mods):
+        raise ValueError('Dieses Tastenkürzel ist für Öffnen, Speichern, Rückgängig oder Beenden reserviert.')
+    return tuple(m for m in MODIFIERS if m in mods),key
+
+def display_shortcut(mods,key):
+    if not key:return 'Nicht belegt'
+    name=REVERSE.get(key,key.upper() if len(key)==1 else key)
+    return ' + '.join((*mods,name))
+
+def capture_shortcut(event,platform=None):
+    platform=platform or sys.platform
+    key=event.keysym
+    if key in MODIFIER_KEYS:return None
+    state=event.state
+    mods=[]
+    if state & 0x4:mods.append('Strg')
+    if platform=='darwin':
+        if state & 0x8:mods.append('Cmd')
+        if state & 0x10:mods.append('Alt')
+    else:
+        if state & (0x8|0x80|0x20000):mods.append('Alt')
+    if state & 0x1:mods.append('Umschalt')
+    if len(key)==1 and key.isalpha():key=key.lower()
+    return display_shortcut(*parse_shortcut(display_shortcut(mods,key)))
 
 def validate_shortcuts(values):
-    result={key:values.get(key,default) for key,_,default in ACTIONS}
-    used=set()
-    for key,label,_ in ACTIONS:
-        value=result[key]
-        if not isinstance(value,str) or value not in KEYS:raise ValueError('Ungültige Taste für '+label)
-        if value!='Nicht belegt':
-            if value in used:raise ValueError('Die Taste '+value+' ist mehrfach belegt.')
-            used.add(value)
+    result={};used=set()
+    for key,label,default in ACTIONS:
+        combo=parse_shortcut(values.get(key,default))
+        if combo[1]:
+            if combo in used:raise ValueError('Das Tastenkürzel '+display_shortcut(*combo)+' ist mehrfach belegt.')
+            used.add(combo)
+        result[key]=display_shortcut(*combo)
     return result
 
 def load_shortcuts(cfg):
@@ -27,25 +72,24 @@ def load_shortcuts(cfg):
     try:return validate_shortcuts(raw if isinstance(raw,dict) else {})
     except ValueError:return dict(DEFAULTS)
 
-def shortcut_label(label, key):
+def shortcut_label(label,key):
     return label if key=='Nicht belegt' else label+' · '+key
 
 def install_shortcuts(app):
     root=app.r
     tag='WorshipStudioPresentationShortcuts'
-    mapping={KEYS[value]:key for key,value in app.shortcuts.items() if KEYS[value]}
+    mapping={parse_shortcut(value):key for key,value in app.shortcuts.items() if parse_shortcut(value)[1]}
     def dispatch(event):
-        action=mapping.get(event.keysym)
-        if not action:return
-        # Do not intercept shortcuts with modifiers or text entry.
-        mask=0x1|0x4|0x8|0x40|0x80|0x20000
-        if sys.platform=='darwin':mask|=0x10
-        if event.state & mask:return
         widget=event.widget
         if widget.winfo_toplevel()!=root:return
         grab=root.grab_current()
         if grab is not None and grab.winfo_toplevel()!=root:return
         if widget.winfo_class() in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox','TButton','Button','TCheckbutton','Checkbutton','TRadiobutton','Radiobutton','Scale','TScale'):return
+        try:
+            value=capture_shortcut(event)
+            action=mapping.get(parse_shortcut(value)) if value is not None else None
+        except ValueError:return
+        if not action:return
         if event.keysym=='space' and callable(getattr(widget,'command',None)):return
         app.guarded(getattr(app,action))
         return 'break'
@@ -60,5 +104,5 @@ def install_shortcuts(app):
         label=next(label for key,label,_ in ACTIONS if key==action)
         if action=='black':label='Ausblenden'
         button.text=shortcut_label(label,app.shortcuts[action])
-        button.configure(width=button.f.measure(button.text)+30)
+        button.configure(width=button.f.measure(button.text)+30+(22 if getattr(button,'icon',None) else 0))
         button.draw()
