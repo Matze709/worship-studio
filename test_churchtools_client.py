@@ -56,3 +56,29 @@ class ChurchToolsTests(unittest.TestCase):
         rows,warnings=import_event_attachments(client,42,'unused',None,None)
         self.assertEqual(rows,[])
         self.assertEqual(len(warnings),1)
+
+    def test_attachment_session_retry_and_redirect(self):
+        import io,tempfile
+        from pathlib import Path
+        from unittest.mock import patch,Mock
+        from urllib.error import HTTPError
+        client=ChurchTools('https://example.church.tools','token')
+        def response(data,kind):
+            obj=io.BytesIO(data);obj.headers={'Content-Type':kind};return obj
+        opener=Mock()
+        opener.open.side_effect=[
+            HTTPError('https://example.church.tools/file',403,'Forbidden',{},None),
+            response(b'{}','application/json'),
+            HTTPError('https://example.church.tools/file',302,'Redirect',{'Location':'/download/1'},None),
+            response(b'image','image/jpeg')]
+        with tempfile.TemporaryDirectory() as temp,patch('urllib.request.build_opener',return_value=opener):
+            dest=Path(temp)/'image.jpg'
+            self.assertEqual(client.download_file('file',dest),5)
+            self.assertEqual(dest.read_bytes(),b'image')
+            urls=[call.args[0].full_url for call in opener.open.call_args_list]
+            self.assertEqual(urls,['https://example.church.tools/file','https://example.church.tools/api/whoami?with_session=true','https://example.church.tools/file','https://example.church.tools/download/1'])
+        opener.reset_mock()
+        opener.open.side_effect=HTTPError('https://example.church.tools/file',302,'Redirect',{'Location':'https://external.test/file'},None)
+        with patch('urllib.request.build_opener',return_value=opener):
+            with self.assertRaises(ValueError):client.download_file('/file','unused')
+        self.assertEqual(opener.open.call_count,1)
