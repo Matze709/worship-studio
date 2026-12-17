@@ -155,7 +155,7 @@ def extract_numbered_score(pages):
                 systems+=1;i=j;continue
             i+=1
             if not active:continue
-            if FOOTER.match(text) or re.fullmatch(r'.+\s[-–]\s\d+',text) or text==metadata.get('Title'):
+            if FOOTER.match(text) or re.match(r'^(?:Text|Autor|Words|Musik|Music|Komponist|Verlag|Publisher):',text,re.I) or re.fullmatch(r'.+\s[-–]\s\d+',text) or text==metadata.get('Title'):
                 finish_system(marks);continue
             if not lyric_row(words):continue
             # A continuation is a block of the same number of vertically
