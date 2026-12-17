@@ -158,6 +158,36 @@ class DisplayTools:
         ttk.Button(f,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e')
         if key and device:w.after(100,check)
 
+    def shortcut_settings(self):
+        from shortcuts import ACTIONS, DEFAULTS, KEYS, validate_shortcuts, install_shortcuts
+        w=self.dialog_window('Tastenkürzel','Präsentation mit der Tastatur steuern.',(720,460))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='PRÄSENTATIONSSTEUERUNG',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
+        variables={}
+        for key,label,default in ACTIONS:
+            row=ttk.Frame(f);row.pack(fill='x',pady=6)
+            ttk.Label(row,text=label).pack(side='left')
+            value=tk.StringVar(master=w,value=self.shortcuts[key]);variables[key]=value
+            ttk.Combobox(row,textvariable=value,values=list(KEYS),state='readonly',width=18).pack(side='right')
+        ttk.Label(f,text='Tasten wirken nur im Hauptfenster, nicht bei Texteingaben oder in Einstellungsdialogen. Individuell belegte Pfeiltasten oder die Leertaste ersetzen dort ihre bisherige Navigation. F11 und der Notfall-Shortcut bleiben unverändert.',wraplength=620,style='DialogMuted.TLabel').pack(anchor='w',pady=12)
+        error=tk.StringVar(master=w)
+        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=620).pack(anchor='w')
+        def reset():
+            for key,default in DEFAULTS.items():variables[key].set(default)
+            error.set('')
+        def save():
+            old=self.shortcuts
+            try:
+                self.shortcuts=validate_shortcuts({key:v.get() for key,v in variables.items()})
+                self.prefs()
+            except Exception as exc:
+                self.shortcuts=old;error.set(str(exc));return
+            install_shortcuts(self);self.status.set('Tastenkürzel gespeichert');w.destroy()
+        bottom=ttk.Frame(f);bottom.pack(side='bottom',fill='x')
+        ttk.Button(bottom,text='Standard wiederherstellen',command=reset).pack(side='left')
+        ttk.Button(bottom,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
+        ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
+
     def software_settings(self):
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
@@ -176,6 +206,7 @@ class DisplayTools:
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
+                ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings),
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings)]),
             ('Bibliothek',[
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library),
