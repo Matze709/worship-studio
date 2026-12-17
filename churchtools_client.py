@@ -59,6 +59,9 @@ class ChurchTools:
                 if isinstance(url,str):names.append(urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit('/',1)[-1]))
                 name=next((n for n in names if n.lower().endswith('.sng')),None)
                 if name and isinstance(url,str) and url and url not in seen:
+                    origin=urllib.parse.urlsplit(self.base)
+                    target=urllib.parse.urlsplit(urllib.parse.urljoin(self.base+'/',url))
+                    if (target.scheme,target.hostname,target.port or 443)!=(origin.scheme,origin.hostname,origin.port or 443) or target.username or target.password:continue
                     seen.add(url);files.append((label+' · '+name,url))
         def get_optional(path,label):
             try:return self.get(path)
@@ -67,7 +70,7 @@ class ChurchTools:
                 errors.append((label,exc.code));return None
         def embedded(obj,label):
             if isinstance(obj,dict):
-                for field in ('files','attachments'):
+                for field in ('files','attachments','links'):
                     collect(obj.get(field),label)
         # The catalog does not necessarily include arrangements. Fetch them
         # explicitly rather than relying on the optional generic song domain.
@@ -88,13 +91,14 @@ class ChurchTools:
             if isinstance(detail,dict):merge(detail.get('arrangements'))
         for identifier,arrangement in arrangements.items():
             label=str(arrangement.get('name') or 'Arrangement')
+            before=len(files)
             embedded(arrangement,label)
             # Some versions expose files on the arrangement detail only.
-            if not any(isinstance(arrangement.get(k),list) and arrangement[k] for k in ('files','attachments')):
+            if len(files)==before:
                 detail=get_optional('/songs/'+str(song_id)+'/arrangements/'+str(identifier),label+' Details')
                 embedded(detail,label)
             # Generic file API is a compatibility fallback, not a prerequisite.
-            if not any(entry[0].startswith(label+' · ') for entry in files):
+            if len(files)==before:
                 collect(get_optional('/files/song_arrangement/'+str(identifier),label+' Dateien'),label)
         if not files:
             collect(get_optional('/files/song/'+str(song_id),'Lieddateien'),'Lied')
