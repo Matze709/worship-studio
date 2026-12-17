@@ -1266,6 +1266,10 @@ class App(StudioUI):
             if source.suffix.lower()=='.sng':
                 from importer import song
                 parsed=song(source.read_bytes())
+            elif source.suffix.lower()=='.pdf':
+                from score_lyrics import read_score
+                parsed=read_score(source)
+                if parsed is None:parsed=paste(read_lyrics(source))
             else:
                 parsed=paste(read_lyrics(source))
             if not parsed.get('sections'):raise ValueError('Kein Liedtext erkannt')
@@ -1313,6 +1317,8 @@ class App(StudioUI):
         w.minsize(720,550)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         variables,_=self.song_metadata_fields(f,s['metadata'])
+        if s.get('warnings'):
+            ttk.Label(f,text='\n'.join(s['warnings']),wraplength=790,style='DialogMuted.TLabel').pack(anchor='w',pady=(0,8))
         ttk.Label(f,text='LIEDTEXT',style='DialogSection.TLabel').pack(anchor='w',pady=(0,5))
         holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
         t=tk.Text(holder,width=65,height=9,wrap='word',padx=10,pady=8,undo=True)
