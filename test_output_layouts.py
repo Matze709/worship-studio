@@ -13,6 +13,15 @@ class OutputLayoutTests(unittest.TestCase):
         self.assertEqual(clock_layouts(json.loads(json.dumps({'output_layouts':layouts})),layouts),layouts)
         self.assertNotEqual(clock_visual_signature(layouts['Beamer']),clock_visual_signature(layouts['Stage']))
         self.assertEqual(clock_visual_signature({'enabled':True}),clock_visual_signature({'enabled':True,'auto_open':True}))
+    def test_transparent_default_and_legacy_migration(self):
+        self.assertFalse(clock_layout()['background'])
+        old={'enabled':True,'background':True,'x':.2,'size':64,'color':'#FFCC00'}
+        migrated=clock_layouts({'output_layouts':{'Stage':old}},['Stage'])['Stage']
+        self.assertFalse(migrated['background'])
+        self.assertEqual((migrated['x'],migrated['size'],migrated['color']),(.2,64,'#FFCC00'))
+        explicit=clock_layout(dict(migrated,background=True))
+        self.assertTrue(clock_layouts({'output_layouts':{'Stage':explicit}},['Stage'])['Stage']['background'])
+        self.assertFalse(clock_layouts({'output_layouts':{'Stage':migrated}},['Stage'])['Stage']['background'])
     def test_invalid_values_and_bounds(self):
         layout=clock_layout({'enabled':'false','x':-5,'y':4,'size':900,'color':'bad'})
         self.assertFalse(layout['enabled'])
@@ -35,6 +44,10 @@ class OutputLayoutTests(unittest.TestCase):
             root.update_idletasks()
             surface.set_output_clock({'enabled':True})
             self.assertTrue(surface.find_withtag('output-clock'))
+            self.assertEqual([surface.type(i) for i in surface.find_withtag('output-clock')],['text'])
+            surface.set_output_clock({'enabled':True,'background':True})
+            self.assertEqual([surface.type(i) for i in surface.find_withtag('output-clock')],['rectangle','text'])
+            surface.set_output_clock({'enabled':True})
             surface.clear()
             self.assertTrue(surface.find_withtag('output-clock'))
             surface.image_slide(Image.new('RGB',(960,540)))
