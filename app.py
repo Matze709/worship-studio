@@ -1325,6 +1325,7 @@ class App(StudioUI):
         def save():
             metadata={k:v.get().strip() for k,v in variables.items()}
             x=parse_new_song(metadata,t.get('1.0','end-1c'))
+            x['metadata'].update(metadata)
             sequence=[a.strip() for a in order.get().split(',') if a.strip()]
             x=validate_song(s,x['metadata'],x['sections'],sequence,section_key)
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
