@@ -252,6 +252,17 @@ class StudioFeatures(unittest.TestCase):
         self.assertEqual(drag_entry(rows,2,3),2)
         self.assertEqual(drag_entry(rows,5,0),0)
         self.assertEqual(rows[0]['title'],'Text')
+    def test_new_song_metadata_fields(self):
+        metadata={'Title':' Neues Lied ','Author':'Autor','Composer':'Musik','CCLI':'1234567','Copyright':'Beispiel','Publisher':'Verlag'}
+        parsed=app.parse_new_song(metadata,'Vers 1\nZeile A\n--\nRefrain\nZeile B')
+        self.assertEqual(parsed['metadata'],dict(metadata,Title='Neues Lied'))
+        self.assertEqual(parsed['order'],['Vers 1','Refrain'])
+        self.assertEqual([x['text'] for x in parsed['sections']],['Zeile A','Zeile B'])
+        inline=app.parse_new_song({'Title':'Test','CCLI':''},'CCLI: 123\nVers 1\nZeile A')
+        self.assertEqual(inline['metadata']['CCLI'],'123')
+        for fields,lyrics in (({'Title':''},'Text'),({'Title':'Test'},' '),({'Title':'Test'},'Vers 1')):
+            with self.assertRaises(ValueError):app.parse_new_song(fields,lyrics)
+
     def test_edit_song(self):
         original={'metadata':{'Title':'Test','Unknown':'retain'},'sections':[{'label':'Vers 1','text':'alt'},{'label':'Chorus','text':'alt'}],'order':['Vers 1','Chorus']}
         sections=[{'label':'Vers 1','text':'neu'},{'label':'Refrain','text':'neu 2'}]
