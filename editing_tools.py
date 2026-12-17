@@ -159,6 +159,7 @@ class EditingTools:
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Lied bearbeiten …',lambda:self.edit_existing(row)))
+                if row.get('song'):items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
                 else:
                     items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))
                     items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
