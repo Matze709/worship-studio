@@ -581,10 +581,21 @@ class App(StudioUI):
 
     def refresh_monitor_formats(self):
         main=getattr(self,'live_output_id',None) or self.monitor_output
-        self.live.set_output_size(self.output_format_size(main))
-        self.preview.set_output_size(self.output_format_size(self.monitor_output))
+        live_size=self.output_format_size(main)
+        preview_size=self.output_format_size(self.monitor_output)
+        stage_size=self.output_format_size('Stage')
+        self.live.set_output_size(live_size)
+        self.preview.set_output_size(preview_size)
         for key in ('live','preview'):
-            self.direction_panels[key][1].set_output_size(self.output_format_size('Stage'))
+            self.direction_panels[key][1].set_output_size(stage_size)
+        def label(size):
+            w,h=size
+            known=((16,9),(16,10),(4,3),(5,4),(21,9),(9,16))
+            ratio=next((f'{a}:{b}' for a,b in known if abs(w/h-a/b)<.005),None)
+            return f'{w} × {h}'+(f' ({ratio})' if ratio else '')
+        self.live_format_text.set(self.output_name(main)+' · '+label(live_size))
+        self.preview_format_text.set('VORSCHAU · '+label(preview_size))
+        self.stage_format_text.set(self.output_name('Stage')+' · '+label(stage_size))
 
     def remember_screen_sizes(self,screens):
         from slide_layout import valid_output_size
@@ -980,7 +991,9 @@ class App(StudioUI):
         entry=self.windows.pop(n,None)
         if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
-        if n==self.monitor_output:
+        if n==(getattr(self,'live_output_id',None) or self.monitor_output):
+            self.live_output_id=self.monitor_output
+            self.refresh_monitor_formats()
             self.live.set_output_clock(None);self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
         session=self.combo_session
         if session is not None:
