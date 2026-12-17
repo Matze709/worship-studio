@@ -44,6 +44,7 @@ def save_translation(db,name,metadata,rows):
     name=name.strip()
     if not name or any(c in name for c in '();'):raise ValueError('Bitte einen Namen ohne Klammern oder Semikolon verwenden.')
     if not rows:raise ValueError('Keine Verse zum Speichern.')
+    if resolve_version(db,name)!=name:raise ValueError('Dieser Name gehört bereits zu einer umbenannten Übersetzung.')
     with db:
         db.execute('CREATE TABLE IF NOT EXISTS bible_modules(version TEXT PRIMARY KEY,title TEXT,copyright TEXT,source TEXT)')
         db.execute('DELETE FROM verses WHERE version=?',(name,))
@@ -56,4 +57,41 @@ def installed_versions(db):
 
 def default_version(db,saved):
     versions=installed_versions(db)
+    saved=resolve_version(db,saved)
     return saved if saved in versions else (versions[0] if versions else '')
+
+def resolve_version(db,name):
+    """Old saved plans continue to work after a local module rename."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_version_aliases'").fetchone():return name
+    row=db.execute('SELECT version FROM bible_version_aliases WHERE alias=?',(name,)).fetchone()
+    return row[0] if row else name
+
+def rename_translation(db,old,new):
+    new=new.strip()
+    if not new or len(new)>100 or any(c in new for c in '();') or any(ord(c)<32 for c in new):
+        raise ValueError('Bitte einen Namen mit 1–100 Zeichen ohne Klammern oder Semikolon verwenden.')
+    if old not in installed_versions(db):raise ValueError('Übersetzung nicht installiert.')
+    if old==new:return old
+    if new in installed_versions(db):raise ValueError('Eine Übersetzung mit diesem Namen ist bereits installiert.')
+    if resolve_version(db,new) not in (new,old):raise ValueError('Dieser Name gehört bereits zu einer anderen Übersetzung.')
+    with db:
+        db.execute('CREATE TABLE IF NOT EXISTS bible_version_aliases(alias TEXT PRIMARY KEY,version TEXT NOT NULL)')
+        db.execute('UPDATE verses SET version=? WHERE version=?',(new,old))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_modules'").fetchone():
+            db.execute('UPDATE bible_modules SET version=? WHERE version=?',(new,old))
+        db.execute('DELETE FROM bible_version_aliases WHERE alias=?',(new,))
+        db.execute('UPDATE bible_version_aliases SET version=? WHERE version=?',(new,old))
+        db.execute('INSERT INTO bible_version_aliases(alias,version) VALUES(?,?)',(old,new))
+    return new
+
+def normalize_plan_versions(db,rows):
+    """Update explicit version labels in Bible rows, including combination children."""
+    for row in rows:
+        if row.get('kind')=='bible_reference' and isinstance(row.get('reference'),str):
+            old=row['reference']
+            new=';'.join(re.sub(r'\\(([^()]+)\\)(\\s*)$',lambda m:'('+resolve_version(db,m[1])+')'+m[2],part) for part in old.split(';'))
+            if new!=old:
+                row['reference']=new
+                if isinstance(row.get('title'),str):row['title']=row['title'].replace(old,new)
+        elif row.get('kind')=='combination':
+            normalize_plan_versions(db,[child for key in ('visual','content') if isinstance((child:=row.get(key)),dict)])
