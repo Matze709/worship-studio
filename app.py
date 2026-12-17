@@ -10,6 +10,7 @@ from combination_tools import combination_parts, combination_slides, migrate_com
 from presentation_import import presentation_pages
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
+from shortcuts import load_shortcuts, install_shortcuts
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
@@ -150,8 +151,10 @@ class App(StudioUI):
         self.font=tk.StringVar(value=self.cfg.get('font','Arial'));self.size=tk.IntVar(value=self.cfg.get('size',48))
         self.bg=tk.StringVar(value=self.cfg.get('bg','#101820'));self.fg=tk.StringVar(value=self.cfg.get('fg','#ffffff'))
         self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in self.targets}
+        self.shortcuts=load_shortcuts(self.cfg)
         self.build_ui()
-        r.bind('<F5>',lambda e:self.go());r.bind('<F6>',lambda e:self.next());r.protocol('WM_DELETE_WINDOW',self.close)
+        install_shortcuts(self)
+        r.protocol('WM_DELETE_WINDOW',self.close)
         if sys.platform=='darwin':
             r.createcommand('tk::mac::Quit',self.close)
             r.bind('<Command-q>',self.request_close)
@@ -169,7 +172,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'custom_logo':self.cfg.get('custom_logo',False),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'tile_size':self.cfg.get('tile_size','Mittel'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         self.list.delete(0,'end')
@@ -893,7 +896,11 @@ class App(StudioUI):
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         sel=self.parts.curselection()
-        if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.preview_slide();self.go()
+        if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.parts.see(sel[0]+1);self.preview_slide();self.go()
+    def previous(self):
+        sel=self.parts.curselection()
+        if sel and sel[0]>0:
+            index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
         self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
