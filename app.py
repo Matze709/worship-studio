@@ -561,8 +561,6 @@ class App(StudioUI):
 
     def configure_image_direction(self,row):
         import copy
-        if 'Beamer' not in self.targets or 'Stage' not in self.targets:
-            mb.showerror('Bildregie','Beamer und Stage müssen als Ausgaben vorhanden sein.',parent=self.r);return
         song=row.get('song')
         if not song:return
         parts={section_key(x['label']):x for x in song['sections']}
