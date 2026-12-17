@@ -560,57 +560,149 @@ class App(StudioUI):
         return 92 if row['kind']=='countdown' else self.size.get()
     def image_direction(self,row,index,output):
         if row.get('kind')!='song' or output!='Beamer':return ''
-        mapping=row.get('image_direction',{})
-        for j in range(index,-1,-1):
-            value=mapping.get(str(j))
-            if value:return value
-        return ''
+        from image_direction_tools import effective_direction
+        return effective_direction(row.get('image_direction',{}),index)
 
     def configure_image_direction(self,row):
-        import copy
+        from PIL import Image,ImageTk,ImageOps
+        from image_direction_tools import plan_image_choices,effective_direction
         song=row.get('song')
         if not song:return
         parts={section_key(x['label']):x for x in song['sections']}
-        w=self.dialog_window('Lied mit Bildregie','Stage zeigt Liedtext, Beamer zeigt zugeordnete Bilder.',(760,650))
+        w=self.dialog_window('Lied mit Bildregie','Stagemonitor zeigt Liedtext, Beamer zeigt zugeordnete Bilder.',(960,720))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         enabled=tk.BooleanVar(master=w,value=bool(row.get('image_direction')))
-        ttk.Checkbutton(f,text='Bildregie aktivieren',variable=enabled).pack(anchor='w')
+        ttk.Checkbutton(f,text='Bildregie aktivieren',variable=enabled).pack(anchor='w',pady=(0,8))
+        footer=ttk.Frame(f);footer.pack(side='bottom',fill='x',pady=(10,0))
         holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
-        canvas=tk.Canvas(holder,highlightthickness=0)
+        palette=self.ui_palette
+        canvas=tk.Canvas(holder,highlightthickness=0,bg=palette['panel'])
         bar=ttk.Scrollbar(holder,command=canvas.yview);bar.pack(side='right',fill='y')
         canvas.configure(yscrollcommand=bar.set);canvas.pack(side='left',fill='both',expand=True)
         inner=ttk.Frame(canvas);win=canvas.create_window((0,0),window=inner,anchor='nw')
         inner.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
-        values={};index=0
+        def wheel(e):
+            delta=getattr(e,'delta',0)
+            if delta or getattr(e,'num',0) in (4,5):canvas.yview_scroll(-2 if delta>0 or getattr(e,'num',0)==4 else 2,'units')
+            return 'break'
+        w.bind('<MouseWheel>',wheel);w.bind('<Button-4>',wheel);w.bind('<Button-5>',wheel)
+        values={};cards={};index=0
+        imported_paths=set()
+        thumbs={}
+        def paint(target,path,size=(144,81)):
+            target.delete('all')
+            target.photo=None
+            width,height=size
+            if path in ('',':lyrics:',':black:'):
+                text='Schwarz' if path==':black:' else 'Liedtext'
+                target.create_text(width/2,height/2,text=text,fill='#FFFFFF',font=('TkDefaultFont',10),width=width-10,justify='center')
+                return
+            try:
+                key=(path,size)
+                if key not in thumbs:
+                    with Image.open(path) as source:
+                        im=ImageOps.exif_transpose(source).convert('RGB')
+                        im.thumbnail(size,Image.Resampling.LANCZOS)
+                    if len(thumbs)>=128:thumbs.clear()
+                    thumbs[key]=im
+                target.photo=ImageTk.PhotoImage(thumbs[key],master=target)
+                target.create_image(width/2,height/2,image=target.photo)
+            except Exception:
+                target.create_text(width/2,height/2,text='Bild fehlt / ungültig',fill='#FFB6C1',width=width-12,justify='center')
+        def choose_plan(v):
+            choices=plan_image_choices(self.rows)
+            if not choices:
+                mb.showinfo('Bilder aus Ablauf','Im aktuellen Ablauf sind keine Bildpositionen vorhanden.',parent=w);return
+            picker=self.dialog_window('Bild aus Ablauf wählen','Bildposition auswählen und übernehmen.',(700,460),parent=w)
+            body=ttk.Frame(picker,padding=14);body.pack(fill='both',expand=True)
+            foot=ttk.Frame(body);foot.pack(side='bottom',fill='x',pady=(8,0))
+            left=ttk.Frame(body);left.pack(side='left',fill='both',expand=True)
+            listing=tk.Listbox(left,exportselection=False,width=30)
+            scroll=ttk.Scrollbar(left,command=listing.yview);scroll.pack(side='right',fill='y')
+            listing.configure(yscrollcommand=scroll.set);listing.pack(fill='both',expand=True)
+            right=ttk.Frame(body,padding=(10,0,0,0));right.pack(side='left',fill='y')
+            sample=tk.Canvas(right,width=224,height=126,bg='#101820',highlightthickness=0);sample.pack()
+            detail=ttk.Label(right,wraplength=224);detail.pack(anchor='w',pady=6)
+            for title,path in choices:listing.insert('end',title)
+            def changed(e=None):
+                selected=listing.curselection()
+                if selected:
+                    title,path=choices[selected[0]];paint(sample,path,(224,126));detail.configure(text=title)
+            def take(e=None):
+                selected=listing.curselection()
+                if not selected:return
+                path=choices[selected[0]][1]
+                try:self.combo_image({'path':path})
+                except Exception as exc:mb.showerror('Bild nicht verfügbar',str(exc),parent=picker);return
+                v.set(path);enabled.set(True);picker.destroy()
+            ttk.Button(foot,text='Abbrechen',command=picker.destroy).pack(side='right',padx=6)
+            ttk.Button(foot,text='Übernehmen',style='Accent.TButton',command=take).pack(side='right')
+            listing.bind('<<ListboxSelect>>',changed);listing.bind('<Double-Button-1>',take);listing.bind('<Return>',take)
+            listing.selection_set(0);changed();listing.focus_set()
+        def choose_pc(v):
+            path=fd.askopenfilename(parent=w,title='Bild vom Computer wählen',filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp *.gif')])
+            if not path:return
+            try:self.combo_image({'path':path})
+            except Exception as exc:mb.showerror('Bild nicht verfügbar',str(exc),parent=w);return
+            imported_paths.add(path);v.set(path);enabled.set(True)
+        def refresh_cards(*args):
+            mapping={key:v.get() for key,v in values.items()}
+            for key,(target,label) in cards.items():
+                direct=mapping[key]
+                actual=effective_direction(mapping,int(key))
+                prefix='Vorheriges Bild · ' if not direct and actual else ''
+                if actual in ('',':lyrics:',':black:'):
+                    name='Schwarz' if actual==':black:' else 'Liedtext'
+                else:name=self.media_title(Path(actual))
+                label.configure(text=prefix+name if enabled.get() else 'Bildregie deaktiviert')
+                paint(target,actual if enabled.get() else ':lyrics:')
         for occurrence,key in enumerate(song['order'],1):
             part=parts.get(section_key(key))
             if not part:continue
             count=(len(part['text'].splitlines())+5)//6
             if not count:continue
-            v=tk.StringVar(master=w,value=row.get('image_direction',{}).get(str(index),''))
-            values[str(index)]=v;index+=count
-            line=ttk.Frame(inner,padding=6);line.pack(fill='x')
-            ttk.Label(line,text=f'{occurrence:02d} · {part["label"]}').pack(anchor='w')
-            ttk.Entry(line,textvariable=v,state='readonly').pack(fill='x')
-            def choose(v=v):
-                p=fd.askopenfilename(parent=w,filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp')])
-                if p:v.set(p);enabled.set(True)
-            ttk.Button(line,text='Bild wählen',command=choose).pack(side='left')
-            ttk.Button(line,text='Vorheriges Bild',command=lambda v=v:v.set('')).pack(side='left')
-            ttk.Button(line,text='Liedtext',command=lambda v=v:v.set(':lyrics:')).pack(side='left')
-            ttk.Button(line,text='Schwarz',command=lambda v=v:v.set(':black:')).pack(side='left')
+            slot=str(index);index+=count
+            v=tk.StringVar(master=w,value=row.get('image_direction',{}).get(slot,''))
+            values[slot]=v
+            line=ttk.Frame(inner,padding=(6,8));line.pack(fill='x')
+            target=tk.Canvas(line,width=144,height=81,bg='#101820',highlightthickness=0)
+            target.pack(side='left',anchor='n',padx=(0,12))
+            controls=ttk.Frame(line);controls.pack(side='left',fill='both',expand=True)
+            ttk.Label(controls,text=f'{occurrence:02d} · {part["label"]}',font=('TkDefaultFont',11,'bold')).pack(anchor='w')
+            detail=ttk.Label(controls,wraplength=480,style='DialogMuted.TLabel');detail.pack(anchor='w',pady=(2,6))
+            buttons=ttk.Frame(controls);buttons.pack(fill='x')
+            ttk.Button(buttons,text='Aus Ablauf …',command=lambda v=v:choose_plan(v)).pack(side='left',padx=(0,4))
+            ttk.Button(buttons,text='Vom PC …',command=lambda v=v:choose_pc(v)).pack(side='left')
+            options=ttk.Frame(controls);options.pack(fill='x',pady=(4,0))
+            def set_mode(value,v=v):
+                v.set(value);enabled.set(True)
+            ttk.Button(options,text='Vorheriges Bild',command=lambda fn=set_mode:fn('')).pack(side='left')
+            ttk.Button(options,text='Liedtext',command=lambda fn=set_mode:fn(':lyrics:')).pack(side='left')
+            ttk.Button(options,text='Schwarz',command=lambda fn=set_mode:fn(':black:')).pack(side='left')
+            cards[slot]=(target,detail)
+            ttk.Separator(inner).pack(fill='x',padx=6)
+        for v in values.values():v.trace_add('write',refresh_cards)
+        enabled.trace_add('write',refresh_cards);refresh_cards()
         def save():
+            if not any(r is row for r in self.rows):
+                mb.showerror('Bildregie','Das Lied ist nicht mehr im Ablauf vorhanden.',parent=w);return
             mapping={k:v.get() for k,v in values.items() if v.get()} if enabled.get() else {}
             try:
-                for p in set(mapping.values())- {':lyrics:',':black:'}:self.combo_image({'path':p})
+                paths=set(mapping.values())- {':lyrics:',':black:'}
+                for path in paths:self.combo_image({'path':path})
+                # Copy new PC selections to the existing persistent media library once.
+                copied={path:str(self.import_image(path)) for path in paths & imported_paths}
+                mapping={k:copied.get(v,v) for k,v in mapping.items()}
             except Exception as e:mb.showerror('Bildregie',str(e),parent=w);return
-            self.record_undo('Bildregie geändert: '+row.get('title',''))
-            if mapping:row['image_direction']=mapping
-            else:row.pop('image_direction',None)
-            self.autosave();self.list.schedule();self.preview_slide();w.destroy()
-        ttk.Button(f,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
-        ttk.Button(f,text='Abbrechen',command=w.destroy).pack(side='right')
+            if mapping!=row.get('image_direction',{}):
+                self.record_undo('Bildregie geändert: '+row.get('title',''))
+                if mapping:row['image_direction']=mapping
+                else:row.pop('image_direction',None)
+                self.autosave();self.list.schedule();self.preview_slide()
+            w.destroy()
+        ttk.Button(footer,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
+        ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
 
     def slide_payload(self,row,head,body,bg,fg,output,index):
         show=slide_heading(row['kind'],self.override.get(),self.headers[output].get())
