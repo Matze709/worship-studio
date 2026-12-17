@@ -253,7 +253,6 @@ class EditingTools:
                       ('Hinzufügen','Live-Kamera …',self.add_camera)])
         if row is not None:
             items.extend([('Anordnen','Nach oben',lambda:self.move(-1)),('Anordnen','Nach unten',lambda:self.move(1)),('Entfernen','Kombination entfernen (Unterpunkte behalten)' if row.get('kind')=='combination' else 'Position entfernen',self.remove)])
-        if self.undo_rows is not None:items.append(('Verlauf','Rückgängig',self.undo))
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf',output_row=row)
 
     def missing_song_dialog(self,rows):
@@ -282,7 +281,7 @@ class EditingTools:
             s['metadata'].setdefault('Title',Path(p).stem)
             if not any(x is row for x in self.rows):raise ValueError('Die Position existiert nicht mehr.')
             self.store(s)
-            self.undo_rows=copy.deepcopy(self.rows)
+            self.record_undo('Lieddatei zugeordnet: '+row.get('title',''))
             i=next(i for i,x in enumerate(self.rows) if x is row)
             replacement=dict(row,kind='song',song=s);replacement.pop('warning',None)
             if row.get('kind')=='heading':
@@ -393,7 +392,7 @@ class EditingTools:
                     if existing and not mb.askyesno('Liedbibliothek','Bibliothekseintrag „'+title+'“ ersetzen?',parent=w):return
                     self.store(result,overwrite=True)
                 if row is not None:
-                    self.undo_rows=copy.deepcopy(self.rows)
+                    self.record_undo('Lied im Ablauf bearbeitet: '+row.get('title',''))
                     i=next(i for i,x in enumerate(self.rows) if x is row)
                     # Replace row identity: old LIVE marker must not refer to edited text.
                     replacement=dict(row,song=result,title=result['metadata']['Title'])
@@ -433,7 +432,7 @@ class EditingTools:
                 if not 18<=n<=120:raise ValueError('Schriftgröße: 18–120.')
                 value=dict(original,kind='heading',title=t,heading_bg=bg.get(),heading_fg=fg.get(),project=project.get(),heading_size=n)
                 # New headings inherit configured output defaults when projected.
-                self.undo_rows=copy.deepcopy(self.rows)
+                self.record_undo(('Überschrift bearbeitet: ' if row is not None else 'Überschrift hinzugefügt: ')+t)
                 if row is not None:i=next(i for i,x in enumerate(self.rows) if x is row);self.rows[i]=value
                 else:
                     i=next((i for i,x in enumerate(self.rows) if x is before),len(self.rows));self.rows.insert(i,value)
