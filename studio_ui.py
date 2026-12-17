@@ -15,7 +15,7 @@ from output_profiles import selected_outputs
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
-from slide_layout import slide_rect, draw_text_region
+from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size
 from presentation_import import import_presentation, presentation_pages
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
@@ -96,6 +96,7 @@ class SlideSurface(tk.Canvas):
     def __init__(self,parent,preview=False,**kw):
         super().__init__(parent,bg='#07070b',highlightthickness=0,**kw)
         self.preview_mode=preview
+        self.output_size=(960,540) if preview else None
         self.mode='text'
         self.payload=('', '', '#000000','#ffffff','Arial',48,'song','')
         self.original=None
@@ -143,10 +144,19 @@ class SlideSurface(tk.Canvas):
         self.paint_clock()
         if self.output_clock and self.output_clock['enabled']:
             self.clock_job=self.after(1000,self.refresh_clock)
+    def set_output_size(self,size):
+        if not self.preview_mode:return
+        size=valid_output_size(size) or (960,540)
+        if self.output_size!=size:
+            self.output_size=size;self.draw()
+    def display_size(self):
+        return self.output_size if self.preview_mode else (self.winfo_width(),self.winfo_height())
+    def viewport_rects(self):
+        return output_preview_rects(self.winfo_width(),self.winfo_height(),self.output_size if self.preview_mode else None)
     def paint_clock(self):
         if self.output_clock:
             from output_layouts import draw_clock
-            draw_clock(self,self.output_clock,slide_rect(0,0,self.winfo_width(),self.winfo_height()))
+            draw_clock(self,self.output_clock,self.viewport_rects()[1])
     def draw(self):
         try:self.draw_content()
         finally:self.paint_clock()
@@ -154,7 +164,13 @@ class SlideSurface(tk.Canvas):
         self.delete('all');self.combo_image_item=None
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
-        x,y,vw,vh=slide_rect(0,0,w,h)
+        screen,content=self.viewport_rects()
+        if self.preview_mode:
+            sx,sy,sw,sh=screen
+            # The neutral workspace outside the screen is not part of the output.
+            self.create_rectangle(0,0,w,h,fill=self.master.cget('bg'),outline='')
+            self.create_rectangle(sx,sy,sx+sw,sy+sh,fill='#07070b',outline='')
+        x,y,vw,vh=content
         self.slide_scale=vw/960
         if self.mode=='combination':
             layout,ratio,reverse=self.combo_layout
