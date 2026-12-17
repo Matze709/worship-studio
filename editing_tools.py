@@ -87,12 +87,24 @@ class EditingTools:
         w=tk.Toplevel(widget.winfo_toplevel());self.context_window=w
         w.withdraw();w.overrideredirect(True)
         w.configure(bg=p['edge'])
-        frame=tk.Frame(w,bg=p['panel'],padx=7,pady=7);frame.pack(fill='both',expand=True,padx=1,pady=1)
-        tk.Label(frame,text=title[:55],bg=p['panel'],fg=p['muted'],anchor='w',font=('TkDefaultFont',10,'bold'),padx=9,pady=7).pack(fill='x')
+        shell=tk.Frame(w,bg=p['panel']);shell.pack(fill='both',expand=True,padx=1,pady=1)
+        tk.Label(shell,text=title[:55],bg=p['panel'],fg=p['ink'],anchor='w',font=('TkDefaultFont',11,'bold'),padx=16,pady=10).pack(fill='x')
+        holder=tk.Frame(shell,bg=p['panel']);holder.pack(fill='both',expand=True)
+        canvas=tk.Canvas(holder,bg=p['panel'],highlightthickness=0,borderwidth=0)
+        canvas.pack(side='left',fill='both',expand=True)
+        frame=tk.Frame(canvas,bg=p['panel'],padx=7,pady=4)
+        content_id=canvas.create_window(0,0,window=frame,anchor='nw')
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(content_id,width=e.width))
+        frame.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        def section_header(parent,title,danger=False):
+            bg=p['danger'] if danger else p['raised']
+            band=tk.Frame(parent,bg=bg);band.pack(fill='x',pady=(4,2))
+            tk.Frame(band,bg=p['red'] if danger else p['accent'],width=4).pack(side='left',fill='y')
+            tk.Label(band,text=title.upper(),bg=bg,fg=p['red'] if danger else p['ink'],font=('TkDefaultFont',9,'bold'),anchor='w',padx=9,pady=4).pack(side='left',fill='x',expand=True)
         if output_row is not None and len(self.output_profiles)<=4:
             # Compact direct checkboxes; larger configurations use the scrollable picker.
-            section=tk.Frame(frame,bg=p['panel'],padx=8,pady=2);section.pack(fill='x')
-            tk.Label(section,text='ANZEIGE AUF',bg=p['panel'],fg=p['muted'],font=('TkDefaultFont',8,'bold'),anchor='w').grid(row=0,column=0,columnspan=2,sticky='w')
+            section_header(frame,'Anzeige auf')
+            section=tk.Frame(frame,bg=p['panel'],padx=17,pady=2);section.pack(fill='x')
             chosen=set(self.row_outputs(output_row))
             choices={profile['id']:tk.BooleanVar(master=w,value=profile['id'] in chosen) for profile in self.output_profiles}
             all_choice=tk.BooleanVar(master=w,value=all(v.get() for v in choices.values()))
@@ -118,16 +130,21 @@ class EditingTools:
             current[0]=i
             for j,(label,fg) in enumerate(rows):
                 label.configure(bg=p['selected'] if j==i else p['panel'],fg=fg)
+            if rows and canvas.winfo_height()>1:
+                top=rows[i][0].winfo_y();bottom=top+rows[i][0].winfo_height()
+                first=canvas.canvasy(0);height=canvas.winfo_height()
+                total=max(1,frame.winfo_height())
+                if top<first:canvas.yview_moveto(top/total)
+                elif bottom>first+height:canvas.yview_moveto((bottom-height)/total)
         def run(i):
             fn=commands[i];close();self.guarded(fn)
         last=None
         for group,label,fn in items:
             if group!=last:
-                if last is not None:tk.Frame(frame,bg=p['edge'],height=1).pack(fill='x',padx=7,pady=5)
-                tk.Label(frame,text=group.upper(),bg=p['panel'],fg=p['muted'],font=('TkDefaultFont',8,'bold'),anchor='w',padx=9).pack(fill='x',pady=(3,1))
+                section_header(frame,group,group=='Entfernen')
                 last=group
             i=len(rows);fg=p['red'] if group=='Entfernen' else p['ink']
-            l=tk.Label(frame,text=label,bg=p['panel'],fg=fg,anchor='w',padx=12,pady=5,cursor='hand2',font=('TkDefaultFont',10))
+            l=tk.Label(frame,text='›  '+label,bg=p['panel'],fg=fg,anchor='w',padx=19,pady=4,cursor='hand2',font=('TkDefaultFont',10))
             l.pack(fill='x');rows.append((l,fg));commands.append(fn)
             l.bind('<Enter>',lambda e,i=i:activate(i));l.bind('<ButtonRelease-1>',lambda e,i=i:run(i))
         if not rows:w.destroy();return 'break'
@@ -138,6 +155,18 @@ class EditingTools:
         w.bind('<ButtonPress-1>',outside);w.bind('<ButtonPress-3>',outside)
         w.bind('<Escape>',lambda e:close());w.bind('<Up>',lambda e:step(-1));w.bind('<Down>',lambda e:step(1))
         w.bind('<Return>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]));w.bind('<space>',lambda e:None if isinstance(e.widget,ttk.Checkbutton) else run(current[0]))
+        def wheel(e):
+            delta=getattr(e,'delta',0)
+            direction=-1 if getattr(e,'num',0)==4 or delta>0 else 1
+            canvas.yview_scroll(direction*2,'units');return 'break'
+        w.bind('<MouseWheel>',wheel);w.bind('<Button-4>',wheel);w.bind('<Button-5>',wheel)
+        w.update_idletasks()
+        full_height=frame.winfo_reqheight()
+        max_height=max(120,w.winfo_screenheight()-shell.winfo_reqheight()+holder.winfo_reqheight()-100)
+        canvas.configure(width=max(320,frame.winfo_reqwidth()),height=min(full_height,max_height),yscrollincrement=18)
+        if full_height>max_height:
+            bar=ttk.Scrollbar(holder,orient='vertical',command=canvas.yview)
+            bar.pack(side='right',fill='y');canvas.configure(yscrollcommand=bar.set)
         w.update_idletasks()
         x=getattr(event,'x_root',-1);y=getattr(event,'y_root',-1)
         if getattr(event,'type',None)==tk.EventType.KeyPress or x<0 or y<0:x=widget.winfo_rootx()+20;y=widget.winfo_rooty()+20
