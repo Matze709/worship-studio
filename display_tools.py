@@ -268,9 +268,7 @@ class DisplayTools:
         edge=style.lookup('Treeview','bordercolor') or muted
         groups=[
             ('Allgemein',[
-                ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance),
-                ('▣','Eigenes Logo','Individuelles Oberflächenlogo auswählen.',self.choose_logo),
-                ('↺','Standardlogo','Originales Worship-Studio-Logo wiederherstellen.',self.reset_logo)]),
+                ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance)]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
