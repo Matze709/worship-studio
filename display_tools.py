@@ -159,27 +159,94 @@ class DisplayTools:
         if key and device:w.after(100,check)
 
     def software_settings(self):
-        w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(820,680))
-        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        f.columnconfigure(0,weight=1);f.columnconfigure(1,weight=1)
-        options=[
-            ('Bildschirme / Beamer','Angeschlossene Displays erkennen und Ausgaben zuordnen.',self.settings),
-            ('Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
-            ('Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
-            ('Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library),
-            ('Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
-            ('Oberfläche','Helles oder dunkles Design (beim Neustart).',self.switch_appearance),
-            ('Eigenes Logo','Individuelles Oberflächenlogo auswählen.',self.choose_logo),
-            ('Standardlogo','Originales Worship-Studio-Logo wiederherstellen.',self.reset_logo),
-            ('ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings),
-            ('Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
-            ('Über Worship Studio','Versionsinformationen anzeigen.',self.about)]
-        for i,(title,desc,fn) in enumerate(options):
-            line=ttk.Frame(f,padding=8);line.grid(row=i//2,column=i%2,sticky='nsew',padx=4,pady=4)
-            ttk.Label(line,text=title,font=('TkDefaultFont',11,'bold')).pack(anchor='w')
-            ttk.Label(line,text=desc,style='DialogMuted.TLabel',wraplength=280).pack(anchor='w')
-            ttk.Button(line,text='Öffnen',command=lambda fn=fn:self.guarded(fn)).pack(anchor='w',pady=(4,0))
-        ttk.Button(w,text='Schließen',style='Accent.TButton',command=w.destroy).pack(anchor='e',padx=20,pady=(0,12))
+        w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
+        w.minsize(680,480)
+        style=ttk.Style(w)
+        bg=style.lookup('TFrame','background') or '#ffffff'
+        ink=style.lookup('TLabel','foreground') or '#172d38'
+        muted=style.lookup('DialogMuted.TLabel','foreground') or ink
+        surface=style.lookup('Treeview','fieldbackground') or bg
+        accent=style.lookup('Treeview','background',('selected',)) or '#087f86'
+        edge=style.lookup('Treeview','bordercolor') or muted
+        groups=[
+            ('Allgemein',[
+                ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance),
+                ('▣','Eigenes Logo','Individuelles Oberflächenlogo auswählen.',self.choose_logo),
+                ('↺','Standardlogo','Originales Worship-Studio-Logo wiederherstellen.',self.reset_logo)]),
+            ('Präsentation',[
+                ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
+                ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
+                ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings)]),
+            ('Bibliothek',[
+                ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library),
+                ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules)]),
+            ('Verbindungen',[
+                ('↔','ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings)]),
+            ('Lizenz & Info',[
+                ('✓','Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
+                ('ⓘ','Über Worship Studio','Versionsinformationen anzeigen.',self.about)])]
+        footer=ttk.Frame(w,padding=(16,8));footer.pack(side='bottom',fill='x')
+        ttk.Button(footer,text='Schließen',style='Accent.TButton',command=w.destroy).pack(side='right')
+        outer=ttk.Frame(w,padding=16);outer.pack(fill='both',expand=True)
+        nav=tk.Frame(outer,bg=surface,padx=10,pady=12);nav.pack(side='left',fill='y',padx=(0,16))
+        main=ttk.Frame(outer);main.pack(side='left',fill='both',expand=True)
+        query=tk.StringVar(master=w)
+        ttk.Label(main,text='Einstellungen suchen',style='DialogMuted.TLabel').pack(anchor='w')
+        ttk.Entry(main,textvariable=query).pack(fill='x',pady=(4,14))
+        heading=tk.StringVar(master=w)
+        ttk.Label(main,textvariable=heading,font=('TkDefaultFont',18,'bold')).pack(anchor='w',pady=(0,10))
+        holder=ttk.Frame(main);holder.pack(fill='both',expand=True)
+        canvas=tk.Canvas(holder,bg=bg,highlightthickness=0)
+        scroll=ttk.Scrollbar(holder,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True)
+        content=tk.Frame(canvas,bg=bg)
+        window=canvas.create_window((0,0),window=content,anchor='nw')
+        content.bind('<Configure>',lambda event:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda event:canvas.itemconfigure(window,width=event.width))
+        current=['Allgemein'];buttons={}
+        def wheel(event):
+            if event.delta:canvas.yview_scroll(-1 if event.delta>0 else 1,'units')
+            return 'break'
+        def render(*args):
+            for child in content.winfo_children():child.destroy()
+            term=query.get().strip().casefold()
+            heading.set('Suchergebnisse' if term else current[0])
+            for name,b in buttons.items():
+                b.configure(bg=accent if name==current[0] and not term else surface,fg='#ffffff' if name==current[0] and not term else ink)
+            count=0
+            for category,items in groups:
+                if not term and category!=current[0]:continue
+                for symbol,title,desc,fn in items:
+                    if term and term not in (category+' '+title+' '+desc).casefold():continue
+                    count+=1
+                    card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
+                    card.pack(fill='x',pady=(0,10))
+                    icon=tk.Label(card,text=symbol,bg=surface,fg=ink,font=('TkDefaultFont',20,'bold'),width=3)
+                    icon.pack(side='left',padx=(0,10))
+                    arrow=tk.Label(card,text='›',bg=surface,fg=muted,font=('TkDefaultFont',22));arrow.pack(side='right')
+                    words=tk.Frame(card,bg=surface);words.pack(side='left',fill='both',expand=True)
+                    name=tk.Label(words,text=title,bg=surface,fg=ink,font=('TkDefaultFont',14,'bold'),anchor='w');name.pack(fill='x')
+                    detail=tk.Label(words,text=desc,bg=surface,fg=muted,anchor='w',justify='left',wraplength=350);detail.pack(fill='x',pady=(4,0))
+                    for widget in (card,icon,arrow,words,name,detail):
+                        widget.bind('<Button-1>',lambda event,fn=fn:self.guarded(fn))
+                        widget.bind('<MouseWheel>',wheel)
+                    card.configure(takefocus=True)
+                    card.bind('<Return>',lambda event,fn=fn:self.guarded(fn))
+                    card.bind('<space>',lambda event,fn=fn:self.guarded(fn))
+            if not count:tk.Label(content,text='Keine passenden Einstellungen gefunden.',bg=bg,fg=muted).pack(anchor='w',pady=12)
+            canvas.yview_moveto(0)
+        def select(name):
+            current[0]=name
+            if query.get():query.set('')
+            else:render()
+        tk.Label(nav,text='KATEGORIEN',bg=surface,fg=muted,font=('TkDefaultFont',10,'bold')).pack(anchor='w',padx=8,pady=(0,12))
+        for category,_ in groups:
+            b=tk.Button(nav,text=category,anchor='w',relief='flat',borderwidth=0,padx=12,pady=10,width=17,highlightthickness=0,command=lambda name=category:select(name))
+            b.pack(fill='x',pady=3);buttons[category]=b
+        canvas.bind('<MouseWheel>',wheel)
+        query.trace_add('write',render)
+        render()
 
     def display_settings(self):
         import copy
