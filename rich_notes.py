@@ -144,7 +144,7 @@ class RichNoteTools:
             if row is None:self.append(value)
             else:
                 i=next(i for i,r in enumerate(self.rows) if r is row)
-                self.undo_rows=copy.deepcopy(self.rows);self.rows[i]=value;self.refresh(i)
+                self.record_undo('Text bearbeitet: '+row.get('title',''));self.rows[i]=value;self.refresh(i)
             w.destroy()
         buttons=ttk.Frame(f);buttons.pack(fill='x')
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
