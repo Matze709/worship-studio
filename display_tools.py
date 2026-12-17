@@ -116,8 +116,8 @@ def place_display(window,screen):
 class DisplayTools:
     def license_settings(self):
         import json, threading, queue, webbrowser
-        from license_gate import STATE, verify
-        w=self.dialog_window('Lizenzverwaltung','Eigene Lizenz einsehen und zentral verwalten.',(760,520))
+        from license_gate import STATE, request_license, save_license, license_summary
+        w=self.dialog_window('Lizenzverwaltung','Eigene Lizenz einsehen und zentral verwalten.',(820,680))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         try:
             state=json.loads(STATE.read_text(encoding='utf-8'))
@@ -144,27 +144,85 @@ class DisplayTools:
                 w.clipboard_clear();w.clipboard_append(key)
         ttk.Button(actions,text='Kopieren',command=copy_key,state='normal' if key else 'disabled').pack(side='right')
         info=tk.StringVar(master=w,value='Noch nicht geprüft' if key else 'Keine lokale Lizenz vorhanden')
-        ttk.Label(f,textvariable=info,wraplength=650).pack(anchor='w',pady=12)
-        def check():
-            if not key or not device:return
-            check_button.configure(state='disabled');info.set('Lizenz wird geprüft …')
+        ttk.Label(f,textvariable=info,wraplength=700,font=('TkDefaultFont',12,'bold')).pack(anchor='w',pady=(12,6))
+        stats=ttk.Frame(f);stats.pack(fill='x',pady=8)
+        fields={}
+        for n,(field,label) in enumerate((('duration','Gültig bis / Restlaufzeit'),('used','Geräte benutzt'),('free','Geräte frei'))):
+            card=tk.Frame(stats,bg=p['well'],padx=10,pady=10)
+            card.grid(row=0,column=n,sticky='nsew',padx=3);stats.columnconfigure(n,weight=1)
+            tk.Label(card,text=label,bg=p['well'],fg=p['muted'],anchor='w').pack(fill='x')
+            fields[field]=tk.StringVar(master=w,value='—')
+            tk.Label(card,textvariable=fields[field],bg=p['well'],fg=p['ink'],font=('TkDefaultFont',12,'bold'),wraplength=210,justify='left',anchor='w').pack(fill='x',pady=(4,0))
+        controls=ttk.Frame(f);controls.pack(fill='x',pady=6)
+        busy=[False];latest=[None]
+        reasons={'active':'Lizenz aktiv · Dieses Gerät aktiviert','inactive':'Dieses Gerät ist nicht aktiviert','limit':'Gerätelimit erreicht','blocked':'Lizenz gesperrt','expired':'Lizenz abgelaufen','device_blocked':'Dieses Gerät wurde administrativ gesperrt','invalid':'Lizenz ungültig'}
+        def buttons():
+            current=latest[0] or {}
+            check_button.configure(state='normal' if key and device and not busy[0] else 'disabled')
+            active=current.get('device_active') is True
+            toggle.configure(text='Lizenz freigeben' if active else 'Lizenz aktivieren')
+            permitted=active or (current.get('reason')=='inactive' and current.get('free_devices',0)>0)
+            toggle.configure(state='normal' if permitted and not busy[0] else 'disabled')
+        def check(action='status'):
+            if not key or not device or busy[0]:return
+            busy[0]=True;buttons();info.set('Lizenzserver wird abgefragt …')
             q=queue.Queue()
             def worker():
-                try:q.put('Lizenz aktiv' if verify(key,device) else 'Lizenz ungültig, gesperrt oder Gerätelimit erreicht')
-                except Exception: q.put('Lizenzserver nicht erreichbar')
+                try:q.put((True,request_license(key,device,action)))
+                except Exception:q.put((False,None))
             def poll():
-                try:result=q.get_nowait()
+                try:ok,result=q.get_nowait()
                 except queue.Empty:w.after(100,poll);return
-                info.set(result);check_button.configure(state='normal')
+                busy[0]=False
+                if not ok:
+                    latest[0]=None
+                    info.set('Lizenzserver nicht erreichbar oder Antwort ungültig. Bitte erneut prüfen.')
+                    for variable in fields.values():variable.set('—')
+                    buttons();return
+                latest[0]=result
+                info.set(reasons.get(result.get('reason'),'Lizenzstatus unbekannt'))
+                try:fields['duration'].set(license_summary(result))
+                except (ValueError,TypeError):fields['duration'].set('Unbekannt')
+                fields['used'].set(str(result['used_devices'])+' / '+str(result['max_devices']) if 'used_devices' in result else '—')
+                fields['free'].set(str(result.get('free_devices','—')))
+                if action=='activate' and result.get('valid'):
+                    try:save_license(key,device)
+                    except OSError:info.set('Aktiviert, aber lokaler Lizenzstatus konnte nicht gespeichert werden.')
+                if action=='release' and not result.get('device_active') and result.get('reason')!='invalid':
+                    # The app must stop using the released seat. Keep the key for next launch.
+                    try:save_license(key,device,released=True)
+                    except OSError:pass
+                    self.stop_camera();self.stop_timer()
+                    self.db.close();self.r.destroy();return
+                buttons()
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
-        check_button=ttk.Button(f,text='Lizenzstatus aktualisieren',command=check,state='normal' if key and device else 'disabled')
-        check_button.pack(anchor='w')
+        def change():
+            if busy[0] or not latest[0]:return
+            if latest[0].get('device_active'):
+                if not mb.askyesno('Lizenz freigeben','Lizenz auf diesem Gerät freigeben? Der Geräteplatz wird frei. Worship Studio wird danach beendet. Deine Daten bleiben erhalten.',parent=w):return
+                try:
+                    self.autosave()
+                    for n,(window,_) in self.windows.items():self.remember_manual_output_geometry(n,window)
+                    self.prefs()
+                    save_license(key,device,released=True)
+                except OSError:
+                    info.set('Daten konnten nicht gespeichert werden. Freigabe abgebrochen.');return
+                check('release')
+            else:check('activate')
+        check_button=ttk.Button(controls,text='Lizenzstatus aktualisieren',command=check)
+        check_button.pack(side='left')
+        toggle=ttk.Button(controls,text='Lizenz aktivieren',command=change,style='Accent.TButton',state='disabled')
+        toggle.pack(side='right')
+        buttons()
+        def close_dialog():
+            if not busy[0]:w.destroy()
+        w.protocol('WM_DELETE_WINDOW',close_dialog)
         ttk.Separator(f).pack(fill='x',pady=16)
         ttk.Label(f,text='ADMINISTRATION',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Label(f,text='Zentrale Lizenz- und Geräteverwaltung im geschützten Supabase-Dashboard. Nur für berechtigte Projektadministratoren.',wraplength=650).pack(anchor='w',pady=8)
         base='https://supabase.com/dashboard/project/szghjglrdrykifxoxhnu/editor'
         ttk.Button(f,text='Lizenzverwaltung im Browser öffnen',command=lambda:webbrowser.open(base)).pack(anchor='w')
-        ttk.Button(f,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e')
+        ttk.Button(f,text='Schließen',command=close_dialog).pack(side='bottom',anchor='e')
         if key and device:w.after(100,check)
 
     def shortcut_settings(self):
