@@ -501,6 +501,7 @@ class App(StudioUI):
             self.undo_rows=None;self.rows[i].update(heading=self.override.get(),theme=self.theme.get());self.autosave()
         self.preview_slide();self.parts.schedule()
     def select(self,e=None):
+        self.direction_monitor_layout('preview',False)
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
         self.update_bible_editor(self.rows[i] if i is not None else None)
         if i is None:self.selection_title.set('Wähle einen Programmpunkt');self.update_output_summary();return
@@ -635,11 +636,34 @@ class App(StudioUI):
             self.slides[0]=('',body)
             self.parts.schedule()
             self.preview_slide()
+    def direction_monitor_layout(self,key,enabled):
+        panel,surface=self.direction_panels[key]
+        main=self.live if key=='live' else self.preview
+        if enabled and not panel.winfo_manager():
+            main.pack_forget()
+            main.pack(side='left',fill='both',expand=True)
+            panel.pack(side='left',fill='both',expand=True,padx=(5,0))
+        elif not enabled and panel.winfo_manager():
+            panel.pack_forget();main.pack_forget();main.pack(fill='both',expand=True)
+        if key=='live':
+            self.direction_live=enabled
+            self.live_monitor_title.set('Live · Beamer / Stagemonitor' if enabled else 'Live · '+self.output_name(self.monitor_output))
+        return surface
+
     def preview_slide(self,e=None):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
+        directed=bool(row.get('image_direction')) and row.get('kind')=='song'
+        stage=self.direction_monitor_layout('preview',directed)
         try:
+            if directed:
+                stage.text_slide(*self.slide_payload(row,h,t,bg,fg,'Stage',sel[0]),rich_runs=row.get('rich_runs'))
+                direction=self.image_direction(row,sel[0],'Beamer')
+                if direction==':black:':self.preview.clear()
+                elif direction not in ('',':lyrics:'):self.draw_image(self.preview,direction)
+                else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,'Beamer',sel[0]),rich_runs=row.get('rich_runs'))
+                return
             if row['kind']=='combination':
                 visual,content=combination_parts(row)
                 image=self.combo_image(visual) if visual['kind']=='image' else None
@@ -813,7 +837,9 @@ class App(StudioUI):
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
-        if row['kind']=='combination':return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
+        if row['kind']=='combination':
+            self.direction_monitor_layout('live',False)
+            return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
         image=None
         if row['kind'] in ('image','presentation'):
@@ -831,6 +857,9 @@ class App(StudioUI):
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.combo_session=None;self.stop_camera();self.stop_timer()
+        directed=bool(row.get('image_direction')) and row.get('kind')=='song'
+        stage=self.direction_monitor_layout('live',directed)
+        if directed:stage.clear('Keine Ausgabe')
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
@@ -843,7 +872,9 @@ class App(StudioUI):
             if blackout:v.clear()
             elif output_image is not None:v.image_slide(output_image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
-            if n==self.monitor_output:
+            if directed and n=='Stage':
+                stage.text_slide(*payload,rich_runs=row.get('rich_runs'))
+            if n==self.monitor_output and (not directed or n=='Beamer'):
                 if blackout:self.live.clear()
                 elif output_image is not None:self.live.image_slide(output_image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
@@ -858,7 +889,7 @@ class App(StudioUI):
         self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
-        self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
+        self.direction_panels['live'][1].clear();self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None);self.status.set('Ausgaben schwarz')
     def note(self):
         self.note_editor()
     def add_bible(self):
