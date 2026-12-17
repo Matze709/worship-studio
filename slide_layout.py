@@ -7,11 +7,39 @@ from importer import normalize_text
 DESIGN_WIDTH=960
 DESIGN_HEIGHT=540
 
+def valid_output_size(value):
+    """Accept persisted or measured viewport dimensions, never invalid ratios."""
+    if not isinstance(value,(tuple,list)) or len(value)!=2:return None
+    if any(type(n) is not int or not 1<=n<=100000 for n in value):return None
+    return tuple(value)
+
+def geometry_size(value):
+    match=re.match(r'^=?([0-9]+)x([0-9]+)(?:[+-]|$)',str(value))
+    return valid_output_size(tuple(map(int,match.groups()))) if match else None
+
+def fit_rect(x,y,w,h,format_size=(DESIGN_WIDTH,DESIGN_HEIGHT)):
+    """Fit the requested aspect ratio inside a viewport."""
+    sw,sh=valid_output_size(format_size) or (DESIGN_WIDTH,DESIGN_HEIGHT)
+    scale=min(max(0,w)/sw,max(0,h)/sh)
+    width,height=sw*scale,sh*scale
+    return x+(w-width)/2,y+(h-height)/2,width,height
+
 def slide_rect(x,y,w,h):
     """Fit the same 16:9 slide inside every surface, without distortion."""
-    width=min(w,h*DESIGN_WIDTH/DESIGN_HEIGHT)
-    height=width*DESIGN_HEIGHT/DESIGN_WIDTH
-    return x+(w-width)/2,y+(h-height)/2,width,height
+    return fit_rect(x,y,w,h)
+
+def output_preview_rects(w,h,output_size=None):
+    """Return the full screen rectangle and its actual 16:9 content area.
+    A preview fits the output first; the real output uses its whole canvas.
+    """
+    screen=fit_rect(0,0,w,h,output_size) if valid_output_size(output_size) else (0,0,w,h)
+    return screen,slide_rect(*screen)
+
+def same_output_aspect(first,second):
+    a=valid_output_size(first) or (DESIGN_WIDTH,DESIGN_HEIGHT)
+    b=valid_output_size(second) or (DESIGN_WIDTH,DESIGN_HEIGHT)
+    # A one-pixel difference from OS window sizing need not split the monitors.
+    return abs(a[0]/a[1]-b[0]/b[1])<=0.005
 
 def wrap_lines(text,font,width):
     """Explicit, resolution-independent wrapping, preserving entered newlines."""
