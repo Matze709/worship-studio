@@ -41,6 +41,20 @@ def paste(raw):
         sections[-1]['text']+=('\n' if sections[-1]['text'] else '')+l
     if not sections: raise ValueError('Kein Liedtext erkannt.')
     return normalize_song_sections({'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]})
+def parse_new_song(metadata,lyrics):
+    """Combine the explicit metadata fields with the existing lyric parser."""
+    fields={k:str(v).strip() for k,v in metadata.items()}
+    title=fields.get('Title','')
+    if not title:raise ValueError('Bitte einen Liedtitel eingeben.')
+    if not lyrics.strip():raise ValueError('Bitte Liedtext eingeben.')
+    result=paste(title+'\n'+lyrics)
+    # Explicit non-empty inputs override optional inline metadata; retain
+    # recognized inline fields when the corresponding input was left blank.
+    result['metadata'].update({k:v for k,v in fields.items() if v})
+    if not any(part['text'].strip() for part in result['sections']):
+        raise ValueError('Bitte Liedtext eingeben.')
+    return result
+
 def bible_initial(ref,version):
     part=ref.split(';')[0].strip()
     m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part)
@@ -1259,21 +1273,66 @@ class App(StudioUI):
             self.edit_song(parsed,w)
         self.guarded(load)
 
+    def song_metadata_fields(self,parent,metadata=None):
+        metadata=metadata or {}
+        ttk.Label(parent,text='LIEDINFORMATIONEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
+        grid=ttk.Frame(parent);grid.pack(fill='x',pady=(0,12))
+        variables={}
+        for i,(key,label) in enumerate((('Title','Titel'),('Author','Text / Autor'),('Composer','Musik'),('CCLI','CCLI-Nummer'),('Copyright','Copyright'),('Publisher','Verlag'))):
+            line=ttk.Frame(grid);line.grid(row=i//2,column=i%2,sticky='ew',padx=(0,12) if i%2==0 else (0,0),pady=4)
+            ttk.Label(line,text=label,width=13).pack(side='left')
+            v=tk.StringVar(master=parent,value=metadata.get(key,''));variables[key]=v
+            entry=ttk.Entry(line,textvariable=v);entry.pack(side='left',fill='x',expand=True)
+            if key=='Title':title_entry=entry
+        grid.columnconfigure(0,weight=1);grid.columnconfigure(1,weight=1)
+        return variables,title_entry
+
     def new(self):
-        w=self.dialog_window('Lied einfügen','Titel in erster Zeile, dann Abschnitte und Metadaten.',(780,620));t=tk.Text(w,width=75,height=18,padx=12,pady=10,wrap='word',undo=True);t.pack(fill='both',expand=True,padx=20,pady=14)
-        ttk.Button(w,text='Erkennen und prüfen',style='Accent.TButton',command=lambda:self.guarded(lambda:self.edit_song(paste(t.get('1.0','end')),w))).pack(anchor='e',padx=20,pady=(0,16))
+        w=self.dialog_window('Lied einfügen','Liedinformationen eingeben, Liedtext einfügen und Abschnitte erkennen lassen.',(960,720))
+        w.minsize(720,520)
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        variables,title_entry=self.song_metadata_fields(f)
+        ttk.Label(f,text='LIEDTEXT',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Label(f,text='Abschnitte z. B. mit Vers 1, Refrain oder Vers 2 kennzeichnen. Mit -- kannst du Folien trennen.',style='DialogMuted.TLabel',wraplength=680).pack(anchor='w',pady=(4,8))
+        holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
+        t=tk.Text(holder,width=65,height=12,padx=12,pady=10,wrap='word',undo=True)
+        bar=ttk.Scrollbar(holder,command=t.yview);bar.pack(side='right',fill='y')
+        t.pack(side='left',fill='both',expand=True);t.configure(yscrollcommand=bar.set)
+        def recognize():
+            metadata={k:v.get().strip() for k,v in variables.items()}
+            parsed=parse_new_song(metadata,t.get('1.0','end-1c'))
+            self.edit_song(parsed,w)
+        footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
+        ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(footer,text='Erkennen und prüfen',style='Accent.TButton',command=lambda:self.guarded(recognize)).pack(side='right')
+        title_entry.focus_set()
+
     def edit_song(self,s,parent):
-        w=self.dialog_window('Lied prüfen und korrigieren','Kontrolliere Text, Metadaten und Reihenfolge vor dem Speichern.',(800,720),parent=parent)
-        keys=['Title','Author','Composer','CCLI','Copyright','Publisher'];variables={}
-        for k in keys:
-            f=ttk.Frame(w);f.pack(fill='x',padx=8);ttk.Label(f,text=k,width=15).pack(side='left');v=tk.StringVar(value=s['metadata'].get(k,''));variables[k]=v;ttk.Entry(f,textvariable=v).pack(side='left',fill='x',expand=True)
-        t=tk.Text(w,width=65,height=9,wrap='word',padx=10,pady=8);t.pack(fill='both',expand=True,padx=20,pady=8);t.insert('1.0','\n\n'.join(x['label']+'\n'+x['text'] for x in s['sections']))
-        order=tk.StringVar(value=', '.join(s['order']));ttk.Label(w,text='Reihenfolge (mit Komma)').pack();ttk.Entry(w,textvariable=order,width=65).pack()
+        from editing_tools import validate_song
+        w=self.dialog_window('Lied prüfen und korrigieren','Kontrolliere Text, Metadaten und Reihenfolge vor dem Speichern.',(960,740),parent=parent)
+        w.minsize(720,550)
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        variables,_=self.song_metadata_fields(f,s['metadata'])
+        ttk.Label(f,text='LIEDTEXT',style='DialogSection.TLabel').pack(anchor='w',pady=(0,5))
+        holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
+        t=tk.Text(holder,width=65,height=9,wrap='word',padx=10,pady=8,undo=True)
+        bar=ttk.Scrollbar(holder,command=t.yview);bar.pack(side='right',fill='y')
+        t.pack(side='left',fill='both',expand=True);t.configure(yscrollcommand=bar.set)
+        t.insert('1.0','\n\n'.join(x['label']+'\n'+x['text'] for x in s['sections']))
+        order=tk.StringVar(master=w,value=', '.join(s['order']))
+        ttk.Label(f,text='Abspielreihenfolge (mit Komma)').pack(anchor='w',pady=(10,4))
+        ttk.Entry(f,textvariable=order).pack(fill='x')
         def save():
-            x=paste(variables['Title'].get()+'\n'+t.get('1.0','end'));x['metadata'].update(s['metadata']);x['metadata'].update({k:v.get() for k,v in variables.items()});x['order']=[a.strip() for a in order.get().split(',') if a.strip()]
+            metadata={k:v.get().strip() for k,v in variables.items()}
+            x=parse_new_song(metadata,t.get('1.0','end-1c'))
+            sequence=[a.strip() for a in order.get().split(',') if a.strip()]
+            x=validate_song(s,x['metadata'],x['sections'],sequence,section_key)
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
-        ttk.Button(w,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(anchor='e',padx=20,pady=12)
+        footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
+        ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(footer,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
+
     def retry_missing_song(self,row):
         import copy
         folder=self.cfg.get('song_folder','')
