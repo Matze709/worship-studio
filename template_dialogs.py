@@ -144,7 +144,7 @@ class TemplateDialogs:
             warning=tk.StringVar(master=child);ttk.Label(panel,textvariable=warning,foreground=self.ui_palette['red'],wraplength=390).pack(anchor='w')
             def save_entry(event=None):
                 try:
-                    if kind=='weekly':item=weekly_entry(day.get(),time.get(),value.get(),date.get(),next(k for k,v in RHYTHMS.items() if v==rhythm.get()))
+                    if kind=='weekly':item=weekly_entry(day.get(),time.get(),value.get(),date.get(),next(k for k,v in RHYTHMS.items() if v==rhythm.get()),old.get('render_style'))
                     else:item=template_entry(kind,date.get(),value.get())
                 except ValueError as exc:warning.set(str(exc));return
                 if index is None:entries.append(item)
@@ -177,7 +177,7 @@ class TemplateDialogs:
         # Style settings remain separate from weekly content.
         if kind!='weekly':
             field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
-        color_labels=[('background','Hintergrund'),('sidebar','Heute-Spalte'),('accent','Terminbereich'),('highlight','Uhrzeit / Datum'),('foreground','Textfarbe')] if kind=='weekly' else [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]
+        color_labels=[('background','Hintergrund'),('sidebar','Heute-Spalte'),('accent','Terminbereich'),('highlight','Termintext'),('foreground','Überschriften')] if kind=='weekly' else [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]
         for key,label in color_labels:
             line=ttk.Frame(style);line.pack(fill='x',pady=2)
             ttk.Label(line,text=label,width=15).pack(side='left')

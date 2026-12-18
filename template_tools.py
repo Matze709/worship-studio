@@ -3,10 +3,11 @@ import base64
 import copy
 import datetime as dt
 import io
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from weekly_template import DAYS, UPCOMING, WEEKLY_COLORS, RHYTHMS, next_service_week, weekly_dates, weekly_range, weekly_entry, weekly_sort, weekly_chunks
+from weekly_template import WEEKLY_COLORS, LEGACY_WEEKLY_COLORS, next_service_week, weekly_dates, weekly_entry, weekly_sort, weekly_chunks
 
 TEMPLATE_NAMES={'birthday':'Geburtstage','prayer':'Gebetsanliegen','weekly':'Wochenplan'}
 MONTHS=('Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember')
@@ -14,12 +15,12 @@ COLORS={'background':'#0D192B','sidebar':'#142B42','accent':'#D31B2F','highlight
 ASSETS=Path(__file__).resolve().parent/'assets'
 MAX_IMAGE=600_000
 
-def image_data(path):
+def image_data(path,max_size=(800,600)):
     """Resize and embed user-selected artwork; no external file dependency."""
     from PIL import Image,ImageOps
     with Image.open(path) as source:
         im=ImageOps.exif_transpose(source).convert('RGBA')
-        im.thumbnail((800,600),Image.Resampling.LANCZOS)
+        im.thumbnail(max_size,Image.Resampling.LANCZOS)
         while True:
             out=io.BytesIO();im.save(out,format='PNG',optimize=True)
             data=out.getvalue()
@@ -35,13 +36,14 @@ def artwork(data):
     try:
         raw=base64.b64decode(data,validate=True)
         with Image.open(io.BytesIO(raw)) as im:
-            if im.width>800 or im.height>600:raise ValueError('Vorlagenbild zu groß.')
+            if im.width>1920 or im.height>1080:raise ValueError('Vorlagenbild zu groß.')
             return im.convert('RGBA')
     except Exception as exc:raise ValueError('Vorlagenbild ungültig.') from exc
 
+@lru_cache(maxsize=8)
 def builtin_image(filename):
     path=ASSETS/filename
-    return image_data(path) if path.is_file() else ''
+    return image_data(path,(1920,1080) if filename=='template-weekly-logo-original.png' else (800,600)) if path.is_file() else ''
 
 def default_template(kind, today=None, saved=None):
     if kind not in TEMPLATE_NAMES:raise ValueError('Unbekannte Vorlage.')
@@ -56,7 +58,7 @@ def default_template(kind, today=None, saved=None):
     if kind=='weekly':
         year,week=next_service_week(today)
         data.update(heading='Wochenübersicht',year=year,week=week,upcoming_heading='Bevorstehende Termine:',filter_rhythm=False,
-                    colors=dict(WEEKLY_COLORS),logo=builtin_image('template-weekly-logo.png'),illustration='')
+                    colors=dict(WEEKLY_COLORS),logo=builtin_image('template-weekly-logo-original.png'),illustration='')
     if isinstance(saved,dict):
         previous=copy.deepcopy(saved)
         previous.pop('type',None)
@@ -101,13 +103,25 @@ def validate_template(raw):
     entries=d.get('entries',[])
     if not isinstance(entries,list) or len(entries)>500:raise ValueError('Maximal 500 Einträge je Vorlage.')
     if kind=='weekly':
-        d['entries']=sorted((weekly_entry(x.get('day'),x.get('time',''),x.get('text',''),x.get('date',''),x.get('rhythm','all')) for x in entries),key=weekly_sort)
+        d['entries']=sorted((weekly_entry(x.get('day'),x.get('time',''),x.get('text',''),x.get('date',''),x.get('rhythm','all'),x.get('render_style')) for x in entries),key=weekly_sort)
     else:d['entries']=[template_entry(kind,x.get('date',''),x.get('text','')) for x in entries]
     if kind=='birthday':
         d['entries'].sort(key=lambda e:(int(e['date'][3:5]),int(e['date'][:2]),e['text'].casefold()))
     d['single']=bool(d.get('single'))
     raw_colors=d.get('colors',{})
     if not isinstance(raw_colors,dict):raise ValueError('Ungültige Farben.')
+    if kind=='weekly':
+        if d.get('weekly_design_version')!=2:
+            # Migrate only old built-in colours; preserve individual choices.
+            raw_colors={k:WEEKLY_COLORS.get(k,v) if v==LEGACY_WEEKLY_COLORS.get(k) else v for k,v in raw_colors.items()}
+            # Replace the earlier resized default watermark with its original
+            # PowerPoint image. Other user-selected logos remain untouched.
+            if d.get('logo'):
+                saved_logo=artwork(d['logo'])
+                old_logo=artwork(builtin_image('template-weekly-logo.png'))
+                if old_logo is not None and saved_logo.size==old_logo.size and saved_logo.tobytes()==old_logo.tobytes():
+                    d['logo']=builtin_image('template-weekly-logo-original.png')
+        d['weekly_design_version']=2
     d['colors']={k:raw_colors.get(k,v) for k,v in (WEEKLY_COLORS if kind=='weekly' else COLORS).items()}
     for value in d['colors'].values():
         if not isinstance(value,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',value):raise ValueError('Ungültige Farbe.')
@@ -138,6 +152,12 @@ def template_slides(row):
     return [(f"Folie {page['page']}",' · '.join(e.get('date','')+' '+e['text'] if e.get('date') else e['text'] for e in page['entries']) or page['heading'])
             for page in template_pages(row)]
 
+@lru_cache(maxsize=8)
+def weekly_image(encoded_page):
+    from weekly_render import render_weekly
+    page=json.loads(encoded_page)
+    return render_weekly(page,artwork(page.get('logo','')))
+
 def draw_template(canvas,page,rect,tags=()):
     """One canonical 960×540 layout used by editor, tiles and live surfaces."""
     from tkinter import font as tkfont
@@ -145,6 +165,12 @@ def draw_template(canvas,page,rect,tags=()):
     from slide_layout import wrap_lines
     x,y,w,h=rect
     if w<2 or h<2:return []
+    if page['type']=='weekly':
+        im=weekly_image(json.dumps(page,sort_keys=True,ensure_ascii=False))
+        im=im.resize((max(1,round(w)),max(1,round(h))),Image.Resampling.LANCZOS)
+        photo=ImageTk.PhotoImage(im,master=canvas)
+        canvas.create_image(x+w/2,y+h/2,image=photo,tags=tags)
+        return [photo]
     s=w/960
     c=page['colors'];refs=[]
     def box(a,b,d,e,color):
@@ -168,41 +194,6 @@ def draw_template(canvas,page,rect,tags=()):
         if opacity<1:im.putalpha(im.getchannel('A').point(lambda alpha:round(alpha*opacity)))
         photo=ImageTk.PhotoImage(im,master=canvas);refs.append(photo)
         canvas.create_image(x+(a+width/2)*s,y+(b+height/2)*s,image=photo,tags=tags)
-    if page['type']=='weekly':
-        from editing_tools import contrast
-        box(0,0,960,540,c['background'])
-        # The supplied week plan uses the church logo as a translucent watermark.
-        picture('logo',103,38,754,388,.30)
-        text(page['heading'],28,20,904,45,36,c['foreground'],True,True)
-        text(weekly_range(page['year'],page['week']),28,62,904,32,23,c['highlight'],True,True)
-        dates=weekly_dates(page['year'],page['week'])
-        start=24;colw=114;top=105;bottom=398
-        for i,day in enumerate(DAYS):
-            xx=start+i*colw
-            if i==0:box(xx,top,xx+colw,bottom,c['sidebar'])
-            text(day,xx+3,top+7,colw-6,23,17,c['foreground'],True,True)
-            text(dates[day].strftime('%d.%m.'),xx+3,top+30,colw-6,20,14,c['highlight'],False,True)
-            for j,entry in enumerate(e for e in page['entries'] if e['day']==day):
-                yy=top+55+j*76
-                if entry['time']:text(entry['time'],xx+3,yy,colw-6,21,17,c['highlight'],True,True)
-                detail=entry['text']
-                if entry['rhythm']!='all':detail+='\n('+RHYTHMS[entry['rhythm']]+')'
-                text(detail,xx+5,yy+(22 if entry['time'] else 2),colw-10,52 if entry['time'] else 71,16,c['foreground'],True,True)
-        # Thin grid lines, not opaque cell overlays, preserve the watermark.
-        for i in range(9):
-            xx=start+i*colw
-            canvas.create_line(x+xx*s,y+top*s,x+xx*s,y+bottom*s,fill=c['foreground'],width=max(1,s),tags=tags)
-        for yy in (top,top+52,top+130,top+206,bottom):
-            canvas.create_line(x+start*s,y+yy*s,x+(start+8*colw)*s,y+yy*s,fill=c['foreground'],width=max(1,s),tags=tags)
-        box(24,414,936,520,c['accent'])
-        foot_color=contrast(c['accent'])
-        text(page['upcoming_heading'],36,423,880,30,23,foot_color,True)
-        upcoming=[e for e in page['entries'] if e['day']==UPCOMING]
-        for j,entry in enumerate(upcoming):
-            detail=' · '.join(v for v in (entry['date'],entry['time'],entry['text']) if v)
-            text(detail,38+j*445,459,430,54,21,foot_color,True)
-        if page['total']>1:text(f"{page['page']} / {page['total']}",834,521,96,19,13,c['foreground'],True,True)
-        return refs
     box(0,0,960,540,c['background']);box(644,0,960,540,c['sidebar']);box(49,68,56,488,c['accent'])
     text(page['heading'],75,62,545,54,38,c['foreground'],True)
     subtitle=f"Im {page['month']} · KW {page['week']}" if page['type']=='birthday' else page['subtitle']
