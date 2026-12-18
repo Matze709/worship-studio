@@ -245,7 +245,13 @@ class PlanBrowser(tk.Frame):
         if top<pos:self.canvas.yview_moveto(top/total)
         elif end>pos+h:self.canvas.yview_moveto(max(0,(end-h)/total))
     def schedule(self):
-        if self.pending is None:self.pending=self.after_idle(self.render)
+        if self.pending is None:self.pending=self.after_idle(self.run_scheduled_render)
+    def run_scheduled_render(self):
+        self.pending=None
+        self.render()
+    def cancel_render(self,event=None):
+        if self.pending is not None:
+            self.after_cancel(self.pending);self.pending=None
     def wheel(self,e):
         if e.delta:self.canvas.yview_scroll(-max(1,abs(e.delta)//120)*(1 if e.delta>0 else -1),'units')
         return 'break'
@@ -310,7 +316,7 @@ class PlanBrowser(tk.Frame):
             self.after_cancel(self.drag_scroll);self.drag_scroll=None
         self.drag_origin=None;self.drag_start=None;self.dragging=False;self.drop_slot=None;self.drag_pointer=None;self.double_pending=False
         if getattr(e,'type',None)==tk.EventType.Destroy:
-            if self.pending is not None:self.after_cancel(self.pending);self.pending=None
+            self.cancel_render()
             return 'break'
         if self.canvas.winfo_exists():
             self.canvas.configure(cursor='');self.schedule()
@@ -319,7 +325,8 @@ class PlanBrowser(tk.Frame):
         if self.items:self.choose(max(0,min(len(self.items)-1,(self.selected if self.selected is not None else 0)+d)))
         return 'break'
     def render(self):
-        self.pending=None;c=self.canvas;c.delete('all');w=c.winfo_width();p=self.p
+        # Do not leave an orphaned idle callback after an immediate render.
+        self.cancel_render();c=self.canvas;c.delete('all');w=c.winfo_width();p=self.p
         if w<35:return
         offsets=self.row_offsets()
         c.configure(scrollregion=(0,0,w,max(c.winfo_height(),offsets[-1]+4)))

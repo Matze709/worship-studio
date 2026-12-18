@@ -74,6 +74,7 @@ class SlideBrowser(tk.Frame):
         self.native.bind('<<ListboxSelect>>',self._notify)
         self.native.bind('<Double-Button-1>',lambda e:self.app.go())
         self.canvas.bind('<Configure>',lambda e:self.schedule())
+        self.canvas.bind('<Destroy>',self.cancel_render,add='+')
         self.canvas.bind('<Button-1>',self._click)
         self.canvas.bind('<Double-Button-1>',self._double)
         for k,d in [('Left',-1),('Right',1),('Up',-1),('Down',1)]:
@@ -133,7 +134,13 @@ class SlideBrowser(tk.Frame):
         self.app.live_status_label.configure(fg=self.p['red'] if active else self.p['muted'])
         self.schedule()
     def schedule(self):
-        if self.pending is None:self.pending=self.after_idle(self.render)
+        if self.pending is None:self.pending=self.after_idle(self.run_scheduled_render)
+    def run_scheduled_render(self):
+        self.pending=None
+        self.render()
+    def cancel_render(self,event=None):
+        if self.pending is not None:
+            self.after_cancel(self.pending);self.pending=None
     def _notify(self,e=None):
         self.event_generate('<<ListboxSelect>>')
         self.schedule()
@@ -215,7 +222,8 @@ class SlideBrowser(tk.Frame):
                 if mode=='both':payload=(*payload[:3],'#FFFFFF',*payload[4:])
                 self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode!='both',tags=(tag,)))
     def render(self):
-        self.pending=None
+        # A direct render also consumes any previously queued redraw.
+        self.cancel_render()
         p=self.p
         rowidx=self.app.idx()
         current=self.app.rows[rowidx] if rowidx is not None else None

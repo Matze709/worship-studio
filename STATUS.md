@@ -2,6 +2,9 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Neu in 0.17.11
+Windows-GUI-Regression: reale Map-/Resize-Ereignisse werden beim Testen der Präsentationsfläche abgewartet; bei Fensteranzeige wird der gespeicherte Folieninhalt erneut gerendert. Ausstehende Render-Aufträge werden bei einer direkten Neuzeichnung oder beim Zerstören des Widgets abgebrochen, periodische Vorschau-/Startaufträge beim Programmende ebenfalls. Tests für die Uhr, nächste Liedfolie, Bild-Text-Overlay und verspätete Fensteranzeige prüfen weiterhin tatsächlich gerenderte Canvas-Elemente. Der Installer-Workflow bleibt ausschließlich manuell. Ein separater Windows-Testworkflow baut keinen Installer.
+
 ## Neu in 0.17.10
 Auf dem Entwicklungsbranch feature/license-management, aufbauend auf 0.17.8 (ca8ba1087d2c69791210381e5903c709742064cd) und den danach hinzugekommenen 0.17.9-Änderungen. Kein Rückgriff auf den veralteten Main-Branch.
 

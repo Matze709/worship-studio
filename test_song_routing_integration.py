@@ -108,13 +108,12 @@ class SongRoutingTests(unittest.TestCase):
 
     def test_overlay_renders_image_text_and_next_verse_on_canvas(self):
         import tkinter as tk
-        from studio_ui import SlideSurface
         from output_layouts import next_slide_payload
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest(str(exc))
         try:
-            root.geometry('640x480')
-            surface=SlideSurface(root);surface.pack(fill='both',expand=True);root.update_idletasks()
+            from gui_test_tools import mapped_surface
+            surface=mapped_surface(root)
             image=Image.new('RGB',(960,540),'red')
             footer=next_slide_payload([('Vers 1','Aktuell'),('Vers 2','Weiter')],0,{'enabled':True})
             payload=('Vers 1','Aktuell','#101820','#FFFFFF','Arial',48,'song',footer)

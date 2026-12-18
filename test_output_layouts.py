@@ -61,14 +61,12 @@ class OutputLayoutTests(unittest.TestCase):
         self.assertEqual(App.slide_payload(a,{'kind':'note'},'','Notiz','#000000','#FFFFFF','Stage',0)[-1],'')
     def test_next_slide_canvas_visibility(self):
         import tkinter as tk
-        from studio_ui import SlideSurface
         from output_layouts import next_slide_payload
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest(str(exc))
         try:
-            root.geometry('640x480')
-            surface=SlideSurface(root);surface.pack(fill='both',expand=True)
-            root.update_idletasks()
+            from gui_test_tools import mapped_surface
+            surface=mapped_surface(root)
             slides=[('Vers 1','Aktuell'),('Vers 2','Weiter')]
             footer=next_slide_payload(slides,0,{'background':True,'background_color':'#123456'})
             surface.text_slide('Vers 1','Aktuell','#000000','#FFFFFF',footer=footer)
@@ -82,14 +80,12 @@ class OutputLayoutTests(unittest.TestCase):
         finally:root.destroy()
     def test_clock_survives_black_and_image(self):
         import tkinter as tk
-        from studio_ui import SlideSurface
         from PIL import Image
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest(str(exc))
         try:
-            root.geometry('640x480')
-            surface=SlideSurface(root);surface.pack(fill='both',expand=True)
-            root.update_idletasks()
+            from gui_test_tools import mapped_surface
+            surface=mapped_surface(root)
             surface.set_output_clock({'enabled':True})
             self.assertTrue(surface.find_withtag('output-clock'))
             self.assertEqual([surface.type(i) for i in surface.find_withtag('output-clock')],['text'])
@@ -103,4 +99,27 @@ class OutputLayoutTests(unittest.TestCase):
             surface.set_output_clock({'enabled':False})
             self.assertFalse(surface.find_withtag('output-clock'))
             self.assertIsNone(surface.clock_job)
+        finally:root.destroy()
+
+
+    def test_payload_and_clock_render_when_window_maps_after_preparation(self):
+        import tkinter as tk
+        from studio_ui import SlideSurface
+        from gui_test_tools import wait_for_surface
+        from output_layouts import next_slide_payload
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.withdraw()
+            root.geometry('640x480')
+            surface=SlideSurface(root,width=640,height=480)
+            surface.pack(fill='both',expand=True)
+            footer=next_slide_payload([('Vers 1','Jetzt'),('Vers 2','Weiter')],0,{})
+            surface.text_slide('Vers 1','Jetzt','#000000','#FFFFFF',footer=footer)
+            surface.set_output_clock({'enabled':True})
+            root.deiconify()
+            wait_for_surface(root,surface)
+            self.assertTrue(surface.find_withtag('next-slide-preview'))
+            self.assertTrue(surface.find_withtag('output-clock'))
+            self.assertEqual(surface.payload[1],'Jetzt')
         finally:root.destroy()

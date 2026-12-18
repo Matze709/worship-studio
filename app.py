@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.10 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.11 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -158,11 +158,12 @@ class App(StudioUI):
         if not versions:error.set('Keine Bibelübersetzungen installiert.')
     def __init__(self,r):
         self.r=r; self.close_pending=False; self.display_watch_job=None; HOME.mkdir(exist_ok=True)
+        self.countdown_preview_job=None;self.startup_jobs=[];self.reopen_job=None
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.17.10 – Testversion')
+        r.title('Worship Studio 0.17.11 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -185,16 +186,24 @@ class App(StudioUI):
         self.r.bind_all('<Control-Shift-F12>',self.close_all_outputs)
         self.r.bind_all('<Command-Shift-F12>',self.close_all_outputs) if sys.platform=='darwin' else None
         self.display_watch_job=self.r.after(500,self.watch_displays)
-        self.r.after(200,self.refresh_countdown_preview)
-        if self.cfg.get('song_folder'):self.r.after_idle(self.refresh_song_folder)
-        self.r.after_idle(self.open_startup_clock_outputs)
+        self.countdown_preview_job=self.r.after(200,self.refresh_countdown_preview)
+        if self.cfg.get('song_folder'):self.queue_startup_job(self.refresh_song_folder)
+        self.queue_startup_job(self.open_startup_clock_outputs)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
+    def queue_startup_job(self,callback):
+        def run():
+            self.startup_jobs.remove(job)
+            callback()
+        job=self.r.after_idle(run)
+        self.startup_jobs.append(job)
+
     def reopen_application(self):
         """Aqua Tk calls this on Dock re-open; never touch presentation windows."""
-        if not self.close_pending:
-            self.r.after_idle(self.restore_main_window)
+        if not self.close_pending and getattr(self,'reopen_job',None) is None:
+            self.reopen_job=self.r.after_idle(self.restore_main_window)
 
     def restore_main_window(self):
+        self.reopen_job=None
         if self.close_pending or not self.r.winfo_exists():return
         if self.r.state() in ('iconic','withdrawn'):self.r.deiconify()
         self.r.lift()
@@ -950,10 +959,11 @@ class App(StudioUI):
         footer=next_slide_payload(self.slides,index,self.cfg.get('next_slide_layout')) if row['kind']=='song' else ''
         return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
     def refresh_countdown_preview(self):
+        self.countdown_preview_job=None
         try:
             self.sync_countdown_preview()
         finally:
-            if not self.close_pending:self.r.after(200,self.refresh_countdown_preview)
+            if not self.close_pending:self.countdown_preview_job=self.r.after(200,self.refresh_countdown_preview)
     def sync_countdown_preview(self):
         import time, datetime
         i=self.idx()
@@ -1904,6 +1914,7 @@ class App(StudioUI):
         # Do not stop a running presentation until the operator confirms.
         if self.close_pending:return False
         self.close_pending=True
+        closed=False
         try:
             if not mb.askokcancel('Worship Studio beenden?',
                     'Möchtest du Worship Studio wirklich beenden?\n\nAlle geöffneten Ausgabefenster werden geschlossen. Der aktuelle Ablauf und die Einstellungen werden automatisch gespeichert.',
@@ -1920,12 +1931,20 @@ class App(StudioUI):
                 return False
             self.stop_camera()
             self.stop_timer()
-            if self.display_watch_job is not None:self.r.after_cancel(self.display_watch_job);self.display_watch_job=None
+            for name in ('display_watch_job','countdown_preview_job','reopen_job'):
+                job=getattr(self,name,None)
+                if job is not None:self.r.after_cancel(job);setattr(self,name,None)
+            for job in self.startup_jobs:self.r.after_cancel(job)
+            self.startup_jobs.clear()
             self.db.close()
             self.r.destroy()
+            closed=True
             return True
         finally:
             self.close_pending=False
+            if not closed:
+                if self.display_watch_job is None:self.display_watch_job=self.r.after(500,self.watch_displays)
+                if self.countdown_preview_job is None:self.countdown_preview_job=self.r.after(200,self.refresh_countdown_preview)
 if __name__=='__main__':
     if sys.platform=='win32':
         # Associate the running window and installed shortcuts with Worship Studio.

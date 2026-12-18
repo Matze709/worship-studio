@@ -37,6 +37,7 @@ class BrandingTests(unittest.TestCase):
     def test_dock_reopen_does_not_touch_presentations(self):
         a=Mock()
         a.close_pending=False
+        a.reopen_job=None
         a.r.state.return_value='iconic'
         a.r.winfo_exists.return_value=True
         a.restore_main_window=lambda:App.restore_main_window(a)

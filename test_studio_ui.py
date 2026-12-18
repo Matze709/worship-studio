@@ -197,6 +197,8 @@ class StudioFeatures(unittest.TestCase):
         a=Mock()
         a.close_pending=False
         a.display_watch_job=None
+        a.countdown_preview_job='countdown-id';a.reopen_job='reopen-id'
+        a.startup_jobs=['startup-id'];a.r.after.return_value='watch-id'
         window=Mock()
         a.windows={'Beamer':(window,Mock())}
         with patch.object(app.mb,'askokcancel',return_value=False) as confirm:
@@ -207,6 +209,8 @@ class StudioFeatures(unittest.TestCase):
         a.stop_camera.assert_not_called()
         a.stop_timer.assert_not_called()
         a.r.destroy.assert_not_called()
+        a.r.after_cancel.assert_not_called()
+        self.assertEqual(a.display_watch_job,'watch-id')
         self.assertFalse(a.close_pending)
         with patch.object(app.mb,'askokcancel',return_value=True):
             self.assertTrue(app.App.close(a))
@@ -217,6 +221,8 @@ class StudioFeatures(unittest.TestCase):
         a.stop_timer.assert_called_once()
         a.db.close.assert_called_once()
         a.r.destroy.assert_called_once()
+        self.assertEqual([c.args[0] for c in a.r.after_cancel.call_args_list],['watch-id','countdown-id','reopen-id','startup-id'])
+        self.assertEqual(a.startup_jobs,[])
     def test_remember_manual_output_geometry(self):
         a=Mock()
         value=Mock()
@@ -391,6 +397,29 @@ class StudioFeatures(unittest.TestCase):
               {'kind':'note','title':'OK'}]
         def resolve(ref):raise ValueError('Bibel fehlt')
         self.assertEqual([i for i,_ in check_plan(rows,resolve,app.section_key)],[0,1,2,3])
+    def test_pending_render_is_cancelled_on_direct_draw_and_destroy(self):
+        from slide_browser import SlideBrowser
+        from types import SimpleNamespace
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.withdraw()
+            a=SimpleNamespace(ui_palette=palette('light'),rows=[],idx=lambda:None,row_output_hint=lambda row:'')
+            for browser_type in (SlideBrowser,PlanBrowser):
+                browser=browser_type(root,a)
+                browser.schedule()
+                pending=browser.pending
+                self.assertIn(pending,root.tk.splitlist(root.tk.call('after','info')))
+                browser.render()
+                self.assertIsNone(browser.pending)
+                self.assertNotIn(pending,root.tk.splitlist(root.tk.call('after','info')))
+                browser.schedule()
+                pending=browser.pending
+                browser.destroy()
+                self.assertNotIn(pending,root.tk.splitlist(root.tk.call('after','info')))
+            root.update()
+        finally:root.destroy()
+
     def test_gui_live_is_independent(self):
         try:root=tk.Tk()
         except tk.TclError as e:self.skipTest('No display: '+str(e))
