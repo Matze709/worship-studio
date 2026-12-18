@@ -9,8 +9,8 @@ source .venv-build/bin/activate
 python -m pip install -r requirements-build.txt
 python packaging/prepare_branding.py
 python -m unittest -v
-VERSION=0.17.14
-python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/template-efk-logo.png:assets' --add-data 'assets/template-weekly-logo.png:assets' --add-data 'assets/template-birthday.png:assets' --add-data 'assets/app-icon.png:assets' --add-data 'assets/mac-app-icon.png:assets' --target-arch arm64 --osx-bundle-identifier local.worshipstudio.prototype --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
+VERSION=0.17.15
+python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/template-efk-logo.png:assets' --add-data 'assets/template-weekly-logo.png:assets' --add-data 'assets/template-birthday.png:assets' --add-data 'assets/app-icon.png:assets' --add-data 'assets/mac-app-icon.png:assets' --target-arch arm64 --osx-bundle-identifier local.worshipstudio.prototype --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all ffpyplayer --hidden-import PIL.ImageTk app.py
 APP='dist/Worship Studio.app'
 cp assets/WorshipStudio.icns "$APP/Contents/Resources/WorshipStudio.icns"
 PLIST="$APP/Contents/Info.plist"
