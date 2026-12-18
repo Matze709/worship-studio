@@ -364,11 +364,11 @@ class PlanBrowser(tk.Frame):
             c.create_text(15+indent,y+17,text='!' if error else f'{i+1:02d}',anchor='w',fill=fg if bg is not None else p['muted'],font=self.meta_font)
             c.create_text(40+indent,y+17,text=ellipsis(row.get('title',''),self.title_font,max(0,w-68-indent)),anchor='w',fill=fg,font=self.title_font)
             desc=names.get(row.get('kind'),'Eintrag')
-            if row.get('kind')=='song' and row.get('image_direction'):desc='Lied · Bildregie aktiv'
+            if row.get('kind')=='song' and (row.get('image_direction') or row.get('image_direction_outputs')):desc='Lied · Bildregie aktiv'
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
-            if row.get('kind')=='song' and row.get('image_direction') and not error and not row.get('warning'):
+            if row.get('kind')=='song' and (row.get('image_direction') or row.get('image_direction_outputs')) and not error and not row.get('warning'):
                 left=40+indent
                 c.create_text(left,y+37,text='Lied',anchor='w',fill=fg,font=self.meta_font)
                 left+=self.meta_font.measure('Lied')+12

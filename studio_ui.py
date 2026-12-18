@@ -50,7 +50,8 @@ def check_plan(rows, resolve_bible, key, profiles=None):
             elif kind=='countdown' and not 1<=int(row.get('seconds',0))<=86400: raise ValueError('Ungültige Timerdauer')
             elif kind=='media': raise ValueError('Medienformat noch nicht unterstützt')
             elif kind not in KINDS: raise ValueError('Unbekannter Programmpunkt')
-            if not (selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
+            from image_direction_tools import direction_active_outputs
+            if not direction_active_outputs(row,selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
         except Exception as e:
             issues.append((i,str(e)))
     return issues
@@ -111,6 +112,9 @@ class SlideSurface(tk.Canvas):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
         self.mode='image';self.original=image;self.draw()
+    def directed_slide(self,image,payload,rich_runs=None):
+        self.mode='directed';self.original=image;self.payload=payload
+        self.rich_runs=copy.deepcopy(rich_runs);self.draw()
     def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None,transparency=0):
         self.mode='combination';self.original=image;self.combo_layout=(layout,ratio,reverse);self.combo_transparency=transparency_value(transparency) if layout!='split' else 0
         self.payload=(head,body,bg,fg,family,size,kind,'');self.rich_runs=copy.deepcopy(rich_runs);self.draw()
@@ -186,11 +190,16 @@ class SlideSurface(tk.Canvas):
             if self.original is not None:self.combination_frame(self.original)
             self.draw_text_region(payload,*content,draw_background=self.combo_transparency==0)
             return
-        if self.mode=='image' and self.original is not None:
+        if self.mode in ('image','directed') and self.original is not None:
             from PIL import Image,ImageTk
             im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
+            if self.mode=='directed':
+                from image_direction_tools import direction_background
+                im=direction_background(im)
             self.photo=ImageTk.PhotoImage(im,master=self)
             self.create_image(x+vw/2,y+vh/2,image=self.photo)
+            if self.mode=='directed':
+                self.draw_text_region(self.payload,x,y,vw,vh,draw_background=False)
             return
         self.photo=None
         self.draw_text_region(self.payload,x,y,vw,vh)
@@ -205,7 +214,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.apply_appearance_style()
         p=self.ui_palette
-        self.r.title('Worship Studio 0.17.9')
+        self.r.title('Worship Studio 0.17.10')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -231,7 +240,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.17.9  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.17.10  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         self.appearance_button=Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p)
         self.appearance_button.pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
@@ -322,14 +331,21 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.preview_frame=tk.Frame(monitor,bg=PANEL);self.preview_frame.grid(row=4,column=0,sticky='nsew')
         self.preview=SlideSurface(self.preview_frame,preview=True,width=240,height=95);self.preview.pack(fill='both',expand=True);self.preview.clear('Vorschau')
         self.direction_panels={}
-        self.stage_format_text=tk.StringVar(master=self.r,value='Stagemonitor')
+        self.direction_format_text={}
+        self.direction_selectors={}
+        self.direction_secondary={}
+        self.direction_monitor_choices={}
         for key,parent in [('live',self.live_frame),('preview',self.preview_frame)]:
             panel=tk.Frame(parent,bg=PANEL)
-            tk.Label(panel,textvariable=self.stage_format_text,bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold'),wraplength=155,justify='left').pack(anchor='w')
+            label=tk.StringVar(master=self.r,value='')
+            self.direction_format_text[key]=label
+            tk.Label(panel,textvariable=label,bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold'),wraplength=155,justify='left').pack(anchor='w')
+            combo=ttk.Combobox(panel,state='readonly',width=14)
+            combo.bind('<<ComboboxSelected>>',lambda e,key=key:self.change_secondary_monitor(key,e.widget.current()))
+            self.direction_selectors[key]=combo
             surface=SlideSurface(panel,preview=True,width=120,height=75);surface.pack(fill='both',expand=True);surface.clear()
             self.direction_panels[key]=(panel,surface)
         self.direction_live=False
-        self.direction_preview_title=tk.Label(self.preview_frame,text='Beamer',bg=PANEL,fg=INK,font=('TkDefaultFont',10,'bold'))
         control=tk.Frame(monitor,bg=PANEL);control.grid(row=5,column=0,sticky='ew',pady=(10,0))
         tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
         opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x',pady=(4,3))
@@ -475,19 +491,30 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         try:
             # Official emblem for the application/window; full wordmark on About.
             iconpath=bundled_icon if bundled_icon.is_file() else p
-            with Image.open(iconpath) as image:icon=image.convert('RGBA')
-            icon.thumbnail((128,128))
-            self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
             if sys.platform=='darwin':
-                # Explicit native application icon, not just Tk's window icon.
-                try:
-                    from AppKit import NSApplication, NSImage
-                    native=NSImage.alloc().initWithContentsOfFile_(str(iconpath))
-                    if native is None:raise ValueError('App-Symbol fehlt')
-                    NSApplication.sharedApplication().setApplicationIconImage_(native)
-                    self.native_brand_icon=native
-                except Exception:self.r.iconphoto(True,self.brand_icon)
-            else:self.r.iconphoto(True,self.brand_icon)
+                # Runtime and bundle use the same rounded master. In a frozen
+                # app the bundle already supplies the native icon.
+                macpath=bundled_icon.with_name('mac-app-icon.png')
+                if macpath.is_file():
+                    try:
+                        from AppKit import NSApplication, NSImage
+                        native=NSImage.alloc().initWithContentsOfFile_(str(macpath))
+                        if native is None:raise ValueError('App-Symbol fehlt')
+                        NSApplication.sharedApplication().setApplicationIconImage_(native)
+                        self.native_brand_icon=native
+                    except Exception:
+                        # Keep the bundle icon rather than override it with an
+                        # incompatible square Tk icon.
+                        if not getattr(sys,'frozen',False):
+                            with Image.open(macpath) as image:icon=image.convert('RGBA')
+                            icon.thumbnail((128,128))
+                            self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
+                            self.r.iconphoto(True,self.brand_icon)
+            else:
+                with Image.open(iconpath) as image:icon=image.convert('RGBA')
+                icon.thumbnail((128,128))
+                self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
+                self.r.iconphoto(True,self.brand_icon)
             with Image.open(bundled_icon if bundled_icon.is_file() else p) as image:im=image.convert('RGBA')
             im.thumbnail((88,56));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
             self.logo_slot.config(image=self.brand_image,text='')
@@ -502,7 +529,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.17.9',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.17.10',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 

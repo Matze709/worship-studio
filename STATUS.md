@@ -1,6 +1,15 @@
-# Worship Studio 0.15.3 – interne Testversion
+# Worship Studio – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
+## Neu in 0.17.10
+Auf dem Entwicklungsbranch feature/license-management, aufbauend auf 0.17.8 (ca8ba1087d2c69791210381e5903c709742064cd) und den danach hinzugekommenen 0.17.9-Änderungen. Kein Rückgriff auf den veralteten Main-Branch.
+
+- macOS: Aqua-Tk-Reopen-Ereignis stellt ausschließlich das Hauptfenster wieder her und fokussiert es; Ausgabe-, Kamera- und Countdown-Funktionen werden nicht aufgerufen.
+- macOS: gerundetes transparentes Icon aus dem vorhandenen Kupferlogo, PNG und ICNS aus demselben Master. Windows-Assets unverändert.
+- Lied mit Bildregie: Bildschirmzuordnung über stabile Ausgabe-IDs, je Ablauf-Lied gespeichert; Bilder, Liedtext, Bild und Liedtext, Schwarz und Keine Ausgabe. Vorgaben: Beamer zeigt Bilder, Stage und weitere Ausgänge zunächst Liedtext. Keine Ausgabe öffnet kein Fenster; bereits geöffnete Ausgaben folgen der bestehenden Einstellung Schwarz/Beibehalten. Dauerhafte Uhren bleiben bei Schwarz sichtbar. Versweise Bildvererbung und Liedtext-/Schwarz-Reset für bildfähige Ausgaben bleiben erhalten. Bild und Liedtext nutzt gedimmtes Bild und weißen Text. Die gemeinsame nächste Liedfolie bleibt auf Textausgaben verfügbar. Änderungen an der Bildregie sind rückgängig zu machen, ohne die laufende Live-Ausgabe zu verändern.
+- Vorschau: alle Bildschirmzuordnungen auf den Folienkacheln; rechts Hauptausgabe plus wählbarer weiterer Bildschirm, Live-Monitor aus tatsächlichen Ausgabeflächen.
+- Native Abnahme: minimiertes Hauptfenster im Dock anklicken, während Beamer/Stage weiterlaufen; Finder-/Dock-Icon vor und nach Start vergleichen; mindestens drei Ausgaben mit unterschiedlichen Modi, Verswechsel vor/zurück, Bildvererbung, Schwarz und Keine Ausgabe, Speichern/Öffnen/Rückgängig. Physischer Mehrmonitor-/Dock-Test bleibt erforderlich.
 
 ## Neu in 0.15.3
 Der Menüpunkt Aus SongBeamer (unverändert) entfällt. Automatisches Öffnen und ChurchTools ZIP / COL bleiben verfügbar. Die allgemeine Importkompatibilität bleibt unverändert. Menütest angepasst.

@@ -5,11 +5,29 @@ import base64
 import hashlib
 from io import BytesIO
 from pathlib import Path
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'assets'
 SOURCE_SHA256='927911ee76e7d34ac30b7a0eee2f0c099e71266f76de62c3a07382293edc0dff'
+
+def mac_icon(emblem,bg):
+    """One transparent rounded master for the macOS PNG and ICNS."""
+    size=1024
+    inset=96
+    tile_size=size-2*inset
+    tile=Image.new('RGB',(tile_size,tile_size),bg)
+    fitted=ImageOps.contain(emblem,(tile_size-112,tile_size-112),Image.Resampling.LANCZOS)
+    tile.paste(fitted,((tile_size-fitted.width)//2,(tile_size-fitted.height)//2))
+    scale=4
+    mask=Image.new('L',(tile_size*scale,tile_size*scale),0)
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,tile_size*scale-1,tile_size*scale-1),
+                                          radius=184*scale,fill=255)
+    tile=tile.convert('RGBA')
+    tile.putalpha(mask.resize(tile.size,Image.Resampling.LANCZOS))
+    result=Image.new('RGBA',(size,size),(0,0,0,0))
+    result.paste(tile,(inset,inset))
+    return result
 
 def generate():
     data=base64.b64decode((ASSETS/'logo.webp.b64').read_text(encoding='ascii').strip(),validate=True)
@@ -31,10 +49,12 @@ def generate():
     icon=fit(emblem,(1024,1024),55)
     icon.resize((256,256),Image.Resampling.LANCZOS).save(ASSETS/'app-icon.png')
     icon.save(ASSETS/'WorshipStudio.ico',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
-    icon.save(ASSETS/'WorshipStudio.icns')
+    mac=mac_icon(emblem,bg)
+    mac.save(ASSETS/'mac-app-icon.png')
+    mac.save(ASSETS/'WorshipStudio.icns')
     fit(emblem,(55,58),3).save(ASSETS/'wizard-small.bmp')
     fit(logo,(164,314),8).save(ASSETS/'wizard-large.bmp')
-    for filename in ('logo.png','app-icon.png','WorshipStudio.ico','WorshipStudio.icns','wizard-small.bmp','wizard-large.bmp'):
+    for filename in ('logo.png','app-icon.png','mac-app-icon.png','WorshipStudio.ico','WorshipStudio.icns','wizard-small.bmp','wizard-large.bmp'):
         with Image.open(ASSETS/filename) as check:check.load()
     print('Branding assets verified and generated.')
 

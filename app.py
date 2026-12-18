@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.9 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.10 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -12,6 +12,7 @@ from song_folder import init_folder_index, scan_folder, library_entries, recover
 from display_tools import list_displays, resolve_outputs, place_display
 from shortcuts import load_shortcuts, install_shortcuts
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
+from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
@@ -161,7 +162,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.17.9 – Testversion')
+        r.title('Worship Studio 0.17.10 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -176,6 +177,7 @@ class App(StudioUI):
         r.protocol('WM_DELETE_WINDOW',self.close)
         if sys.platform=='darwin':
             r.createcommand('tk::mac::Quit',self.close)
+            r.createcommand('tk::mac::ReopenApplication',self.reopen_application)
             r.bind('<Command-q>',self.request_close)
         else:
             r.bind('<Control-q>',self.request_close)
@@ -187,6 +189,17 @@ class App(StudioUI):
         if self.cfg.get('song_folder'):self.r.after_idle(self.refresh_song_folder)
         self.r.after_idle(self.open_startup_clock_outputs)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
+    def reopen_application(self):
+        """Aqua Tk calls this on Dock re-open; never touch presentation windows."""
+        if not self.close_pending:
+            self.r.after_idle(self.restore_main_window)
+
+    def restore_main_window(self):
+        if self.close_pending or not self.r.winfo_exists():return
+        if self.r.state() in ('iconic','withdrawn'):self.r.deiconify()
+        self.r.lift()
+        self.r.focus_force()
+
     def guarded(self,fn):
         try:return fn()
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
@@ -563,8 +576,13 @@ class App(StudioUI):
         for n,(w,view) in self.windows.items():
             if w.winfo_exists():view.set_output_clock(self.output_clock_layout(n))
         self.update_preview_clocks()
-        if self.monitor_output in self.windows:self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
-        if 'Stage' in self.windows:self.direction_panels['live'][1].set_output_clock(self.output_clock_layout('Stage'))
+        n=getattr(self,'live_output_id',None) or self.monitor_output
+        if n in self.windows:self.live.set_output_clock(self.output_clock_layout(n))
+        n=self.direction_secondary.get('live')
+        if n in self.windows:self.direction_panels['live'][1].set_output_clock(self.output_clock_layout(n))
+        if getattr(self,'song_live_ids',[]):
+            self.sync_song_live_monitors({n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()},self.song_live_ids)
+        self.preview_slide()
         self.status.set('Bildschirmlayouts gespeichert')
     def save_next_slide_layout(self,raw):
         from output_layouts import next_slide_layout
@@ -576,9 +594,11 @@ class App(StudioUI):
         surfaces=[view for w,view in self.windows.values() if w.winfo_exists()]
         surfaces.extend((self.live,self.preview,self.direction_panels['live'][1],self.direction_panels['preview'][1]))
         for view in surfaces:
-            if view.mode=='text' and isinstance(view.payload[-1],dict):
+            if view.mode in ('text','directed') and isinstance(view.payload[-1],dict):
                 view.payload=(*view.payload[:-1],dict(view.payload[-1],layout=layout))
                 view.draw()
+        if getattr(self,'song_live_ids',[]):
+            self.sync_song_live_monitors({n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()},self.song_live_ids)
         self.parts.schedule()
         self.preview_slide()
         self.status.set('Vorschau der nächsten Liedfolie für alle Ausgaben gespeichert')
@@ -600,21 +620,22 @@ class App(StudioUI):
 
     def refresh_monitor_formats(self):
         main=getattr(self,'live_output_id',None) or self.monitor_output
+        preview_id=getattr(self,'preview_output_id',None) or self.monitor_output
         live_size=self.output_format_size(main)
-        preview_size=self.output_format_size(self.monitor_output)
-        stage_size=self.output_format_size('Stage')
+        preview_size=self.output_format_size(preview_id)
         self.live.set_output_size(live_size)
         self.preview.set_output_size(preview_size)
-        for key in ('live','preview'):
-            self.direction_panels[key][1].set_output_size(stage_size)
         def label(size):
             w,h=size
             known=((16,9),(16,10),(4,3),(5,4),(21,9),(9,16))
             ratio=next((f'{a}:{b}' for a,b in known if abs(w/h-a/b)<.005),None)
             return f'{w} × {h}'+(f' ({ratio})' if ratio else '')
         self.live_format_text.set(self.output_name(main)+' · '+label(live_size))
-        self.preview_format_text.set('VORSCHAU · '+label(preview_size))
-        self.stage_format_text.set(self.output_name('Stage')+' · '+label(stage_size))
+        self.preview_format_text.set('VORSCHAU · '+self.output_name(preview_id)+' · '+label(preview_size))
+        for key,n in self.direction_secondary.items():
+            size=self.output_format_size(n)
+            self.direction_panels[key][1].set_output_size(size)
+            self.direction_format_text[key].set(self.output_name(n)+' · '+label(size))
 
     def remember_screen_sizes(self,screens):
         from slide_layout import valid_output_size
@@ -631,8 +652,9 @@ class App(StudioUI):
 
     def update_preview_clocks(self):
         self.refresh_monitor_formats()
-        self.preview.set_output_clock(self.output_clock_layout(self.monitor_output))
-        self.direction_panels['preview'][1].set_output_clock(self.output_clock_layout('Stage'))
+        self.preview.set_output_clock(self.output_clock_layout(getattr(self,'preview_output_id',None) or self.monitor_output))
+        n=self.direction_secondary.get('preview')
+        if n:self.direction_panels['preview'][1].set_output_clock(self.output_clock_layout(n))
 
     def output_name(self,n):
         return next((p['name'] for p in self.output_profiles if p['id']==n),n)
@@ -651,13 +673,15 @@ class App(StudioUI):
         for n,(w,_) in self.windows.items():
             if n in self.targets and w.winfo_exists():w.title(self.output_name(n))
         self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
+        if getattr(self,'song_live_ids',[]):
+            self.sync_song_live_monitors({n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()},self.song_live_ids)
         self.select();self.list.schedule()
     def update_output_summary(self,row=None):
         if row is None:
             self.output_summary.set('Position auswählen');return
         if row.get('kind')=='heading' and not row.get('project',False):
             self.output_summary.set('Nur Ablauf · keine Ausgabe');return
-        ids=self.row_outputs(row)
+        ids=direction_active_outputs(row,self.row_outputs(row))
         self.output_summary.set('Alle Ausgaben' if len(ids)==len(self.output_profiles) else (' + '.join(output_names(ids,self.output_profiles)) if ids else 'Keine Ausgabe'))
     def set_row_outputs(self,row,chosen):
         import copy
@@ -670,7 +694,7 @@ class App(StudioUI):
         if self.idx()==i:
             for n,v in self.targets.items():v.set(n in self.row_outputs(row))
             self.update_output_summary(row)
-        self.list.schedule();self.status.set('Ausgabeauswahl gespeichert · Live-Ausgabe unverändert')
+        self.list.schedule();self.parts.schedule();self.preview_slide();self.status.set('Ausgabeauswahl gespeichert · Live-Ausgabe unverändert')
     def route(self):
         i=self.idx()
         if i is not None:
@@ -689,6 +713,7 @@ class App(StudioUI):
                 return
             editor.select_row(next_row)
         self.direction_monitor_layout('preview',False)
+        self.preview_output_id=self.monitor_output
         self.update_preview_clocks()
         i=self.idx();self.slides=[];self.parts.delete(0,'end');self.preview.clear('Vorschau');self.slide_count.set('0 Folien')
         self.update_bible_editor(self.rows[i] if i is not None else None)
@@ -741,9 +766,17 @@ class App(StudioUI):
         if row['kind']=='heading':return max(18,min(120,int(row.get('heading_size',56))))
         return 92 if row['kind']=='countdown' else self.size.get()
     def image_direction(self,row,index,output):
-        if row.get('kind')!='song' or output!='Beamer':return ''
-        from image_direction_tools import effective_direction
-        return effective_direction(row.get('image_direction',{}),index)
+        return direction_content(row,index,output)
+
+    def paint_song_output(self,view,mode,image,payload,rich_runs=None,preview=False):
+        if mode=='none':view.clear('Keine Ausgabe' if preview else '')
+        elif mode=='black':view.clear()
+        elif mode=='image':view.image_slide(image)
+        elif mode=='both':
+            # Keep the existing shared next-slide payload; use white lyrics
+            # over the dimmed image, regardless of the selected text theme.
+            view.directed_slide(image,(*payload[:3],'#FFFFFF',*payload[4:]),rich_runs=rich_runs)
+        else:view.text_slide(*payload,rich_runs=rich_runs)
 
     def configure_image_direction(self,row):
         from PIL import Image,ImageTk,ImageOps
@@ -751,9 +784,9 @@ class App(StudioUI):
         song=row.get('song')
         if not song:return
         parts={section_key(x['label']):x for x in song['sections']}
-        w=self.dialog_window('Lied mit Bildregie','Stagemonitor zeigt Liedtext, Beamer zeigt zugeordnete Bilder.',(960,720))
+        w=self.dialog_window('Lied mit Bildregie','Ausgaben je Bildschirm einstellen und Bilder den Liedversen zuordnen.',(960,720))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        enabled=tk.BooleanVar(master=w,value=bool(row.get('image_direction')))
+        enabled=tk.BooleanVar(master=w,value=direction_enabled(row))
         ttk.Checkbutton(f,text='Bildregie aktivieren',variable=enabled).pack(anchor='w',pady=(0,8))
         footer=ttk.Frame(f);footer.pack(side='bottom',fill='x',pady=(10,0))
         holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
@@ -764,6 +797,21 @@ class App(StudioUI):
         inner=ttk.Frame(canvas);win=canvas.create_window((0,0),window=inner,anchor='nw')
         inner.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+        ttk.Label(inner,text='BILDSCHIRMZUORDNUNG',style='DialogSection.TLabel').pack(anchor='w',pady=(4,6))
+        mode_values={}
+        labels={label:mode for mode,label in OUTPUT_MODES.items()}
+        for profile in self.output_profiles:
+            n=profile['id']
+            line=ttk.Frame(inner);line.pack(fill='x',pady=3)
+            ttk.Label(line,text=profile['name'],width=28).pack(side='left',padx=(4,8))
+            choice=tk.StringVar(master=w,value=OUTPUT_MODES[output_mode(row,n)])
+            combo=ttk.Combobox(line,textvariable=choice,values=list(labels),state='readonly',width=24)
+            combo.pack(side='left',fill='x',expand=True)
+            combo.bind('<<ComboboxSelected>>',lambda e:enabled.set(True))
+            mode_values[n]=choice
+        ttk.Label(inner,text='Keine Ausgabe: kein neues Fenster; bestehende Ausgaben folgen der Einstellung „Nicht gewählte Ausgaben“.',wraplength=680,style='DialogMuted.TLabel').pack(anchor='w',pady=(4,10))
+        ttk.Separator(inner).pack(fill='x',pady=(0,8))
+        ttk.Label(inner,text='VERSE UND BILDER',style='DialogSection.TLabel').pack(anchor='w',pady=(0,6))
         def wheel(e):
             delta=getattr(e,'delta',0)
             if delta or getattr(e,'num',0) in (4,5):canvas.yview_scroll(-2 if delta>0 or getattr(e,'num',0)==4 else 2,'units')
@@ -869,19 +917,28 @@ class App(StudioUI):
         def save():
             if not any(r is row for r in self.rows):
                 mb.showerror('Bildregie','Das Lied ist nicht mehr im Ablauf vorhanden.',parent=w);return
-            mapping={k:v.get() for k,v in values.items() if v.get()} if enabled.get() else {}
+            # Retain any old assignments outside the currently displayed
+            # verse starts, and IDs for temporarily removed output profiles.
+            mapping=dict(row.get('image_direction',{}))
+            for k,v in values.items():
+                if v.get():mapping[k]=v.get()
+                else:mapping.pop(k,None)
+            outputs=dict(row.get('image_direction_outputs',{}))
+            outputs.update({n:labels[v.get()] for n,v in mode_values.items()})
+            if not enabled.get():mapping={};outputs={}
             try:
-                paths=set(mapping.values())- {':lyrics:',':black:'}
+                # A missing unchanged legacy image must not block editing only
+                # the screen routing. New/changed paths are validated first.
+                old=row.get('image_direction',{})
+                paths={v for k,v in mapping.items() if old.get(k)!=v and v not in (':lyrics:',':black:')}
                 for path in paths:self.combo_image({'path':path})
-                # Copy new PC selections to the existing persistent media library once.
                 copied={path:str(self.import_image(path)) for path in paths & imported_paths}
                 mapping={k:copied.get(v,v) for k,v in mapping.items()}
             except Exception as e:mb.showerror('Bildregie',str(e),parent=w);return
-            if mapping!=row.get('image_direction',{}):
+            if (mapping!=row.get('image_direction',{}) or outputs!=row.get('image_direction_outputs',{}) or enabled.get()!=direction_enabled(row)):
                 self.record_undo('Bildregie geändert: '+row.get('title',''))
-                if mapping:row['image_direction']=mapping
-                else:row.pop('image_direction',None)
-                self.autosave();self.list.schedule();self.parts.schedule();self.preview_slide()
+                save_direction(row,enabled.get(),mapping,outputs)
+                self.autosave();self.update_output_summary(self.rows[self.idx()] if self.idx() is not None else None);self.list.schedule();self.parts.schedule();self.preview_slide()
             w.destroy()
         ttk.Button(footer,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
@@ -923,11 +980,15 @@ class App(StudioUI):
             main.pack_forget()
             main.pack(side='left',fill='both',expand=True)
             panel.pack(side='left',fill='both',expand=True,padx=(5,0))
-        elif not enabled and panel.winfo_manager():
-            panel.pack_forget();main.pack_forget();main.pack(fill='both',expand=True)
+        elif not enabled:
+            if panel.winfo_manager():
+                panel.pack_forget();main.pack_forget();main.pack(fill='both',expand=True)
+            self.direction_secondary.pop(key,None)
+            self.direction_monitor_choices.pop(key,None)
+            surface.set_output_clock(None);surface.clear()
         if key=='live':
             self.direction_live=enabled
-            self.live_monitor_title.set('Live · Beamer / Stagemonitor' if enabled else 'Live · '+self.output_name(self.monitor_output))
+            if not enabled:self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
         return surface
 
     @staticmethod
@@ -941,54 +1002,92 @@ class App(StudioUI):
         if first.mode!=second.mode:return False
         if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
         if first.mode=='image':return first.original is second.original
+        if first.mode=='directed':return first.original is second.original and first.payload==second.payload and first.rich_runs==second.rich_runs
         return False
 
-    def sync_song_live_monitors(self,prepared,active):
-        # Compare what the output windows actually received, not the Bildregie flag.
-        first=prepared.get(self.monitor_output) or prepared.get('Stage') or next(iter(prepared.values()))
-        second=prepared.get('Stage') if 'Beamer' in prepared and 'Stage' in prepared else None
-        main=first[1]
-        self.live_output_id=next(n for n,entry in prepared.items() if entry is first)
+    @staticmethod
+    def copy_song_surface(target,source):
+        target.set_output_clock(getattr(source,'output_clock',None))
+        if source.mode=='image':target.image_slide(source.original)
+        elif source.mode=='directed':target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
+        elif source.mode=='combination':
+            target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency)
+        else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
+
+    def show_monitor_choices(self,key,primary,others,paint):
+        """Keep two readable surfaces; choose any additional configured output
+        from the secondary selector instead of shrinking every preview."""
+        wanted=self.direction_secondary.get(key)
+        main=self.live if key=='live' else self.preview
+        if key=='live':self.live_output_id=primary
+        else:self.preview_output_id=primary
+        surface=self.direction_monitor_layout(key,bool(others))
+        if others:
+            n=wanted if wanted in others else ('Stage' if 'Stage' in others else others[0])
+            self.direction_secondary[key]=n
+            self.direction_monitor_choices[key]=(list(others),paint)
+            combo=self.direction_selectors[key]
+            combo.configure(values=[self.output_name(n) for n in others])
+            combo.current(others.index(n))
+            if len(others)>1:combo.pack(fill='x',before=surface,pady=(0,3))
+            else:combo.pack_forget()
         self.refresh_monitor_formats()
-        split=second is not None and not self.same_live_content(main,second[1])
-        stage=self.direction_monitor_layout('live',split)
-        def copy_surface(target,source):
-            if hasattr(target,'set_output_clock'):target.set_output_clock(getattr(source,'output_clock',None))
-            if source.mode=='image':target.image_slide(source.original)
-            else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
-        copy_surface(self.live,main)
-        if split:copy_surface(stage,second[1])
-        else:
-            stage.set_output_clock(None);stage.clear()
-            names=[self.output_name(n) for n in active]
-            self.live_monitor_title.set('Live · '+('Alle Ausgaben' if len(names)>1 else names[0]))
+        paint(main,primary)
+        if others:paint(surface,self.direction_secondary[key])
+
+    def change_secondary_monitor(self,key,index):
+        options,paint=self.direction_monitor_choices.get(key,([],None))
+        if not 0<=index<len(options):return
+        n=options[index]
+        self.direction_secondary[key]=n
+        self.refresh_monitor_formats()
+        paint(self.direction_panels[key][1],n)
+
+    def sync_song_live_monitors(self,prepared,active):
+        if not prepared:return
+        candidates=[n for n in active if n in prepared] or list(prepared)
+        primary=self.monitor_output if self.monitor_output in candidates else ('Stage' if 'Stage' in candidates else candidates[0])
+        main=prepared[primary][1]
+        others=[n for n in prepared if n!=primary]
+        if all(self.same_live_content(main,prepared[n][1]) for n in others):others=[]
+        self.show_monitor_choices('live',primary,others,lambda view,n:self.copy_song_surface(view,prepared[n][1]))
+        names=[self.output_name(n) for n in active]
+        self.live_monitor_title.set('Live · '+(self.output_name(primary)+' / weitere Ausgaben' if others else ('Alle Ausgaben' if len(names)>1 else self.output_name(primary))))
 
     def preview_slide(self,e=None):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
-        directed=bool(row.get('image_direction')) and row.get('kind')=='song'
-        stage=self.direction_monitor_layout('preview',directed)
         try:
-            if directed:
-                stage.text_slide(*self.slide_payload(row,h,t,bg,fg,'Stage',sel[0]),rich_runs=row.get('rich_runs'))
-                direction=self.image_direction(row,sel[0],'Beamer')
-                if direction==':black:':self.preview.clear()
-                elif direction not in ('',':lyrics:'):self.draw_image(self.preview,direction)
-                else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,'Beamer',sel[0]),rich_runs=row.get('rich_runs'))
+            if direction_enabled(row):
+                selected=self.row_outputs(row)
+                ids=[p['id'] for p in self.output_profiles]
+                primary=self.monitor_output
+                # One path may be used on multiple screens; decode lazily and
+                # share it between the main and selectable secondary previews.
+                images={}
+                def paint(view,n):
+                    mode,path=self.image_direction(row,sel[0],n) if n in selected else ('none','')
+                    view.set_output_clock(None if mode=='none' else self.output_clock_layout(n))
+                    try:
+                        if path and path not in images:images[path]=self.combo_image({'path':path})
+                        self.paint_song_output(view,mode,images.get(path),self.slide_payload(row,h,t,bg,fg,n,sel[0]),row.get('rich_runs'),preview=True)
+                    except Exception as exc:
+                        view.clear('Vorschau nicht verfügbar');self.status.set(str(exc))
+                self.show_monitor_choices('preview',primary,[n for n in ids if n!=primary],paint)
                 return
+            self.direction_monitor_layout('preview',False)
+            self.preview_output_id=self.monitor_output
+            self.update_preview_clocks()
             if row['kind']=='combination':
                 visual,content=combination_parts(row)
                 image=self.combo_image(visual) if visual['kind']=='image' else None
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
-            elif self.image_direction(row,sel[0],self.monitor_output)==':black:':self.preview.clear()
-            elif self.image_direction(row,sel[0],self.monitor_output) not in ('',':lyrics:'):self.draw_image(self.preview,self.image_direction(row,sel[0],self.monitor_output))
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
-            else:
-                self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
+            else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def output_screens(self,active):
         assignments=self.cfg.get('display_assignments',{})
@@ -1010,7 +1109,16 @@ class App(StudioUI):
         entry=self.windows.pop(n,None)
         if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
-        if n==(getattr(self,'live_output_id',None) or self.monitor_output):
+        if getattr(self,'song_live_ids',[]):
+            self.song_live_ids=[key for key in self.song_live_ids if key!=n]
+            remaining={key:entry for key,entry in self.windows.items() if entry[0].winfo_exists()}
+            if remaining and self.song_live_ids:self.sync_song_live_monitors(remaining,self.song_live_ids)
+            else:
+                self.live_output_id=self.monitor_output
+                self.direction_monitor_layout('live',False)
+                self.refresh_monitor_formats()
+                self.live.set_output_clock(None);self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+        elif n==(getattr(self,'live_output_id',None) or self.monitor_output):
             self.live_output_id=self.monitor_output
             self.refresh_monitor_formats()
             self.live.set_output_clock(None);self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
@@ -1159,14 +1267,55 @@ class App(StudioUI):
             self.start_camera(visual.get('device',0),active,on_frame=lambda im:self.combo_camera_frame(session,im),on_error=lambda message:self.combo_camera_error(session,message))
         if content['kind']=='countdown' and not reuse:self.combo_timer_tick(session)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
+    def go_song(self,row,head,body,index,selected,bg,fg):
+        active=direction_active_outputs(row,selected)
+        if not active:
+            # An explicitly disabled song obeys the general inactive-output
+            # behavior without opening any new presentation windows.
+            if direction_enabled(row) and selected:
+                self.combo_session=None;self.stop_camera();self.stop_timer()
+                self.song_live_ids=[]
+                if self.behavior.get()=='Schwarz':self.black()
+                self.status.set('Bildregie · Keine Ausgabe')
+            else:self.status.set('Kein Ausgabebildschirm gewählt')
+            return
+        try:
+            screens=self.output_screens(active)
+            specs={n:self.image_direction(row,index,n) for n in active}
+            images={}
+            # Decode every required image before altering any live output.
+            for mode,path in specs.values():
+                if mode in ('image','both') and path not in images:
+                    images[path]=self.combo_image({'path':path})
+            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+        except Exception as e:
+            self.status.set('Bildregie / Ausgabe: '+str(e));return
+        self.combo_session=None;self.stop_camera();self.stop_timer()
+        for w,_ in prepared.values():w.update_idletasks()
+        for n in self.targets:
+            if n not in prepared:
+                if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
+                continue
+            _,v=prepared[n]
+            mode,path=specs[n]
+            self.paint_song_output(v,mode,images.get(path),self.slide_payload(row,head,body,bg,fg,n,index),row.get('rich_runs'))
+        self.song_live_ids=list(active)
+        monitors={n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()}
+        self.sync_song_live_monitors(monitors,active)
+        self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,index)
+        self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
+
     def go(self):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()
+        if row['kind']=='song':
+            return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
         if row['kind']=='combination':
+            self.song_live_ids=[]
             self.live_output_id=self.monitor_output
             self.refresh_monitor_formats()
             self.direction_monitor_layout('live',False)
@@ -1178,22 +1327,16 @@ class App(StudioUI):
                 path=presentation_pages(row)[sel[0]] if row['kind']=='presentation' else row['path']
                 image=self.combo_image({'path':path})
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
-        direction=self.image_direction(row,sel[0],'Beamer') if 'Beamer' in active else ''
-        directed_image=None
-        if direction not in ('',':lyrics:',':black:'):
-            try:directed_image=self.combo_image({'path':direction})
-            except Exception as e:self.status.set('Bildregie: '+str(e));return
         try:
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
+        self.song_live_ids=[]
         self.combo_session=None;self.stop_camera();self.stop_timer()
-        is_song=row['kind']=='song'
-        if not is_song:
-            self.live_output_id=self.monitor_output
-            self.refresh_monitor_formats()
-            self.direction_monitor_layout('live',False)
-            self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
+        self.live_output_id=self.monitor_output
+        self.refresh_monitor_formats()
+        self.direction_monitor_layout('live',False)
+        self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
@@ -1201,19 +1344,12 @@ class App(StudioUI):
                 continue
             w,v=prepared[n];w.update_idletasks()
             payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
-            output_image=directed_image if n=='Beamer' and directed_image is not None else image
-            blackout=n=='Beamer' and direction==':black:'
-            if blackout:v.clear()
-            elif output_image is not None:v.image_slide(output_image)
+            if image is not None:v.image_slide(image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
-            if n==self.monitor_output and not is_song:
-                if blackout:self.live.clear()
-                elif output_image is not None:self.live.image_slide(output_image)
+            if n==self.monitor_output:
+                if image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
-        if is_song:
-            self.sync_song_live_monitors(prepared,active)
-            self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':
             self.live_countdown_row=row
@@ -1227,6 +1363,7 @@ class App(StudioUI):
         if sel and sel[0]>0:
             index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
+        self.song_live_ids=[]
         self.combo_session=None;self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()

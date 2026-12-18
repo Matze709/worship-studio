@@ -62,6 +62,11 @@ class StudioFeatures(unittest.TestCase):
         a.monitor_output='Beamer'
         a.output_name.side_effect=lambda n:n
         a.same_live_content=app.App.same_live_content
+        a.copy_song_surface=app.App.copy_song_surface
+        a.show_monitor_choices=lambda *args:app.App.show_monitor_choices(a,*args)
+        a.direction_secondary={}
+        a.direction_monitor_choices={}
+        a.direction_selectors={'live':Mock()}
         payload=('', 'Liedtext','#101820','#ffffff','Arial',48,'song','')
         beamer=SimpleNamespace(mode='text',payload=payload,rich_runs=None)
         stage=SimpleNamespace(mode='text',payload=payload,rich_runs=None)
@@ -84,6 +89,15 @@ class StudioFeatures(unittest.TestCase):
         app.App.sync_song_live_monitors(a,{'Stage':prepared['Stage']},['Stage'])
         a.direction_monitor_layout.assert_called_with('live',False)
         a.live_monitor_title.set.assert_called_with('Live · Stage')
+        extra=SimpleNamespace(mode='text',payload=payload[:-1]+('Foyer',),rich_runs=None)
+        stage.payload=payload[:-1]+('Stage',)
+        prepared['output-extra']=(Mock(),extra)
+        app.App.sync_song_live_monitors(a,prepared,list(prepared))
+        self.assertEqual(a.direction_monitor_choices['live'][0],['Stage','output-extra'])
+        a.direction_panels={'live':(Mock(),Mock())}
+        app.App.change_secondary_monitor(a,'live',1)
+        self.assertEqual(a.direction_secondary['live'],'output-extra')
+        a.direction_panels['live'][1].text_slide.assert_called_with(*extra.payload,rich_runs=None)
     def test_plan_content_colors(self):
         from workspace_style import plan_row_colors
         for mode in ('light','dark'):

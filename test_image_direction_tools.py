@@ -17,3 +17,41 @@ class ImageDirectionTests(unittest.TestCase):
         self.assertEqual(effective_direction(mapping,5),':lyrics:')
         self.assertEqual(effective_direction(mapping,7),':black:')
         self.assertEqual(effective_direction(mapping,9),'/media/star.png')
+
+    def test_modes_legacy_and_new_outputs(self):
+        from image_direction_tools import direction_content, direction_active_outputs, output_mode
+        row={'kind':'song','image_direction':{'0':'/first.png','2':':lyrics:','4':':black:','5':'/second.png'}}
+        self.assertEqual(direction_content(row,1,'Beamer'),('image','/first.png'))
+        self.assertEqual(direction_content(row,1,'Stage'),('lyrics',''))
+        self.assertEqual(output_mode(row,'output-123'),'lyrics')
+        row['image_direction_outputs']={'Beamer':'both','Stage':'images','output-123':'none','output-456':'black'}
+        self.assertEqual(direction_content(row,1,'Beamer'),('both','/first.png'))
+        self.assertEqual(direction_content(row,2,'Beamer'),('lyrics',''))
+        self.assertEqual(direction_content(row,4,'Stage'),('black',''))
+        self.assertEqual(direction_content(row,5,'Stage'),('image','/second.png'))
+        self.assertEqual(direction_content(row,5,'output-456'),('black',''))
+        self.assertEqual(direction_content(row,5,'output-123'),('none',''))
+        self.assertEqual(direction_active_outputs(row,['Beamer','Stage','output-123','output-456']),['Beamer','Stage','output-456'])
+
+    def test_json_roundtrip_output_rename_and_undo(self):
+        import json, copy
+        from image_direction_tools import save_direction, direction_content, direction_enabled
+        from output_profiles import output_hint, load_outputs, new_output
+        row={'kind':'song','title':'Lied','image_direction':{'0':'/first.png','2':'/second.png'}}
+        profiles=load_outputs({})
+        extra=new_output('Foyer');profiles.append(extra)
+        previous=copy.deepcopy(row)
+        save_direction(row,True,row['image_direction'],{'Beamer':'black','Stage':'lyrics',extra['id']:'both'})
+        persisted=json.loads(json.dumps(row))
+        profiles[-1]['name']='Foyer neu'
+        self.assertEqual(persisted['image_direction'],previous['image_direction'])
+        self.assertEqual(direction_content(persisted,2,extra['id']),('both','/second.png'))
+        self.assertTrue(direction_enabled(persisted))
+        save_direction(persisted,False,{}, {})
+        self.assertFalse(direction_enabled(persisted))
+        self.assertEqual(direction_content(previous,0,'Beamer'),('image','/first.png'))
+        # A routing-only song is enabled without assigning any image.
+        save_direction(persisted,True,{}, {'Beamer':'none','Stage':'black',extra['id']:'none'})
+        self.assertTrue(direction_enabled(persisted))
+        self.assertEqual(direction_content(persisted,0,'Stage'),('black',''))
+        self.assertEqual(output_hint(persisted,profiles),'Nur Stage + Zusatz')

@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: Worship Studio 0.17.9 – Bildregie-Folienvorschau und ChurchTools-Liedbearbeitung
+run-name: Worship Studio 0.17.10 – Individuelle Bildregie und macOS Dock
 on:
   push:
     branches: [feature/license-management]
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -36,7 +36,7 @@ jobs:
       - run: python -m pip install -r requirements-build.txt
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
-        run: python -m compileall -q churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
+        run: python -m compileall -q churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py test_song_routing_integration.py test_macos_branding.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
       - name: Setup erstellen
@@ -52,7 +52,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-Setup-0.17.9-Windows-x64
+          name: Worship-Studio-Setup-0.17.10-Windows-x64
           path: release/*.exe
           if-no-files-found: error
           retention-days: 3
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.platform == 'all' && '["arm64","x86_64"]' || inputs.platform == 'x86_64' && '["x86_64"]' || '["arm64"]') }}
+        arch: ${{ fromJSON((github.event_name == 'push' || inputs.platform == 'all') && '["arm64","x86_64"]' || inputs.platform == 'x86_64' && '["x86_64"]' || '["arm64"]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
@@ -79,14 +79,14 @@ jobs:
       - run: python -m pip install -r requirements-build.txt
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
-        run: python -m compileall -q churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
+        run: python -m compileall -q churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py test_song_routing_integration.py test_macos_branding.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - name: App und DMG erstellen
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.icns --add-data 'assets/logo.png:assets' --add-data 'assets/app-icon.png:assets' --add-data 'assets/mac-app-icon.png:assets' --target-arch "$ARCH" --osx-bundle-identifier local.worshipstudio.prototype --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --hidden-import PIL.ImageTk app.py
           APP='dist/Worship Studio.app'
           # Explicitly register and verify the actual application icon resource.
           cp assets/WorshipStudio.icns "$APP/Contents/Resources/WorshipStudio.icns"
@@ -95,7 +95,7 @@ jobs:
           cmp assets/WorshipStudio.icns "$APP/Contents/Resources/WorshipStudio.icns"
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien lokal importieren' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.9' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.10' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -104,7 +104,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.9-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.10-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -114,7 +114,7 @@ jobs:
           hdiutil verify "$DMG"
       - uses: actions/upload-artifact@v6
         with:
-          name: Worship-Studio-0.17.9-macOS-${{ matrix.arch }}
+          name: Worship-Studio-0.17.10-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 3
@@ -135,9 +135,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.9-preview
+          tag=v0.17.10-preview
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Preview already exists; refusing to overwrite immutable version."
             exit 1
           fi
-          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.9 Preview" --notes "Bildregie mit Beamer-Vorschau pro Folie, optionaler ChurchTools-SNG-Upload, verbesserte PDF-Notenerkennung, Importbestätigung sowie eigene Bibel- und Countdown-Farben. Testversion."
+          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.10 Preview" --notes "Individuelle Bildregie pro Ausgabe, synchronisierte Liedvorschau und macOS-Dock-Korrekturen. Testversion."

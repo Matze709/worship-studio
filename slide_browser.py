@@ -10,27 +10,28 @@ from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
-from image_direction_tools import effective_direction
+from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode
 
 def grid_metrics(width, target, directed=False):
     cols=max(1,int((max(1,width)-12)/(target+12)))
     tile=max(1,(width-12*(cols+1))//cols)
     preview_height=max(62,round(max(1,tile-12)*9/16)+6)
-    return cols,tile,preview_height+42+(preview_height+44 if directed else 0)
+    count=2 if directed is True else int(directed or 0)
+    return cols,tile,(preview_height+44)*count+42 if count else preview_height+42
 
-def direction_tile_info(row,index):
-    """Same inheritance as the real Beamer output, including reset modes."""
+def direction_tile_info(row,index,output='Beamer'):
+    """Same inheritance and modes as the real output."""
     mapping=row.get('image_direction',{})
     value=effective_direction(mapping,index)
-    inherited=bool(value and not mapping.get(str(index)))
-    mode='black' if value==':black:' else 'lyrics' if value in ('',':lyrics:') else 'image'
-    return mode,value,inherited
+    mode,path=direction_content(dict(row,kind='song'),index,output)
+    image_capable=output_mode(row,output) in ('images','both')
+    inherited=bool(image_capable and value and not mapping.get(str(index)))
+    return mode,path or (value if image_capable and value in (':black:',':lyrics:') else ''),inherited
 
-def direction_tile_rects(x,y,tile,rh):
+def direction_tile_rects(x,y,tile,rh,count=2):
     bottom=y+rh-42
-    height=(bottom-y-44)/2
-    return ((x+6,y+25,max(1,tile-12),max(1,height-3)),
-            (x+6,y+25+height+22,max(1,tile-12),max(1,height-3)))
+    height=(bottom-y-22*count)/count
+    return tuple((x+6,y+25+i*(height+22),max(1,tile-12),max(1,height-3)) for i in range(count))
 
 def draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,font,tag):
     """Keep the section color and reserve a separate red LIVE label."""
@@ -115,11 +116,11 @@ class SlideBrowser(tk.Frame):
     def directed_row(self):
         idx=self.app.idx()
         row=self.app.rows[idx] if idx is not None and 0<=idx<len(self.app.rows) else None
-        return row if row and row.get('kind')=='song' and row.get('image_direction') else None
+        return row if row and direction_enabled(row) else None
     def see(self,index):
         self.native.see(index)
         if self.mode!='grid':return
-        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target,bool(self.directed_row()))
+        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target,len(self.app.output_profiles) if self.directed_row() else 0)
         total=max(1,math.ceil(self.native.size()/cols)*(rh+12)+12)
         top=12+(int(index)//cols)*(rh+12)
         cur=self.canvas.canvasy(0);height=self.canvas.winfo_height()
@@ -153,7 +154,7 @@ class SlideBrowser(tk.Frame):
         i=self._at(e)
         if i is not None and self._select(i):self.app.go()
     def _step(self,d,vertical):
-        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,bool(self.directed_row()))
+        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,len(self.app.output_profiles) if self.directed_row() else 0)
         sel=self.curselection()
         if self.native.size():self._select(max(0,min(self.native.size()-1,(sel[0] if sel else 0)+d*(cols if vertical else 1))))
         return 'break'
@@ -174,38 +175,45 @@ class SlideBrowser(tk.Frame):
     def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag):
         from PIL import Image,ImageOps
         c=self.canvas;p=self.p
-        stage,beamer=direction_tile_rects(x,y,tile,rh)
-        mode,value,inherited=direction_tile_info(row,i)
-        name='Schwarz' if mode=='black' else 'Liedtext'
-        if mode=='image':
-            try:name=self.app.media_title(Path(value))
-            except Exception:name=Path(value).name
-        label='Beamer · '+('wie zuvor · ' if inherited else '')+name
-        for rect,caption in ((stage,'Stagemonitor · Liedtext'),(beamer,label)):
+        profiles=self.app.output_profiles
+        selected=self.app.row_outputs(row)
+        rects=direction_tile_rects(x,y,tile,rh,len(profiles))
+        for profile,rect in zip(profiles,rects):
+            n=profile['id']
+            mode,value,inherited=direction_tile_info(row,i,n) if n in selected else ('none','',False)
+            name={'black':'Schwarz','lyrics':'Liedtext','none':'Keine Ausgabe'}.get(mode,'')
+            if mode in ('image','both'):
+                try:name=self.app.media_title(Path(value))
+                except Exception:name=Path(value).name
+                if mode=='both':name+=' + Liedtext'
+            caption=profile['name']+' · '+('wie zuvor · ' if inherited else '')+name
             rx,ry,rw,rh=rect
             c.create_text(rx+3,ry-10,anchor='w',text=ellipsis(caption,self.meta_font,rw-6),fill=p['ink'],font=self.meta_font,tags=tag)
             rounded(c,rx,ry,rx+rw,ry+rh,6,fill='#07070b',outline='',tags=tag)
-        def lyrics(rect,output):
             sx,sy,sw,sh=slide_rect(*rect)
-            payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
-            self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),tags=(tag,)))
-        lyrics(stage,'Stage')
-        if mode=='lyrics':lyrics(beamer,'Beamer')
-        elif mode=='image':
-            try:
-                path=Path(value)
-                stat=path.stat()
-                key=(str(path),stat.st_mtime_ns,stat.st_size,round(beamer[2]),round(beamer[3]))
-                if key not in self.direction_cache:
-                    with Image.open(path) as source:
-                        thumb=ImageOps.exif_transpose(source).convert('RGB')
-                        thumb.thumbnail((max(1,round(beamer[2])),max(1,round(beamer[3]))),Image.Resampling.LANCZOS)
-                    if len(self.direction_cache)>=128:self.direction_cache.clear()
-                    self.direction_cache[key]=thumb
-                self.draw_tile_image(self.direction_cache[key],slide_rect(*beamer),False,tag)
-            except Exception:
-                bx,by,bw,bh=beamer
-                c.create_text(bx+bw/2,by+bh/2,text='Bild fehlt',fill='#FFB6C1',font=self.meta_font,tags=tag)
+            if mode=='none':
+                c.create_text(sx+sw/2,sy+sh/2,text='Keine Ausgabe',fill=p['muted'],font=self.meta_font,tags=tag)
+                continue
+            if mode in ('image','both'):
+                try:
+                    path=Path(value)
+                    stat=path.stat()
+                    key=(str(path),stat.st_mtime_ns,stat.st_size,round(rw),round(rh),mode)
+                    if key not in self.direction_cache:
+                        with Image.open(path) as source:
+                            thumb=ImageOps.exif_transpose(source).convert('RGB')
+                            thumb.thumbnail((max(1,round(rw)),max(1,round(rh))),Image.Resampling.LANCZOS)
+                        if mode=='both':thumb=direction_background(thumb)
+                        if len(self.direction_cache)>=128:self.direction_cache.clear()
+                        self.direction_cache[key]=thumb
+                    self.draw_tile_image(self.direction_cache[key],(sx,sy,sw,sh),False,tag)
+                except Exception:
+                    c.create_text(sx+sw/2,sy+sh/2,text='Bild fehlt',fill='#FFB6C1',font=self.meta_font,tags=tag)
+                    continue
+            if mode in ('lyrics','both'):
+                payload=self.app.slide_payload(row,h,t,bg,fg,n,i)
+                if mode=='both':payload=(*payload[:3],'#FFFFFF',*payload[4:])
+                self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode!='both',tags=(tag,)))
     def render(self):
         self.pending=None
         p=self.p
@@ -218,7 +226,7 @@ class SlideBrowser(tk.Frame):
         c=self.canvas;c.delete('all')
         width=c.winfo_width()
         if width<45:return
-        directed=bool(self.directed_row())
+        directed=len(self.app.output_profiles) if self.directed_row() else 0
         cols,tile,rh=grid_metrics(width,self.target,directed)
         n=self.native.size()
         height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)

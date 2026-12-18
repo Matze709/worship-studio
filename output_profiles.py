@@ -35,7 +35,8 @@ def output_names(ids,profiles):
 
 def output_hint(row,profiles):
     if row.get('kind')=='heading' and not row.get('project',False):return ''
-    selected=selected_outputs(row,profiles)
+    from image_direction_tools import direction_active_outputs
+    selected=direction_active_outputs(row,selected_outputs(row,profiles))
     if not selected:return 'Keine Ausgabe'
     if len(selected)==len(profiles):return ''
     return 'Nur '+' + '.join(output_names(selected,profiles))
