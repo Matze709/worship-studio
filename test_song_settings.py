@@ -4,7 +4,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 from song_settings import (song_patch, song_settings, resolve_song_style, set_scope,
-                           song_payload, without_next_slide, style_diff, multiple_song_styles, song_line_warnings)
+                           song_payload, without_next_slide, style_diff, multiple_song_styles, song_line_warnings,
+                           overlay_text_color)
 from output_layouts import next_slide_text
 from output_profiles import load_outputs
 from app import App
@@ -80,6 +81,41 @@ class SongSettingsTests(unittest.TestCase):
         self.assertEqual(without_next_slide(b)[-1]['song_style']['weight'],'bold')
         self.assertEqual(b[-1]['song_style']['weight'],'bold')
 
+    def test_independent_lyric_and_preview_text_colors(self):
+        cfg={'song_settings':{'global':{'text_color':'#F5F5F5','next':{'color':'#AACC44'}},
+                              'outputs':{'Stage':{'next':{'color':'#FFCC00'}}}}}
+        beamer=payload(cfg);stage=payload(cfg,n='Stage')
+        self.assertEqual((beamer[3],beamer[-1]['layout']['color']),('#F5F5F5','#AACC44'))
+        self.assertEqual((stage[3],stage[-1]['layout']['color']),('#F5F5F5','#FFCC00'))
+        self.assertNotIn('song_style',stage[-1]) # a color-only edit must not change typography
+        row=copy.deepcopy(ROW)
+        row['song_settings']={'outputs':{'Stage':{'text_color':'#55EEAA'}}}
+        customized=payload(cfg,row,'Stage')
+        self.assertEqual((customized[3],customized[-1]['layout']['color']),('#55EEAA','#FFCC00'))
+        self.assertEqual(overlay_text_color(customized),'#55EEAA')
+        self.assertEqual(overlay_text_color(without_next_slide(customized)),'#55EEAA')
+        self.assertEqual(next_slide_text(without_next_slide(customized)[-1]),'')
+        final=payload(cfg,row,'Stage',2)
+        self.assertEqual(final[3],'#55EEAA')
+        self.assertEqual(overlay_text_color(final),'#55EEAA')
+        self.assertEqual(next_slide_text(final[-1]),'')
+        row['song_settings']['outputs']['Stage']['text_color']=''
+        default=payload(cfg,row,'Stage')
+        self.assertEqual((default[3],default[-1]['layout']['color']),('#FFFFFF','#FFCC00'))
+        self.assertEqual(overlay_text_color(default),'#FFFFFF')
+        self.assertEqual(song_patch({'text_color':'invalid','next':{'color':'#FFCC00'}}),{'next':{'color':'#FFCC00'}})
+        self.assertEqual(song_patch({'text_color':''}),{'text_color':''})
+
+    def test_directed_output_keeps_explicit_colors(self):
+        cfg={'song_settings':{'global':{'text_color':'#FFFFAA','next':{'color':'#AAFFBB'}}}}
+        p=payload(cfg)
+        view=Mock()
+        App.paint_song_output(Mock(),view,'both',None,p)
+        self.assertEqual(view.directed_slide.call_args.args[1],p)
+        legacy=payload()
+        App.paint_song_output(Mock(),view,'both',None,(*legacy[:3],'#123456',*legacy[4:]))
+        self.assertEqual(view.directed_slide.call_args.args[1][3],'#FFFFFF')
+
     def test_draft_does_not_mutate_live_payload(self):
         cfg={'song_settings':{'global':{'title':'always','size':60,'next':{'size':24}}}}
         live=payload(cfg);snapshot=copy.deepcopy(live)
@@ -120,7 +156,8 @@ class SongSettingsTests(unittest.TestCase):
         try:
             surface=mapped_surface(root)
             cfg={'song_settings':{'global':{'title':'always','section':'on','align':'left','weight':'bold','header_size':24,
-                                           'size':52,'shadow':True,'outline':True,'credits':'always','credit_size':12}}}
+                                           'size':52,'shadow':True,'outline':True,'credits':'always','credit_size':12,
+                                           'text_color':'#FFEEDD','next':{'color':'#AACC44'}}}}
             p=payload(cfg)
             surface.text_slide(*p);root.update()
             self.assertTrue(surface.find_withtag('song-credits'))
@@ -128,6 +165,10 @@ class SongSettingsTests(unittest.TestCase):
             self.assertTrue(surface.find_withtag('next-slide-preview'))
             body=next(it for it in surface.find_all() if surface.type(it)=='text' and surface.itemcget(it,'text')=='Erste Zeile' and 'song-text-effect' not in surface.gettags(it))
             self.assertEqual(surface.itemcget(body,'anchor'),'w')
+            self.assertEqual(surface.itemcget(body,'fill'),'#FFEEDD')
+            next_text=[it for it in surface.find_withtag('next-slide-preview') if surface.type(it)=='text']
+            self.assertTrue(next_text)
+            self.assertTrue(all(surface.itemcget(it,'fill')=='#AACC44' for it in next_text))
             font=tk.font.nametofont(surface.itemcget(body,'font'),root=root)
             self.assertEqual(font.cget('weight'),'bold')
             surface.text_slide(*payload(cfg,i=2));root.update()
@@ -163,6 +204,21 @@ class SongSettingsTests(unittest.TestCase):
             open_song_settings_dialog(a);w=windows[-1];root.update()
             combo(w,'Jede Folie').set('Erste Folie');button(w,'Abbrechen').invoke();root.update()
             self.assertEqual(a.save_song_settings.call_count,1)
+            open_song_settings_dialog(a);w=windows[-1];root.update()
+            def color_button(label):
+                widget=next(x for x in walk(w) if isinstance(x,ttk.Label) and x.cget('text')==label)
+                frame=widget.master.grid_slaves(row=widget.grid_info()['row'],column=1)[0]
+                return next(x for x in frame.winfo_children() if isinstance(x,ttk.Button))
+            with patch('song_settings_dialog.colorchooser.askcolor',return_value=((255,238,221),'#FFEEDD')):
+                color_button('Liedtextfarbe').invoke()
+            with patch('song_settings_dialog.colorchooser.askcolor',return_value=((170,204,68),'#AACC44')):
+                color_button('Vorschautextfarbe (nächste Folie)').invoke()
+            root.update()
+            other=color_button('Vorschautextfarbe')
+            self.assertEqual(w.getvar(other.cget('textvariable')),'#AACC44')
+            button(w,'Speichern').invoke();root.update()
+            self.assertEqual(a.save_song_settings.call_args.args[0],
+                             {'global':{'text_color':'#FFEEDD','next':{'color':'#AACC44'}}})
         finally:root.destroy()
 
 if __name__=='__main__':unittest.main()

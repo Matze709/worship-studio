@@ -805,9 +805,10 @@ class App(StudioUI):
         elif mode=='black':view.clear()
         elif mode=='image':view.image_slide(image)
         elif mode=='both':
-            # Keep the output-specific next-slide payload; use white lyrics
-            # over the dimmed image, regardless of the selected text theme.
-            view.directed_slide(image,(*payload[:3],'#FFFFFF',*payload[4:]),rich_runs=rich_runs)
+            # Keep the output-specific preview and explicit lyric color.
+            # Uncustomized lyrics retain the legacy white image overlay.
+            from song_settings import overlay_text_color
+            view.directed_slide(image,(*payload[:3],overlay_text_color(payload),*payload[4:]),rich_runs=rich_runs)
         else:view.text_slide(*payload,rich_runs=rich_runs)
 
     def configure_image_direction(self,row):

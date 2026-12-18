@@ -9,7 +9,7 @@ import re
 from output_layouts import next_slide_layout, next_slide_payload
 
 DEFAULT_SONG_STYLE = {
-    'title': 'never', 'section': 'inherit', 'font': '', 'size': 0,
+    'title': 'never', 'section': 'inherit', 'font': '', 'size': 0, 'text_color': '',
     'header_size': 16, 'weight': 'normal', 'align': 'center',
     'margin': 8.5, 'line_spacing': 100, 'fit': True,
     'shadow': False, 'outline': False, 'credits': 'never', 'credit_size': 14,
@@ -38,6 +38,8 @@ def song_patch(raw):
         if raw.get(key) in options:result[key]=raw[key]
     font=raw.get('font')
     if isinstance(font,str) and len(font)<=120 and '\n' not in font and '\r' not in font:result['font']=font
+    color=raw.get('text_color')
+    if isinstance(color,str) and (not color or re.fullmatch(r'#[0-9a-fA-F]{6}',color)):result['text_color']=color
     for key,(low,high) in RANGES.items():
         if key not in raw:continue
         value=raw[key]
@@ -151,20 +153,30 @@ def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legac
     footer=next_slide_payload(slides,index,style['next'])
     # Next-slide-only and line-warning-only edits must not change the rest of
     # the legacy type layout or add a meaningless footer to a final slide.
-    if any(k not in ('next','line_warning') for k in patch):
+    if any(k not in ('next','line_warning','text_color') for k in patch):
         render={key:style[key] for key in ('header_size','weight','align','margin','line_spacing','fit','shadow','outline','credit_size')}
         if _visible(style['credits'],index,len(slides)):
             render['credit_text']=song_credits(row)
         footer={**(footer if isinstance(footer,dict) else {}),'song_style':render}
-    return (' · '.join(heading),body,bg,fg,style['font'] or legacy_font,
+    if style['text_color']:
+        footer={**(footer if isinstance(footer,dict) else {}),'song_text_color':style['text_color']}
+    return (' · '.join(heading),body,bg,style['text_color'] or fg,style['font'] or legacy_font,
             style['size'] or legacy_size,'song',footer)
+
+def overlay_text_color(payload,fallback='#FFFFFF'):
+    """Respect explicit lyric colors; retain the legacy white overlay otherwise."""
+    footer=payload[-1]
+    if payload[6]=='song' and isinstance(footer,dict):
+        return footer.get('song_text_color') or fallback
+    return fallback
 
 def without_next_slide(payload):
     """Combination layouts deliberately omit the next-song-slide overlay."""
     footer=payload[-1]
-    if isinstance(footer,dict) and 'song_style' in footer:footer={'song_style':footer['song_style']}
+    if isinstance(footer,dict):
+        footer={k:footer[k] for k in ('song_style','song_text_color') if k in footer}
     else:footer=''
-    return (*payload[:-1],footer)
+    return (*payload[:-1],footer or '')
 
 def song_line_warnings(rows,cfg,profiles):
     """Warn about long source slides, without repaginating the plan or changing

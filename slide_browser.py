@@ -10,6 +10,7 @@ from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
+from song_settings import overlay_text_color
 from template_tools import template_pages, draw_template
 from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode, NO_IMAGE, DIRECTION_LABELS
 
@@ -223,7 +224,7 @@ class SlideBrowser(tk.Frame):
                     continue
             if mode in ('lyrics','both'):
                 payload=self.app.slide_payload(row,h,t,bg,fg,n,i)
-                if mode=='both':payload=(*payload[:3],'#FFFFFF',*payload[4:])
+                if mode=='both':payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
                 self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode!='both',tags=(tag,)))
     def render(self):
         # A direct render also consumes any previously queued redraw.
@@ -308,7 +309,7 @@ class SlideBrowser(tk.Frame):
                     # Combination output never uses a stage next-slide footer.
                     from song_settings import without_next_slide
                     payload=without_next_slide(payload)
-                    if row['layout']=='overlay':payload=(payload[0],payload[1],'#101820','#ffffff',*payload[4:])
+                    if row['layout']=='overlay':payload=(payload[0],payload[1],'#101820',overlay_text_color(payload,'#ffffff'),*payload[4:])
                     transparency=transparency_value(row.get('transparency',0)) if cover else 0
                     if image is not None:
                         overlay=None

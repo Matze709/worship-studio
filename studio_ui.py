@@ -16,6 +16,7 @@ from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
 from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size
+from song_settings import overlay_text_color
 from presentation_import import import_presentation, presentation_pages
 from template_tools import TEMPLATE_NAMES, template_pages, draw_template
 from template_dialogs import TemplateDialogs
@@ -195,7 +196,7 @@ class SlideSurface(tk.Canvas):
             self.create_rectangle(vx,vy,vx+ww,vy+hh,fill='#101820',outline='')
             self.combo_visual_rect=visual;self.combo_cover=cover;self.combo_text_rect=content
             payload=self.payload
-            if layout=='overlay':payload=(payload[0],payload[1],'#101820','#ffffff',*payload[4:])
+            if layout=='overlay':payload=(payload[0],payload[1],'#101820',overlay_text_color(payload,'#ffffff'),*payload[4:])
             self.combo_text_bg=payload[2]
             self.combo_placeholder=self.create_text(vx+ww/2,vy+hh/2,text='Kamera / Bild',fill='#a5a5bf',font=('TkDefaultFont',max(8,int(min(ww,hh)*.045))),width=max(10,ww-8))
             self.combo_image_item=self.create_image(vx+ww/2,vy+hh/2)

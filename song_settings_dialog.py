@@ -89,13 +89,22 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         ttk.Checkbutton(body,text=label,variable=v).grid(row=n,column=0,columnspan=2,sticky='w',pady=5)
     def hint(body,text):
         n=slot(body);ttk.Label(body,text=text,style='DialogMuted.TLabel',wraplength=295,justify='left').grid(row=n,column=0,columnspan=2,sticky='ew',pady=(4,9))
-    def color(body,key,label):
-        n=slot(body);v=tk.StringVar(master=w);fields[key]=v
-        ttk.Label(body,text=label).grid(row=n,column=0,sticky='w',pady=4,padx=(0,6))
+    def color(body,key,label,design=False):
+        n=slot(body)
+        if key not in fields:fields[key]=tk.StringVar(master=w)
+        v=fields[key]
+        ttk.Label(body,text=label,wraplength=180).grid(row=n,column=0,sticky='w',pady=4,padx=(0,6))
         def pick():
-            chosen=colorchooser.askcolor(color=v.get(),parent=w,title=label)[1]
+            chosen=colorchooser.askcolor(color=v.get() or app.fg.get(),parent=w,title=label)[1]
             if chosen:v.set(chosen)
-        ttk.Button(body,textvariable=v,command=pick).grid(row=n,column=1,sticky='ew',pady=4)
+        controls=ttk.Frame(body);controls.grid(row=n,column=1,sticky='ew',pady=4)
+        display=tk.StringVar(master=w,value=v.get() or 'Designfarbe')
+        v.trace_add('write',lambda *args:display.set(v.get() or 'Designfarbe'))
+        ttk.Button(controls,textvariable=display,command=pick).pack(side='left',fill='x',expand=True)
+        if design:
+            ttk.Button(controls,text='Design',command=lambda:v.set('')).pack(side='left',padx=(4,0))
+    color(sty,'text_color','Liedtextfarbe',design=True)
+    color(sty,'next.color','Vorschautextfarbe (nächste Folie)')
     choice(sty,'title','Liedtitel anzeigen',{'Nie':'never','Erste Folie':'first','Jede Folie':'always'})
     choice(sty,'section','Vers / Refrain anzeigen',{'Bildschirmstandard':'inherit','Ein':'on','Aus':'off'})
     font_options={'Standard (Design)':''}
@@ -116,7 +125,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     spin(nxt,'next.size','Schriftgröße',12,90)
     spin(nxt,'next.x','Horizontal (%)',0,100)
     spin(nxt,'next.y','Vertikal (%)',0,100)
-    color(nxt,'next.color','Schriftfarbe')
+    color(nxt,'next.color','Vorschautextfarbe')
     check(nxt,'next.background','Farbigen Hintergrund anzeigen')
     color(nxt,'next.background_color','Hintergrundfarbe')
     hint(nxt,'Die Vorschau erscheint nur auf Liedtext-Ausgaben und wenn eine weitere Folie folgt. Das Feld kann im Vorschau-Bild mit der Maus verschoben werden.')
@@ -143,8 +152,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
                 if not math.isfinite(number) or not lo<=number<=hi or (key=='size' and 0<number<18):
                     raise ValueError(f'Bitte einen gültigen Wert im Bereich {lo}–{hi} eingeben. Liedtextgröße: 0 oder mindestens 18.')
                 value=number/100 if key in ('next.x','next.y') else round(number,1) if key=='margin' else round(number)
-            elif key in ('next.color','next.background_color'):
-                if not re.fullmatch(r'#[0-9a-fA-F]{6}',value):raise ValueError('Bitte eine gültige Farbe auswählen.')
+            elif key in ('text_color','next.color','next.background_color'):
+                if not (key=='text_color' and value=='') and not re.fullmatch(r'#[0-9a-fA-F]{6}',value):
+                    raise ValueError('Bitte eine gültige Farbe auswählen.')
             if key.startswith('next.'):result['next'][key[5:]]=value
             else:result[key]=value
         return result
