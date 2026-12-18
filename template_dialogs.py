@@ -1,0 +1,187 @@
+"""Editors for reusable announcement templates."""
+import copy
+import tkinter as tk
+from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb
+from slide_layout import slide_rect
+from template_tools import (TEMPLATE_NAMES, MONTHS, COLORS, default_template, validate_template,
+                            template_row, template_pages, template_entry, draw_template, image_data)
+
+class TemplateDialogs:
+    def add_template(self,kind):
+        self.template_dialog(kind=kind)
+
+    def manage_templates(self):
+        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(560,320))
+        body=ttk.Frame(w,padding=18);body.pack(fill='both',expand=True)
+        for kind,name in TEMPLATE_NAMES.items():
+            line=ttk.Frame(body);line.pack(fill='x',pady=8)
+            ttk.Label(line,text=name).pack(side='left',expand=True,anchor='w')
+            ttk.Button(line,text='Bearbeiten …',command=lambda k=kind:(w.destroy(),self.template_dialog(kind=k,manage=True))).pack(side='right')
+            def reset(k=kind):
+                if not mb.askyesno('Vorlage zurücksetzen','Gespeicherte Standardvorlage zurücksetzen? Bestehende Ablaufpositionen bleiben unverändert.',parent=w):return
+                self.cfg.setdefault('templates',{}).pop(k,None);self.prefs()
+            ttk.Button(line,text='Zurücksetzen',command=reset).pack(side='right',padx=6)
+        ttk.Button(body,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e')
+
+    def template_dialog(self,row=None,kind=None,manage=False):
+        if row is not None:kind=row.get('template',{}).get('type')
+        try:
+            if row is not None:initial=validate_template(row['template'])
+            elif manage and kind in self.cfg.get('templates',{}):initial=validate_template(self.cfg['templates'][kind])
+            else:initial=default_template(kind,saved=self.cfg.get('templates',{}).get(kind))
+        except Exception as exc:mb.showerror('Vorlage',str(exc),parent=self.r);return
+        w=self.dialog_window(TEMPLATE_NAMES[kind]+' – '+('Standardvorlage' if manage else 'Vorlage bearbeiten'),
+                             'Einträge, Gestaltung und Vorschau direkt bearbeiten.',(1060,730))
+        body=ttk.Frame(w,padding=12);body.pack(fill='both',expand=True)
+        footer=ttk.Frame(body);footer.pack(side='bottom',fill='x',pady=(8,0))
+        panes=ttk.Panedwindow(body,orient='horizontal');panes.pack(fill='both',expand=True)
+        left=ttk.Notebook(panes);right=ttk.Frame(panes,padding=(10,0,0,0))
+        panes.add(left,weight=3);panes.add(right,weight=2)
+        content=ttk.Frame(left,padding=9);style=ttk.Frame(left,padding=9)
+        left.add(content,text='Inhalte');left.add(style,text='Gestaltung')
+        vars={key:tk.StringVar(master=w,value=initial.get(key,'')) for key in ('heading','subtitle','intro','month','week','verse','reference')}
+        single=tk.BooleanVar(master=w,value=initial['single']);entries=copy.deepcopy(initial['entries'])
+        colors=dict(initial['colors']);images={k:initial[k] for k in ('logo','illustration')}
+        error=tk.StringVar(master=w);page_label=tk.StringVar(master=w);page_index=0
+        ttk.Label(right,text='FOLIENVORSCHAU',style='DialogSection.TLabel').pack(anchor='w',pady=(4,6))
+        preview=tk.Canvas(right,bg='#07070b',width=360,height=204,highlightthickness=0);preview.pack(fill='both',expand=True)
+        nav=ttk.Frame(right);nav.pack(fill='x',pady=6)
+        ttk.Label(nav,textvariable=page_label).pack(side='left',expand=True)
+        ttk.Label(right,textvariable=error,foreground=self.ui_palette['red'],wraplength=310).pack(fill='x')
+        def draft():
+            data=dict(initial,**{k:v.get() for k,v in vars.items()})
+            data.update(entries=copy.deepcopy(entries),single=single.get(),colors=dict(colors),**images)
+            return validate_template(data)
+        def redraw(*args):
+            nonlocal page_index
+            preview.delete('all');preview.refs=[]
+            try:
+                pages=template_pages({'template':draft()})
+                page_index=max(0,min(page_index,len(pages)-1))
+                page_label.set(f'Folie {page_index+1} von {len(pages)}')
+                preview.refs=draw_template(preview,pages[page_index],slide_rect(0,0,preview.winfo_width(),preview.winfo_height()))
+                error.set('')
+            except Exception as exc:error.set(str(exc));page_label.set('–')
+        def step(delta):
+            nonlocal page_index
+            page_index+=delta;redraw()
+        ttk.Button(nav,text='‹',width=4,command=lambda:step(-1)).pack(side='left',padx=3)
+        ttk.Button(nav,text='›',width=4,command=lambda:step(1)).pack(side='left')
+        def field(parent,label,key,values=None,width=18):
+            line=ttk.Frame(parent);line.pack(fill='x',pady=2)
+            ttk.Label(line,text=label,width=13).pack(side='left')
+            item=ttk.Combobox(line,textvariable=vars[key],values=values,state='readonly',width=width) if values else ttk.Entry(line,textvariable=vars[key],width=width)
+            item.pack(side='left',fill='x',expand=True)
+        field(content,'Überschrift','heading')
+        if kind=='birthday':
+            field(content,'Monat','month',MONTHS);field(content,'Kalenderwoche','week',list(range(1,54)))
+            field(content,'Zusatztext','intro')
+        else:
+            field(content,'Untertitel','subtitle')
+            ttk.Checkbutton(content,text='Jedes Anliegen auf einer eigenen Folie',variable=single).pack(anchor='w',pady=5)
+        ttk.Label(content,text='EINTRÄGE',style='DialogSection.TLabel').pack(anchor='w',pady=(8,4))
+        table_frame=ttk.Frame(content);table_frame.pack(fill='both',expand=True)
+        columns=('date','text') if kind=='birthday' else ('text',)
+        table=ttk.Treeview(table_frame,columns=columns,show='headings',selectmode='browse',height=5)
+        if kind=='birthday':
+            table.heading('date',text='Datum');table.column('date',width=83,minwidth=60,stretch=False)
+        table.heading('text',text='Name' if kind=='birthday' else 'Gebetsanliegen');table.column('text',width=210,minwidth=90)
+        scrollbar=ttk.Scrollbar(table_frame,command=table.yview);scrollbar.pack(side='right',fill='y')
+        table.configure(yscrollcommand=scrollbar.set);table.pack(side='left',fill='both',expand=True)
+        def refresh(selected=None):
+            if kind=='birthday':
+                entries.sort(key=lambda e:(int(e['date'][3:5]),int(e['date'][:2]),e['text'].casefold()))
+            table.delete(*table.get_children())
+            for i,item in enumerate(entries):
+                table.insert('','end',iid=str(i),values=tuple(item[k] for k in columns))
+                if item is selected:table.selection_set(str(i));table.see(str(i))
+            redraw()
+        def choose():
+            selection=table.selection();return int(selection[0]) if selection else None
+        def entry_dialog(edit=False):
+            index=choose() if edit else None
+            if edit and index is None:return
+            old=entries[index] if index is not None else {}
+            child=self.dialog_window('Eintrag bearbeiten' if edit else 'Eintrag hinzufügen',size=(470,270),parent=w)
+            panel=ttk.Frame(child,padding=14);panel.pack(fill='both',expand=True)
+            date=tk.StringVar(master=child,value=old.get('date',''));value=tk.StringVar(master=child,value=old.get('text',''))
+            if kind=='birthday':
+                ttk.Label(panel,text='Geburtsdatum (TT.MM.)').pack(anchor='w')
+                ttk.Entry(panel,textvariable=date).pack(fill='x',pady=(2,6))
+            ttk.Label(panel,text='Name' if kind=='birthday' else 'Gebetsanliegen').pack(anchor='w')
+            entry=ttk.Entry(panel,textvariable=value);entry.pack(fill='x',pady=4)
+            warning=tk.StringVar(master=child);ttk.Label(panel,textvariable=warning,foreground=self.ui_palette['red'],wraplength=390).pack(anchor='w')
+            def save_entry(event=None):
+                try:item=template_entry(kind,date.get(),value.get())
+                except ValueError as exc:warning.set(str(exc));return
+                if index is None:entries.append(item)
+                else:entries[index]=item
+                child.destroy();refresh(item)
+            ttk.Button(panel,text='Übernehmen',style='Accent.TButton',command=save_entry).pack(side='right',pady=7)
+            ttk.Button(panel,text='Abbrechen',command=child.destroy).pack(side='right',padx=5)
+            child.bind('<Return>',save_entry);child.update_idletasks();child.grab_set();entry.focus_set()
+        def remove():
+            i=choose()
+            if i is not None:entries.pop(i);refresh()
+        def move(delta):
+            i=choose()
+            if i is not None and 0<=i+delta<len(entries):
+                item=entries.pop(i);entries.insert(i+delta,item);refresh(item)
+        actions=ttk.Frame(content);actions.pack(fill='x',pady=4)
+        ttk.Button(actions,text='Hinzufügen …',command=entry_dialog).pack(side='left')
+        ttk.Button(actions,text='Bearbeiten …',command=lambda:entry_dialog(True)).pack(side='left',padx=3)
+        ttk.Button(actions,text='Entfernen',command=remove).pack(side='left')
+        if kind=='prayer':
+            order=ttk.Frame(content);order.pack(fill='x')
+            ttk.Button(order,text='↑',width=4,command=lambda:move(-1)).pack(side='left')
+            ttk.Button(order,text='↓',width=4,command=lambda:move(1)).pack(side='left',padx=3)
+        table.bind('<Double-Button-1>',lambda e:entry_dialog(True))
+        # Style settings remain separate from weekly content.
+        field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
+        for key,label in [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]:
+            line=ttk.Frame(style);line.pack(fill='x',pady=2)
+            ttk.Label(line,text=label,width=15).pack(side='left')
+            swatch=tk.Label(line,bg=colors[key],width=4);swatch.pack(side='left',padx=6)
+            def pick(k=key,sw=swatch):
+                chosen=colorchooser.askcolor(color=colors[k],parent=w)[1]
+                if chosen:colors[k]=chosen;sw.configure(bg=chosen);redraw()
+            ttk.Button(line,text='Farbe …',command=pick).pack(side='left')
+        for key,label in [('logo','Gemeindelogo'),('illustration','Motiv')]:
+            line=ttk.Frame(style);line.pack(fill='x',pady=3)
+            ttk.Label(line,text=label,width=15).pack(side='left')
+            def image_pick(k=key):
+                path=fd.askopenfilename(parent=w,filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp *.gif')])
+                if not path:return
+                try:images[k]=image_data(path);redraw()
+                except Exception as exc:mb.showerror('Bild',str(exc),parent=w)
+            def image_clear(k=key):images[k]='';redraw()
+            ttk.Button(line,text='Auswählen …',command=image_pick).pack(side='left')
+            ttk.Button(line,text='Entfernen',command=image_clear).pack(side='left',padx=4)
+        def save_default(event=None,close=False):
+            try:value=draft()
+            except Exception as exc:error.set(str(exc));return
+            # Explicitly save the reusable data including entries, without modifying an existing plan row.
+            if not mb.askyesno('Standardvorlage speichern','Gestaltung UND aktuelle Einträge für zukünftige Abläufe speichern?',parent=w):return
+            self.cfg.setdefault('templates',{})[kind]=value;self.prefs()
+            self.status.set('Standardvorlage gespeichert')
+            if close:w.destroy()
+        def save():
+            try:value=template_row(draft(),row)
+            except Exception as exc:error.set(str(exc));return
+            if row is None:self.append(value)
+            else:
+                index=next((i for i,item in enumerate(self.rows) if item is row),None)
+                if index is None:error.set('Ablaufposition ist nicht mehr vorhanden.');return
+                if value!=row:
+                    self.record_undo('Vorlage geändert: '+row.get('title',''))
+                    row.clear();row.update(value);self.refresh(index)
+                self.status.set('Vorlage gespeichert · Live-Ausgabe unverändert')
+            w.destroy()
+        ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=4)
+        if manage:ttk.Button(footer,text='Standard speichern',style='Accent.TButton',command=lambda:save_default(close=True)).pack(side='right')
+        else:
+            ttk.Button(footer,text='Speichern' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',command=save).pack(side='right')
+            ttk.Button(footer,text='Als Standardvorlage speichern …',command=save_default).pack(side='left')
+        for var in vars.values():var.trace_add('write',redraw)
+        single.trace_add('write',redraw);preview.bind('<Configure>',redraw)
+        refresh()

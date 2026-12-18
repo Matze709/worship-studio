@@ -1,5 +1,5 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: "Worship Studio 0.17.12 – Bildregie: Bilder entfernen"
+run-name: "Worship Studio 0.17.13 – Editierbare Geburtstags- und Gebetsvorlagen"
 on:
   push:
     branches: [feature/license-management]

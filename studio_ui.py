@@ -17,13 +17,15 @@ from camera_tools import CameraTools
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
 from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size
 from presentation_import import import_presentation, presentation_pages
+from template_tools import TEMPLATE_NAMES, template_pages, draw_template
+from template_dialogs import TemplateDialogs
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
 BG='#101019'; PANEL='#191925'; WELL='#12121d'; RAISED='#26263a'
 EDGE='#34344a'; INK='#f4f3fc'; MUTED='#a5a5bf'; ACCENT='#795be8'; ACTIVE='#6548ca'
 GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
-KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT'}
+KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT','template':'VORLAGE'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
 def slide_heading(kind, override, default):
@@ -44,6 +46,8 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                 if not s.get('order') or any(not parts.get(key(k),'').strip() for k in s['order']):
                     raise ValueError('Liedabschnitt oder Text fehlt')
             elif kind=='presentation': presentation_pages(row)
+            elif kind=='template':
+                if not any(page['entries'] for page in template_pages(row)):raise ValueError('Vorlage enthält keine Einträge')
             elif kind=='combination': combination_slides(row,resolve_bible,key,format_timer)
             elif kind=='bible_reference': resolve_bible(row['reference'])
             elif kind=='image' and not Path(row.get('path','')).is_file(): raise ValueError('Bilddatei fehlt')
@@ -116,6 +120,8 @@ class SlideSurface(tk.Canvas):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
         self.mode='image';self.original=image;self.draw()
+    def template_slide(self,page):
+        self.mode='template';self.template_page=copy.deepcopy(page);self.original=None;self.rich_runs=None;self.draw()
     def directed_slide(self,image,payload,rich_runs=None):
         self.mode='directed';self.original=image;self.payload=payload
         self.rich_runs=copy.deepcopy(rich_runs);self.draw()
@@ -169,7 +175,7 @@ class SlideSurface(tk.Canvas):
         try:self.draw_content()
         finally:self.paint_clock()
     def draw_content(self):
-        self.delete('all');self.combo_image_item=None
+        self.delete('all');self.combo_image_item=None;self.template_refs=[]
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
         screen,content=self.viewport_rects()
@@ -180,6 +186,8 @@ class SlideSurface(tk.Canvas):
             self.create_rectangle(sx,sy,sx+sw,sy+sh,fill='#07070b',outline='')
         x,y,vw,vh=content
         self.slide_scale=vw/960
+        if self.mode=='template':
+            self.photo=None;self.template_refs=draw_template(self,self.template_page,content);return
         if self.mode=='combination':
             layout,ratio,reverse=self.combo_layout
             visual,content,cover=regions(layout,ratio,reverse,x,y,vw,vh)
@@ -211,14 +219,14 @@ class SlideSurface(tk.Canvas):
         self.render_fonts=draw_text_region(self,payload,x,y,vw,vh,self.slide_scale,self.rich_runs,draw_background)
 
 
-class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools):
+class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools, TemplateDialogs):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.apply_appearance_style()
         p=self.ui_palette
-        self.r.title('Worship Studio 0.17.12')
+        self.r.title('Worship Studio 0.17.13')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -244,7 +252,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.17.12  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.17.13  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         self.appearance_button=Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p)
         self.appearance_button.pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
@@ -265,9 +273,14 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         def menu_button(parent,label,items):
             button=ttk.Menubutton(parent,text=label)
             menu=tk.Menu(button,tearoff=False)
-            for name,fn in items:menu.add_command(label=name,command=fn)
+            for name,fn in items:
+                if isinstance(fn,list):
+                    submenu=tk.Menu(menu,tearoff=False)
+                    for subname,subfn in fn:submenu.add_command(label=subname,command=subfn)
+                    menu.add_cascade(label=name,menu=submenu)
+                else:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
@@ -428,6 +441,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         elif row.get('kind')=='bible_reference':
             if ';' in row['reference']:self.edit_bible_reference_text(row)
             else:self.edit_bible_passage(row)
+        elif row.get('kind')=='template':self.template_dialog(row=row)
         elif row.get('kind')=='note':self.note_editor(row)
         elif row.get('kind')=='countdown':self.add_countdown(row)
         elif row.get('kind')=='camera':self.camera_dialog(row)
@@ -533,7 +547,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.17.12',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.17.13',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 

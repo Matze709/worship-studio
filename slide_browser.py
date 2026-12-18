@@ -10,6 +10,7 @@ from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
+from template_tools import template_pages, draw_template
 from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode, NO_IMAGE, DIRECTION_LABELS
 
 def grid_metrics(width, target, directed=False):
@@ -253,6 +254,10 @@ class SlideBrowser(tk.Frame):
         if not hasattr(self,'direction_cache'):self.direction_cache={}
         if not directed:self.direction_cache.clear()
         image=None
+        templates=[]
+        if row and row.get('kind')=='template':
+            try:templates=template_pages(row)
+            except Exception:pass
         deck=row.get('pages',[]) if row and row.get('kind')=='presentation' else []
         deck_key=(id(row),tile,rh) if deck else None
         if getattr(self,'deck_key',None)!=deck_key:
@@ -278,7 +283,9 @@ class SlideBrowser(tk.Frame):
             sx,sy,sw,sh=slide_rect(x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
             scale=sw/960
             if row and not directed:
-                if row.get('kind')=='presentation':
+                if row.get('kind')=='template':
+                    if i<len(templates):self.rich_fonts.extend(draw_template(c,templates[i],(sx,sy,sw,sh),tags=(tag,)))
+                elif row.get('kind')=='presentation':
                     try:
                         if i not in self.deck_cache:
                             from PIL import Image,ImageTk

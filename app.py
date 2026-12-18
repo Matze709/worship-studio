@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.12 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.13 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -8,6 +8,7 @@ from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
 from combination_tools import combination_parts, combination_slides, migrate_combinations, release_combination
 from presentation_import import presentation_pages
+from template_tools import template_pages, template_slides
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
 from shortcuts import load_shortcuts, install_shortcuts
@@ -163,7 +164,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.17.12 – Testversion')
+        r.title('Worship Studio 0.17.13 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -214,7 +215,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -746,6 +747,7 @@ class App(StudioUI):
                 self.slides=[('',row['title'])]
             elif row['kind']=='combination':self.slides=combination_slides(row,self.resolve_bible,section_key,format_timer)
             elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
+            elif row['kind']=='template':self.slides=template_slides(row)
             elif row['kind']=='presentation':self.slides=[('',f'Folie {j+1}') for j,_ in enumerate(presentation_pages(row))]
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
             elif row['kind']=='image':
@@ -1017,6 +1019,7 @@ class App(StudioUI):
         if first.mode!=second.mode:return False
         if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
         if first.mode=='image':return first.original is second.original
+        if first.mode=='template':return first.template_page==second.template_page
         if first.mode=='directed':return first.original is second.original and first.payload==second.payload and first.rich_runs==second.rich_runs
         return False
 
@@ -1024,6 +1027,7 @@ class App(StudioUI):
     def copy_song_surface(target,source):
         target.set_output_clock(getattr(source,'output_clock',None))
         if source.mode=='image':target.image_slide(source.original)
+        elif source.mode=='template':target.template_slide(source.template_page)
         elif source.mode=='directed':target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
         elif source.mode=='combination':
             target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency)
@@ -1100,6 +1104,7 @@ class App(StudioUI):
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
+            elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
@@ -1336,7 +1341,12 @@ class App(StudioUI):
             self.direction_monitor_layout('live',False)
             return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
-        image=None
+        image=None;template_page=None
+        if row['kind']=='template':
+            try:
+                template_page=template_pages(row)[sel[0]]
+                if not template_page['entries']:raise ValueError('Vorlage enthält keine Einträge.')
+            except Exception as e:self.status.set(str(e));return
         if row['kind'] in ('image','presentation'):
             try:
                 path=presentation_pages(row)[sel[0]] if row['kind']=='presentation' else row['path']
@@ -1359,10 +1369,12 @@ class App(StudioUI):
                 continue
             w,v=prepared[n];w.update_idletasks()
             payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
-            if image is not None:v.image_slide(image)
+            if template_page is not None:v.template_slide(template_page)
+            elif image is not None:v.image_slide(image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
             if n==self.monitor_output:
-                if image is not None:self.live.image_slide(image)
+                if template_page is not None:self.live.template_slide(template_page)
+                elif image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)

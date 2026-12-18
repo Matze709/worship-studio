@@ -23,6 +23,7 @@ PLAN_COLORS={
         'song':('#E4EFFA','#CCE3FA','#204A74','#548AC0'),
         'image':('#E4F3E7','#CDEAD5','#245D39','#589669'),
         'presentation':('#FBE7D9','#F8D4BB','#854519','#C7793D'),
+        'template':('#E1F2F1','#C4E8E6','#135D60','#328F92'),
         'bible_reference':('#F3E3EE','#EBCDE1','#663650','#A85F8A'),
         'countdown':('#DDF3EF','#BFE7E0','#145A54','#42998E'),
         'event_attachments_heading':('#FFF2C4','#FBE39A','#654B08','#C4A02A'),
@@ -31,6 +32,7 @@ PLAN_COLORS={
         'song':('#253C55','#304F70','#D6E8FF','#84B5E5'),
         'image':('#233E32','#2D5240','#D0F0D8','#83BC91'),
         'presentation':('#513728','#69452D','#FFE1C5','#E7A06B'),
+        'template':('#174047','#25565B','#C8F4F2','#75CDCC'),
         'bible_reference':('#493043','#613B55','#F6D7EB','#D998BD'),
         'countdown':('#1B403D','#245751','#C8F4EB','#76C8B9'),
         'event_attachments_heading':('#443B20','#605027','#FFF0B4','#D9B74A'),
@@ -335,7 +337,7 @@ class PlanBrowser(tk.Frame):
             if getattr(self,'external_drop_slot',None) is not None:
                 c.create_rectangle(5,5,w-5,max(60,c.winfo_height()-5),outline=p['accent'],width=3,dash=(5,3))
             return
-        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination','presentation':'PowerPoint'}
+        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination','presentation':'PowerPoint','template':'Vorlage'}
         grouped=False
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=offsets[i];height=offsets[i+1]-y;selected=self.selected==i;hint=self.app.row_output_hint(row)

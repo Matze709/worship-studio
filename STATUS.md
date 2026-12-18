@@ -2,6 +2,9 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Neu in 0.17.13
+- Hinzufügen → Vorlagen: Geburtstage und Gebetsanliegen als eigenständig bearbeitbare Ablaufpositionen. Die ursprüngliche EFK-Gestaltung mit Logo und Geburtstagsmotiv aus der bereitgestellten Vorlage ist der Startpunkt; keine Personendaten aus der PowerPoint-Datei werden übernommen. Datum, Namen, Anliegen, Texte, Bibelvers, Farben, Logo und Motiv sind direkt editierbar. Geburtstage automatisch sortiert, bis zu fünf pro Folie; Gebetsanliegen drei pro Folie oder einzeln, manuell sortierbar. Gemeinsames 16:9-Layout für Editor, Kacheln, Vorschau und Live-Ausgabe; Medien sind im Ablauf eingebettet. Bestehende Bildschirmzuordnung und Rückgängig-Funktion bleiben nutzbar. Standardvorlagen können explizit mit Inhalten gespeichert oder zurückgesetzt werden, ohne bestehende Abläufe oder laufende Ausgaben zu ändern. Keine allgemeine PowerPoint-Bearbeitung. Installer bleibt manuell.
+
 ## Neu in 0.17.12
 - Bildregie: „Bild entfernen“ je Vers setzt einen expliziten Stopp der Bildvererbung. Bildausgaben werden schwarz, kombinierte Bild-/Textausgaben zeigen nur Liedtext einschließlich nächster Liedfolie. Nachfolgende Verse mit „Vorheriges Bild“ bleiben bildfrei bis zur nächsten Bildzuordnung. Andere direkt zugeordnete Verse und Bilddateien bleiben erhalten. Speichern und Rückgängig berücksichtigen den neuen Zustand. Installer weiterhin nur manuell.
 

@@ -310,6 +310,7 @@ class EditingTools:
             elif row.get('kind')=='bible_reference':
                 items.append(('Bearbeiten','Übersetzung wechseln …',lambda:self.bible_version_menu(row)))
                 items.append(('Bearbeiten','Bibelstelle bearbeiten …',self.edit_selected))
+            elif row.get('kind')=='template':items.append(('Bearbeiten','Vorlage bearbeiten …',lambda:self.template_dialog(row=row)))
             elif row.get('kind')=='note':items.append(('Bearbeiten','Text bearbeiten …',lambda:self.note_editor(row)))
             elif row.get('kind')=='countdown':items.append(('Bearbeiten','Countdown bearbeiten …',lambda:self.add_countdown(row)))
             elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
@@ -321,6 +322,8 @@ class EditingTools:
         items.extend([('Hinzufügen','Bild hinzufügen …',self.add_image),
                       ('Hinzufügen','Bild aus Medienbibliothek …',self.media_library),
                       ('Hinzufügen','PowerPoint-Import …',self.add_presentation),
+                      ('Hinzufügen','Geburtstagsvorlage …',lambda:self.add_template('birthday')),
+                      ('Hinzufügen','Gebetsanliegen …',lambda:self.add_template('prayer')),
                       ('Hinzufügen','Lied aus Bibliothek …',self.library),
                       ('Hinzufügen','Bibelstelle …',self.add_bible),
                       ('Hinzufügen','Text …',self.note),
