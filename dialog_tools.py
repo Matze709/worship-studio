@@ -53,7 +53,7 @@ class DialogTools:
     def bible_browser(self,books,row=None,parent=None):
         p=self.ui_palette
         embedded=parent is not None
-        w=parent if embedded else self.dialog_window('Bibelstelle bearbeiten' if row else 'Bibelstelle auswählen','Buch und Kapitel wählen, anschließend die gewünschten Verse mit der Maus markieren.',(1100,760))
+        w=parent if embedded else self.dialog_window('Bibelstelle bearbeiten' if row else 'Bibelstelle auswählen','Buch und Kapitel wählen, anschließend die gewünschten Verse mit der Maus markieren.',(990,720))
         if not embedded:w.minsize(680,480)
         initial=self.bible_editor_initial(row['reference']) if row else None
         top=ttk.Frame(w,padding=(0,3,0,3) if embedded else (18,12,18,8));top.pack(fill='x')
@@ -61,30 +61,35 @@ class DialogTools:
         version=tk.StringVar(master=w,value=self.version.get() if self.version.get() in versions else (versions[0] if versions else ''))
         if initial:version.set(initial[4])
         chapter=tk.StringVar(master=w);search=tk.StringVar(master=w)
-        # Give the translation picker the entire available width, independent
-        # of its label and the module-management button.
-        top.columnconfigure(0,weight=1)
-        ttk.Label(top,text='Übersetzung').grid(row=0,column=0,sticky='w')
+        # Preserve the compact original row; the selector grows only as
+        # much as the chosen name needs, within a modest width range.
+        top.columnconfigure(1,weight=1)
+        ttk.Label(top,text='Übersetzung').grid(row=0,column=0,sticky='w',padx=(0,8))
         if not embedded:
-            ttk.Button(top,text='Bibelmodule verwalten',command=lambda:(w.destroy(),self.modules())).grid(row=0,column=1,sticky='e')
-        trans=ttk.Combobox(top,textvariable=version,values=versions,state='readonly',width=1)
-        trans.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(4,0))
+            ttk.Button(top,text='Bibelmodule verwalten',command=lambda:(w.destroy(),self.modules())).grid(row=0,column=2,sticky='e',padx=(8,0))
+        trans=ttk.Combobox(top,textvariable=version,values=versions,state='readonly',width=28)
+        trans.grid(row=0,column=1,sticky='w')
         # Very long imported names can still exceed a small window. Show the
         # full name on wrapped lines only when the picker cannot fit it.
         full_name=ttk.Label(top,textvariable=version,style='DialogMuted.TLabel',justify='left')
-        full_name.grid(row=2,column=0,columnspan=2,sticky='ew',pady=(3,0))
+        full_name.grid(row=1,column=1,sticky='w',pady=(3,0))
         full_name.grid_remove()
         def fit_translation_name(*args):
+            font=tkfont.Font(root=w,font=trans.cget('font') or ttk.Style(w).lookup('TCombobox','font') or 'TkDefaultFont')
+            char_width=max(1,font.measure('0'))
+            text_width=font.measure(version.get())
+            desired=max(28,min(42,(text_width+char_width-1)//char_width+2))
+            if int(trans.cget('width'))!=desired:trans.configure(width=desired)
             width=trans.winfo_width()
             if width<=1:return
-            font=tkfont.Font(root=w,font=trans.cget('font') or ttk.Style(w).lookup('TCombobox','font') or 'TkDefaultFont')
-            if font.measure(version.get())+36>width:
+            if text_width+32>width:
                 full_name.configure(wraplength=max(1,width-8));full_name.grid()
             else:full_name.grid_remove()
         trans.bind('<Configure>',fit_translation_name,add='+')
         version.trace_add('write',fit_translation_name)
+        fit_translation_name()
         body=ttk.Frame(w,padding=0 if embedded else (18,0,18,0));body.pack(fill='both',expand=True)
-        body.columnconfigure(0,weight=0,minsize=85 if embedded else 190);body.columnconfigure(1,weight=1,minsize=120 if embedded else 340);body.rowconfigure(0,weight=1)
+        body.columnconfigure(0,weight=1,minsize=85 if embedded else 190);body.columnconfigure(1,weight=3,minsize=120 if embedded else 340);body.rowconfigure(0,weight=1)
         left=ttk.Frame(body,padding=(0,0,12,0));left.grid(row=0,column=0,sticky='nsew')
         ttk.Label(left,text='BÜCHER',style='DialogSection.TLabel').pack(anchor='w',pady=(4,6))
         ttk.Entry(left,textvariable=search).pack(fill='x',ipady=3,pady=(0,8))
@@ -100,7 +105,7 @@ class DialogTools:
         ttk.Label(bar,text='Kapitel').pack(side='left',padx=(0,8))
         chapters=ttk.Combobox(bar,textvariable=chapter,state='readonly',width=7);chapters.pack(side='right')
         versesframe=ttk.Frame(right);versesframe.pack(fill='both',expand=True)
-        view=tk.Text(versesframe,wrap='word',cursor='arrow',takefocus=True,padx=12,pady=6,spacing1=1,spacing2=0,spacing3=3,width=1,height=5 if embedded else 12,font=('TkDefaultFont',11 if embedded else 12),undo=False)
+        view=tk.Text(versesframe,wrap='word',cursor='arrow',takefocus=True,padx=12,pady=6,spacing1=1,spacing2=0,spacing3=3,height=5 if embedded else 12,font=('TkDefaultFont',11 if embedded else 12),undo=False)
         sb=ttk.Scrollbar(versesframe,command=view.yview);sb.pack(side='right',fill='y');view.pack(side='left',fill='both',expand=True)
         view.configure(yscrollcommand=sb.set,state='disabled')
         view.tag_configure('number',foreground=p['accent'],font=('TkDefaultFont',11,'bold'))
