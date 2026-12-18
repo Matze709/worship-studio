@@ -21,6 +21,7 @@ from presentation_import import import_presentation, presentation_pages
 from template_tools import TEMPLATE_NAMES, template_pages, draw_template
 from template_dialogs import TemplateDialogs
 from speech_bible_dialog import SpeechBibleTools
+from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -53,7 +54,9 @@ def check_plan(rows, resolve_bible, key, profiles=None):
             elif kind=='combination': combination_slides(row,resolve_bible,key,format_timer)
             elif kind=='bible_reference': resolve_bible(row['reference'])
             elif kind=='image' and not Path(row.get('path','')).is_file(): raise ValueError('Bilddatei fehlt')
-            elif kind=='countdown' and not 1<=int(row.get('seconds',0))<=86400: raise ValueError('Ungültige Timerdauer')
+            elif kind=='countdown':
+                if not 1<=int(row.get('seconds',0))<=86400:raise ValueError('Ungültige Timerdauer')
+                countdown_image(countdown_layout(row.get('countdown_layout')))
             elif kind=='media':
                 from media_library import validate_av
                 from media_playback import player_factory
@@ -122,6 +125,22 @@ class SlideSurface(tk.Canvas):
         self.bind('<Destroy>',self.cancel_clock,add='+')
     def text_slide(self,head,body,bg,fg,family='Arial',size=48,kind='song',footer='',rich_runs=None):
         self.mode='text';self.payload=(head,body,bg,fg,family,size,kind,footer);self.original=None;self.rich_runs=copy.deepcopy(rich_runs);self.draw()
+    def countdown_slide(self,body,bg,fg,family,layout,image=None):
+        layout=countdown_layout(layout)
+        # Keep the decoded image and canvas background between timer ticks.
+        same_background=(self.mode=='countdown' and self.original is image and self.payload[2]==bg
+                         and all(self.countdown_style[k]==layout[k] for k in ('image','fit','dim','background')))
+        same_text=(same_background and self.countdown_style==layout and self.payload[1:5]==(body,bg,fg,family))
+        self.mode='countdown';self.countdown_style=layout;self.original=image;self.rich_runs=None
+        self.payload=('',body,bg,fg,family,layout['size'],'countdown','')
+        if not same_background:self.draw()
+        elif not same_text and self.winfo_width()>=10 and self.winfo_height()>=10:
+            self.paint_countdown_text(self.viewport_rects()[1])
+            self.tag_raise('output-clock')
+    def paint_countdown_text(self,rect):
+        self.delete('countdown-text')
+        self.countdown_font=draw_countdown_text(self,self.payload[1],rect,self.countdown_style,
+                                               self.payload[3],self.payload[4],tags=('countdown-text',))
     def clear(self,placeholder=''):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
@@ -210,6 +229,10 @@ class SlideSurface(tk.Canvas):
             self.create_rectangle(sx,sy,sx+sw,sy+sh,fill='#07070b',outline='')
         x,y,vw,vh=content
         self.slide_scale=vw/960
+        if self.mode=='countdown':
+            self.photo=draw_countdown_background(self,content,self.countdown_style,self.payload[2],self.original,tags=('countdown-background',))
+            self.paint_countdown_text(content)
+            return
         if self.mode=='template':
             self.photo=None;self.template_refs=draw_template(self,self.template_page,content);return
         if self.mode=='combination':
@@ -713,48 +736,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             row['volume']=amount.get();row['loop']=repeat.get();self.refresh(i);w.destroy()
         ttk.Button(box,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='bottom',anchor='e')
     def add_countdown(self,row=None):
-        w=self.dialog_window('Countdown bearbeiten' if row is not None else 'Countdown hinzufügen','Timerdauer oder Zieluhrzeit auswählen.',(620,450))
-        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
-        original=row or {}
-        seconds=int(original.get('seconds',300))
-        mode=tk.StringVar(master=w,value='target' if original.get('end_time') else 'duration')
-        duration=tk.StringVar(master=w,value=f'{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}')
-        target=tk.StringVar(master=w,value=original.get('end_time') or '10:00')
-        def sync():
-            if mode.get() not in ('duration','target'):mode.set('duration')
-            d.configure(state='normal' if mode.get()=='duration' else 'disabled')
-            t.configure(state='normal' if mode.get()=='target' else 'disabled')
-        ttk.Checkbutton(f,text='Timer (hh:mm:ss)',variable=mode,onvalue='duration',offvalue='target',command=sync).pack(anchor='w')
-        d=ttk.Entry(f,textvariable=duration);d.pack(fill='x',pady=(6,16))
-        ttk.Checkbutton(f,text='Zieluhrzeit (hh:mm)',variable=mode,onvalue='target',offvalue='duration',command=sync).pack(anchor='w')
-        t=ttk.Entry(f,textvariable=target);t.pack(fill='x',pady=(6,16))
-        if row is not None:
-            ttk.Label(f,text='Eine neue Dauer beginnt beim nächsten Live-Anzeigen. Bei laufender Ausgabe kannst du die neue Zeit sofort übernehmen.',style='DialogMuted.TLabel',wraplength=510).pack(anchor='w',pady=(0,8))
-        def save():
-            try:
-                value=countdown_settings(row,mode.get(),duration.get(),target.get())
-                if row is None:self.append(value)
-                else:
-                    index=next((i for i,item in enumerate(self.rows) if item is row),None)
-                    if index is None:raise ValueError('Countdown ist nicht mehr im Ablauf vorhanden.')
-                    live=getattr(self,'live_countdown_row',None) is row
-                    restart=False
-                    if live:
-                        answer=mb.askyesnocancel('Countdown ist live','Neue Zeit sofort live übernehmen?\n\nJa: Countdown mit neuer Zeit starten.\nNein: Nur Ablauf ändern; laufende Ausgabe bleibt unverändert.',parent=w,default='no')
-                        if answer is None:return
-                        restart=answer
-                    self.record_undo('Countdown bearbeitet: '+row.get('title',''))
-                    self.rows[index]=value
-                    getattr(self,'countdown_deadlines',{}).pop(id(row),None)
-                    self.refresh(index)
-                    if restart:self.go()
-                    else:self.status.set('Countdown gespeichert · Live-Ausgabe unverändert')
-                w.destroy()
-            except ValueError as exc:mb.showerror('Countdown',str(exc),parent=w)
-        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=8)
-        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right')
-        ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=save).pack(side='right',padx=8)
-        sync();(t if mode.get()=='target' else d).focus_set()
+        from countdown_dialog import open_countdown_dialog
+        open_countdown_dialog(self,row)
 
     def countdown_deadline(self,row):
         import datetime
@@ -789,17 +772,20 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Button(w,text='Position öffnen',command=jump,style='Accent.TButton').pack(pady=(0,10))
 
     def stop_timer(self):
-        self.live_countdown_row=None
+        self.live_countdown_row=None;self.countdown_outputs=[]
         if self.timer_job is not None:self.r.after_cancel(self.timer_job);self.timer_job=None
 
-    def start_timer(self,seconds,active,bg,fg,deadline=None):
+    def start_timer(self,seconds,active,bg,fg,deadline=None,layout=None,image=None):
         if deadline is None:deadline=time.monotonic()+seconds
+        style=countdown_layout(layout);family=self.font.get();self.countdown_outputs=list(active)
         def tick():
             self.timer_job=None;n=max(0,deadline-time.monotonic());s=format_timer(n)
             for name in active:
                 if name in self.windows and self.windows[name][0].winfo_exists():
-                    self.windows[name][1].text_slide('',s,bg,fg,self.font.get(),92,'countdown')
-            if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.text_slide('',s,bg,fg,self.font.get(),92,'countdown')
+                    self.windows[name][1].countdown_slide(s,bg,fg,family,style,image)
+            monitor=getattr(self,'live_output_id',self.monitor_output)
+            if monitor in active and monitor in self.windows and self.windows[monitor][0].winfo_exists():
+                self.live.countdown_slide(s,bg,fg,family,style,image)
             if n>0:self.timer_job=self.r.after(200,tick)
         tick()
 

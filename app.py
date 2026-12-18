@@ -1,7 +1,7 @@
 """Worship Studio 0.17.15 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
-import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
+import json, re, sqlite3, sys, os, time, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key, missing_songs, normalize_song_sections, normalize_plan_songs, section_pages
 from plan_groups import insertion_index, move_entry, drag_entry
@@ -17,6 +17,7 @@ from image_direction_tools import direction_enabled, direction_content, directio
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
+from countdown_layout import countdown_layout, countdown_image
 
 HOME=Path.home()/'.worship-studio'
 BOOKS='1. Mose|2. Mose|3. Mose|4. Mose|5. Mose|Josua|Richter|Rut|1. Samuel|2. Samuel|1. Könige|2. Könige|1. Chronik|2. Chronik|Esra|Nehemia|Ester|Hiob|Psalm|Sprüche|Prediger|Hohelied|Jesaja|Jeremia|Klagelieder|Hesekiel|Daniel|Hosea|Joel|Amos|Obadja|Jona|Micha|Nahum|Habakuk|Zefanja|Haggai|Sacharja|Maleachi|Matthäus|Markus|Lukas|Johannes|Apostelgeschichte|Römer|1. Korinther|2. Korinther|Galater|Epheser|Philipper|Kolosser|1. Thessalonicher|2. Thessalonicher|1. Timotheus|2. Timotheus|Titus|Philemon|Hebräer|Jakobus|1. Petrus|2. Petrus|1. Johannes|2. Johannes|3. Johannes|Judas|Offenbarung'.split('|')
@@ -90,6 +91,7 @@ class App(StudioUI):
     data_home=HOME
     bible_books=tuple(BOOKS)
     theme_names=tuple(THEMES)
+    theme_colors=THEMES
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
     def bible_editor_initial(self,ref):
@@ -1054,6 +1056,7 @@ class App(StudioUI):
         if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
         if first.mode=='image':return first.original is second.original
         if first.mode=='template':return first.template_page==second.template_page
+        if first.mode=='countdown':return first.original is second.original and first.payload==second.payload and first.countdown_style==second.countdown_style
         if first.mode=='directed':return first.original is second.original and first.payload==second.payload and first.rich_runs==second.rich_runs
         return False
 
@@ -1062,6 +1065,7 @@ class App(StudioUI):
         target.set_output_clock(getattr(source,'output_clock',None))
         if source.mode=='image':target.image_slide(source.original)
         elif source.mode=='template':target.template_slide(source.template_page)
+        elif source.mode=='countdown':target.countdown_slide(source.payload[1],*source.payload[2:5],source.countdown_style,source.original)
         elif source.mode=='directed':target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
         elif source.mode=='combination':
             target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency,footer=source.payload[-1])
@@ -1142,6 +1146,9 @@ class App(StudioUI):
             elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
+            elif row['kind']=='countdown':
+                style=countdown_layout(row.get('countdown_layout'))
+                self.preview.countdown_slide(t,bg,fg,self.font.get(),style,countdown_image(style))
             elif row['kind']=='media':
                 from media_library import poster
                 image=poster(row['path'])
@@ -1190,6 +1197,17 @@ class App(StudioUI):
                 self.direction_monitor_layout('live',False)
                 self.refresh_monitor_formats()
                 self.live.set_output_clock(None);self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+        elif getattr(self,'live_countdown_row',None) is not None:
+            remaining=[key for key in getattr(self,'countdown_outputs',[]) if key in self.windows and self.windows[key][0].winfo_exists()]
+            if not remaining:
+                self.stop_timer();self.live_output_id=self.monitor_output
+                self.refresh_monitor_formats();self.live.set_output_clock(None);self.live.clear()
+                self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+            elif n==self.live_output_id:
+                self.live_output_id=self.monitor_output if self.monitor_output in remaining else remaining[0]
+                self.refresh_monitor_formats()
+                self.copy_song_surface(self.live,self.windows[self.live_output_id][1])
+                self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
         elif n==(getattr(self,'live_output_id',None) or self.monitor_output):
             self.live_output_id=self.monitor_output
             self.refresh_monitor_formats()
@@ -1475,7 +1493,11 @@ class App(StudioUI):
             self.direction_monitor_layout('live',False)
             return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
-        image=None;template_page=None
+        image=None;template_page=None;timer_style=None
+        if row['kind']=='countdown':
+            try:
+                timer_style=countdown_layout(row.get('countdown_layout'));image=countdown_image(timer_style)
+            except Exception as e:self.status.set(str(e));return
         if row['kind']=='template':
             try:
                 template_page=template_pages(row)[sel[0]]
@@ -1488,33 +1510,37 @@ class App(StudioUI):
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
         try:
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            if timer_style is not None:deadline=self.countdown_deadline(row)
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
-        self.live_output_id=self.monitor_output
+        self.live_output_id=(self.monitor_output if self.monitor_output in active else active[0]) if timer_style is not None else self.monitor_output
         self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
-        self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
+        if timer_style is not None:self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
+        self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in self.windows else None)
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
-                if n==self.monitor_output and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
+                if n==self.live_output_id and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
             w,v=prepared[n];w.update_idletasks()
             payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
-            if template_page is not None:v.template_slide(template_page)
+            if timer_style is not None:v.countdown_slide(format_timer(max(0,deadline-time.monotonic())),bg,fg,self.font.get(),timer_style,image)
+            elif template_page is not None:v.template_slide(template_page)
             elif image is not None:v.image_slide(image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
-            if n==self.monitor_output:
-                if template_page is not None:self.live.template_slide(template_page)
+            if n==self.live_output_id:
+                if timer_style is not None:self.live.countdown_slide(format_timer(max(0,deadline-time.monotonic())),bg,fg,self.font.get(),timer_style,image)
+                elif template_page is not None:self.live.template_slide(template_page)
                 elif image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':
             self.live_countdown_row=row
-            self.start_timer(int(row['seconds']),active,bg,fg,deadline=self.countdown_deadline(row))
+            self.start_timer(int(row['seconds']),active,bg,fg,deadline=deadline,layout=timer_style,image=image)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         sel=self.parts.curselection()

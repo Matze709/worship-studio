@@ -12,6 +12,7 @@ from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
 from song_settings import overlay_text_color
 from template_tools import template_pages, draw_template
+from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
 from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode, NO_IMAGE, DIRECTION_LABELS
 
 def grid_metrics(width, target, directed=False):
@@ -269,6 +270,9 @@ class SlideBrowser(tk.Frame):
             if visual.get('kind')=='image':
                 try:image=self.app.combo_image(visual)
                 except Exception:pass
+            elif visual.get('kind')=='countdown':
+                try:image=countdown_image(countdown_layout(visual.get('countdown_layout')))
+                except ValueError:pass
             elif visual.get('kind')=='media':
                 from media_library import poster
                 try:
@@ -304,6 +308,12 @@ class SlideBrowser(tk.Frame):
                         c.create_image(sx+sw/2,sy+sh/2,image=photo,tags=tag)
                     except Exception:
                         c.create_text(sx+sw/2,sy+sh/2,text='Folie fehlt',fill=p['red'],tags=tag)
+                elif row.get('kind')=='countdown':
+                    style=countdown_layout(row.get('countdown_layout'))
+                    photo=draw_countdown_background(c,(sx,sy,sw,sh),style,bg,image,tags=(tag,))
+                    if photo is not None:self.tile_photos.append(photo)
+                    font=draw_countdown_text(c,t,(sx,sy,sw,sh),style,fg,self.app.font.get(),tags=(tag,))
+                    if font is not None:self.rich_fonts.append(font)
                 elif row.get('kind') in ('image','media') and image is not None:
                     self.draw_tile_image(image,(sx,sy,sw,sh),False,tag)
                 elif row.get('kind')=='combination':
