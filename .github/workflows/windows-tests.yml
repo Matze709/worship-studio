@@ -1,5 +1,5 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: "${{ github.ref_name == 'feature/song-settings' && 'Worship Studio – Originalgetreue Geburtstagsvorlage' || 'Worship Studio 0.17.14 – Editierbarer Wochenplan' }}"
+run-name: "${{ github.ref_name == 'feature/song-settings' && 'Worship Studio – Lokaler Bibel-Assistent' || 'Worship Studio 0.17.14 – Editierbarer Wochenplan' }}"
 on:
   push:
     branches: [feature/license-management, feature/song-settings]
@@ -20,6 +20,7 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
+      - run: python -c "import faster_whisper, sounddevice, ctranslate2, onnxruntime; assert 'int8' in ctranslate2.get_supported_compute_types('cpu')"
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
         run: python -m compileall -q .

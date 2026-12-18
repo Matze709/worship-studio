@@ -307,7 +307,8 @@ class DisplayTools:
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
-                ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules)]),
+                ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
+                ('▤','Bibel-Assistent','Gesprochene Bibelstellen lokal erkennen und vorschlagen.',self.speech_bible_dialog)]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings)]),
             ('Lizenz & Info',[

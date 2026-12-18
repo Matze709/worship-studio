@@ -20,6 +20,7 @@ from song_settings import overlay_text_color
 from presentation_import import import_presentation, presentation_pages
 from template_tools import TEMPLATE_NAMES, template_pages, draw_template
 from template_dialogs import TemplateDialogs
+from speech_bible_dialog import SpeechBibleTools
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -246,7 +247,7 @@ class SlideSurface(tk.Canvas):
         self.render_fonts=draw_text_region(self,payload,x,y,vw,vh,self.slide_scale,self.rich_runs,draw_background)
 
 
-class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools, TemplateDialogs):
+class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools, TemplateDialogs, SpeechBibleTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
@@ -307,7 +308,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     menu.add_cascade(label=name,menu=submenu)
                 else:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bibel-Assistent (Sprache) …',self.speech_bible_dialog),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')

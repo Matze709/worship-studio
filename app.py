@@ -88,6 +88,7 @@ def atomic(p,data):
     q=p.with_suffix('.tmp'); q.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8'); q.replace(p)
 class App(StudioUI):
     data_home=HOME
+    bible_books=tuple(BOOKS)
     theme_names=tuple(THEMES)
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
@@ -2064,6 +2065,7 @@ class App(StudioUI):
                 return False
             self.stop_media()
             self.stop_camera()
+            self.stop_speech_bible()
             self.stop_timer()
             for name in ('display_watch_job','countdown_preview_job','reopen_job'):
                 job=getattr(self,name,None)
