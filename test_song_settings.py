@@ -44,7 +44,8 @@ class SongSettingsTests(unittest.TestCase):
         self.assertEqual(resolve_song_style(cfg,row,'Beamer')['size'],58)
         stage=resolve_song_style(cfg,row,'Stage')
         self.assertEqual((stage['size'],stage['header_size']),(64,26))
-        self.assertEqual((stage['next']['size'],stage['next']['enabled'],stage['next']['full_text']),(25,False,True))
+        self.assertEqual((stage['next']['size'],stage['next']['enabled']),(25,False))
+        self.assertNotIn('full_text',stage['next'])
         # Editable output name has no bearing on the stable ID.
         self.assertTrue(multiple_song_styles(cfg,row,[{'id':'Beamer','name':'Gemeindesaal'},{'id':'Stage','name':'Bühne'}]))
         self.assertEqual(resolve_song_style(cfg,{},'Stage')['size'],70)
@@ -75,7 +76,7 @@ class SongSettingsTests(unittest.TestCase):
         cfg={'song_settings':{'global':{'weight':'bold','next':{'enabled':False}},'outputs':{'Stage':{'next':{'enabled':True,'full_text':True,'size':29}}}}}
         a=payload(cfg,n='Beamer');b=payload(cfg,n='Stage')
         self.assertEqual(next_slide_text(a[-1]),'')
-        self.assertIn('Nächste Zeile\nWeiter',next_slide_text(b[-1]))
+        self.assertEqual(next_slide_text(b[-1]),'Nächste Zeile')
         self.assertEqual(b[-1]['layout']['size'],29)
         self.assertEqual(next_slide_text(without_next_slide(b)[-1]),'')
         self.assertEqual(without_next_slide(b)[-1]['song_style']['weight'],'bold')
@@ -168,6 +169,7 @@ class SongSettingsTests(unittest.TestCase):
             self.assertEqual(surface.itemcget(body,'fill'),'#FFEEDD')
             next_text=[it for it in surface.find_withtag('next-slide-preview') if surface.type(it)=='text']
             self.assertTrue(next_text)
+            self.assertEqual([surface.itemcget(it,'text') for it in next_text],['Nächste Zeile'])
             self.assertTrue(all(surface.itemcget(it,'fill')=='#AACC44' for it in next_text))
             font=tk.font.nametofont(surface.itemcget(body,'font'),root=root)
             self.assertEqual(font.cget('weight'),'bold')
@@ -219,6 +221,24 @@ class SongSettingsTests(unittest.TestCase):
             button(w,'Speichern').invoke();root.update()
             self.assertEqual(a.save_song_settings.call_args.args[0],
                              {'global':{'text_color':'#FFEEDD','next':{'color':'#AACC44'}}})
+            # The next-slide controls expose one clear visibility toggle,
+            # never a choice between first line and full text.
+            a.cfg={'song_settings':{'global':{'next':{'full_text':True}}}}
+            open_song_settings_dialog(a,tab='next');w=windows[-1];root.update()
+            toggles=[x for x in walk(w) if isinstance(x,ttk.Checkbutton) and x.cget('text')=='Vorschau der nächsten Folie anzeigen']
+            self.assertEqual(len(toggles),1)
+            self.assertFalse(any(isinstance(x,ttk.Combobox) and 'Ganze Folie' in x.cget('values') for x in walk(w)))
+            canvas=next(x for x in walk(w) if isinstance(x,tk.Canvas) and x.find_withtag('next-slide-preview'))
+            def preview_text():
+                return [canvas.itemcget(i,'text') for i in canvas.find_withtag('next-slide-preview') if canvas.type(i)=='text']
+            self.assertEqual(preview_text(),['Nächste Textzeile'])
+            toggles[0].invoke();root.update()
+            self.assertEqual(preview_text(),[])
+            toggles[0].invoke();root.update()
+            self.assertEqual(preview_text(),['Nächste Textzeile'])
+            toggles[0].invoke();root.update()
+            button(w,'Speichern').invoke();root.update()
+            self.assertEqual(a.save_song_settings.call_args.args[0],{'global':{'next':{'enabled':False}}})
         finally:root.destroy()
 
 if __name__=='__main__':unittest.main()

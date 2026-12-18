@@ -51,7 +51,7 @@ def song_patch(raw):
     nxt=raw.get('next')
     if isinstance(nxt,dict):
         clean={}
-        for k in ('enabled','background','full_text'):
+        for k in ('enabled','background'):
             if type(nxt.get(k)) is bool:clean[k]=nxt[k]
         for k,lo,hi in [('x',0,1),('y',0,1),('size',12,90)]:
             value=nxt.get(k)

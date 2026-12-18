@@ -38,10 +38,16 @@ class OutputLayoutTests(unittest.TestCase):
         layout=next_slide_layout({'x':.25,'y':.8,'size':36,'color':'#FFCC00','background':True,'background_color':'#123456'})
         self.assertEqual(next_slide_layout(json.loads(json.dumps(layout))),layout)
         footer=next_slide_payload(slides,0,layout)
-        self.assertEqual(next_slide_text(footer),'ALS NÄCHSTES · Refrain\nErste Zeile')
-        self.assertEqual(next_slide_text(dict(footer,layout=dict(layout,full_text=True))),'ALS NÄCHSTES · Refrain\nErste Zeile\nZweite Zeile')
+        self.assertEqual(next_slide_text(footer),'Erste Zeile')
+        self.assertEqual(footer['body'],'Erste Zeile')
+        self.assertNotIn('heading',footer)
+        legacy=dict(heading='Refrain',body='\n  Erste Zeile\nZweite Zeile',layout=dict(layout,full_text=True))
+        self.assertEqual(next_slide_text(legacy),'Erste Zeile')
+        self.assertNotIn('full_text',next_slide_layout({'full_text':True}))
         self.assertEqual(next_slide_text(dict(footer,layout=dict(layout,enabled=False))),'')
         self.assertEqual(next_slide_payload(slides,1,layout),'')
+        self.assertEqual(next_slide_payload([('Vers 1','Jetzt'),('Vers 2','\n ')],0,layout),'')
+        self.assertEqual(next_slide_text({'heading':'Vers 2','body':'\n '}),'')
         self.assertEqual(next_slide_layout({'x':-1,'y':2,'size':999,'color':'bad'})['size'],90)
     def test_next_slide_payload_same_for_all_outputs(self):
         from unittest.mock import Mock
@@ -67,12 +73,21 @@ class OutputLayoutTests(unittest.TestCase):
         try:
             from gui_test_tools import mapped_surface
             surface=mapped_surface(root)
-            slides=[('Vers 1','Aktuell'),('Vers 2','Weiter')]
+            slides=[('Vers 1','Aktuell'),('Vers 2','Weiter\nNoch eine Zeile')]
             footer=next_slide_payload(slides,0,{'background':True,'background_color':'#123456'})
             surface.text_slide('Vers 1','Aktuell','#000000','#FFFFFF',footer=footer)
             items=surface.find_withtag('next-slide-preview')
             self.assertTrue(items)
             self.assertEqual(surface.itemcget(items[0],'fill'),'#123456')
+            self.assertEqual([surface.itemcget(i,'text') for i in items if surface.type(i)=='text'],['Weiter'])
+            # Long source lines still occupy only one visual line.
+            long_line='Eine längere Textzeile '*15
+            long_footer=next_slide_payload([('Vers 1','Aktuell'),('Vers 2',long_line+'\nNicht anzeigen')],0,{'size':90})
+            surface.text_slide('Vers 1','Aktuell','#000000','#FFFFFF',footer=long_footer)
+            lines=[surface.itemcget(i,'text') for i in surface.find_withtag('next-slide-preview') if surface.type(i)=='text']
+            self.assertEqual(len(lines),1)
+            self.assertNotIn('Nicht anzeigen',lines[0])
+            self.assertTrue(long_line.startswith(lines[0].removesuffix('…')))
             surface.text_slide('Vers 1','Aktuell','#000000','#FFFFFF',footer=dict(footer,layout={'enabled':False}))
             self.assertFalse(surface.find_withtag('next-slide-preview'))
             surface.clear()

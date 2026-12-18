@@ -88,16 +88,23 @@ def next_slide_box(canvas,footer,family,width,height):
     px=max(7,round(layout['size']*factor))
     pad=max(4,round(10*factor))
     max_width=max(10,width*.86-2*pad)
-    lines,px,lh=fit_body(canvas,text,family,px,max_width,max(7,height*.48-2*pad))
+    # Keep one visual line at the shared reference resolution. Fit long
+    # source lines without increasing the configured font size; truncate only
+    # if even the minimum supported size cannot fit the available width.
+    text=normalize_text(text)
     font=tkfont.Font(root=canvas,family=family,size=-px)
-    max_lines=max(1,int((height*.48-2*pad)/max(1,lh)))
-    if len(lines)>max_lines:
-        lines=lines[:max_lines]
-        line=lines[-1]
-        while line and font.measure(line+'…')>max_width:line=line[:-1]
-        lines[-1]=line+'…'
-    bw=min(width,max(font.measure(line) for line in lines)+2*pad)
-    bh=min(height,len(lines)*lh+2*pad)
+    while px>7 and font.measure(text)>max_width:
+        px-=1;font.configure(size=-px)
+    if font.measure(text)>max_width:
+        lo,hi=0,len(text)
+        while lo<hi:
+            mid=(lo+hi+1)//2
+            if font.measure(text[:mid]+'…')<=max_width:lo=mid
+            else:hi=mid-1
+        text=text[:lo].rstrip()+'…'
+    lines=[text];lh=font.metrics('linespace')
+    bw=min(width,font.measure(text)+2*pad)
+    bh=min(height,lh+2*pad)
     cx,cy=clock_position(layout,(0,0,width,height),bw,bh)
     return dict(x=cx-bw/2,y=cy-bh/2,w=bw,h=bh,px=px,lh=lh,pad=pad,lines=lines,layout=layout)
 

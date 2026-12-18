@@ -64,12 +64,12 @@ def draw_clock(canvas,layout,rect,now=None):
     canvas._output_clock_font=font
     canvas.tag_raise('output-clock')
 
-DEFAULT_NEXT_SLIDE={'enabled':True,'x':0.5,'y':0.86,'size':20,'color':'#FFFFFF','background':False,'background_color':'#263F4B','full_text':False}
+DEFAULT_NEXT_SLIDE={'enabled':True,'x':0.5,'y':0.86,'size':20,'color':'#FFFFFF','background':False,'background_color':'#263F4B'}
 
 def next_slide_layout(raw=None):
     raw=raw if isinstance(raw,dict) else {}
     result=dict(DEFAULT_NEXT_SLIDE)
-    for k in ('enabled','background','full_text'):
+    for k in ('enabled','background'):
         result[k]=raw.get(k,result[k]) is True
     for k in ('x','y','size'):
         try:
@@ -82,19 +82,21 @@ def next_slide_layout(raw=None):
         if isinstance(v,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',v):result[k]=v
     return result
 
+def _first_preview_line(body):
+    """Use only the first non-empty lyric line, never a section label."""
+    return next((line.strip() for line in str(body or '').splitlines() if line.strip()),'')
+
 def next_slide_payload(slides,index,layout):
     if not 0<=index<len(slides)-1:return ''
-    head,body=slides[index+1]
-    return {'heading':head,'body':body,'layout':next_slide_layout(layout)}
+    text=_first_preview_line(slides[index+1][1])
+    if not text:return ''
+    return {'body':text,'layout':next_slide_layout(layout)}
 
 def next_slide_text(footer):
-    if not isinstance(footer,dict) or not ('heading' in footer or 'body' in footer):return ''
-    layout=next_slide_layout(footer.get('layout'))
-    if not layout['enabled']:return ''
-    heading='ALS NÄCHSTES'+(' · '+str(footer.get('heading')) if footer.get('heading') else '')
-    body=str(footer.get('body') or '')
-    if not layout['full_text']:body=next((line for line in body.splitlines() if line.strip()),'')
-    return heading+('\n'+body if body else '')
+    if not isinstance(footer,dict) or not next_slide_layout(footer.get('layout'))['enabled']:return ''
+    # Older saved layouts/payloads may still contain full_text and heading.
+    # Neither affects the new, deliberately single-line preview.
+    return _first_preview_line(footer.get('body'))
 
 def open_next_slide_dialog(app,parent=None):
     import tkinter as tk
@@ -110,12 +112,12 @@ def open_next_slide_dialog(app,parent=None):
     ttk.Label(left,text='VORSCHAU · MIT DER MAUS VERSCHIEBEN',style='DialogSection.TLabel').pack(anchor='w')
     canvas=tk.Canvas(left,width=490,height=300,bg='#111820',highlightthickness=0)
     canvas.pack(fill='both',expand=True,pady=(8,0))
-    enabled=tk.BooleanVar(master=w);full=tk.BooleanVar(master=w);background=tk.BooleanVar(master=w)
+    enabled=tk.BooleanVar(master=w);background=tk.BooleanVar(master=w)
     xpos=tk.DoubleVar(master=w);ypos=tk.DoubleVar(master=w);size=tk.DoubleVar(master=w)
     color=tk.StringVar(master=w);bgcolor=tk.StringVar(master=w)
     loading=[True]
     def values():
-        return next_slide_layout(dict(enabled=enabled.get(),full_text=full.get(),background=background.get(),
+        return next_slide_layout(dict(enabled=enabled.get(),background=background.get(),
             x=xpos.get()/100,y=ypos.get()/100,size=size.get(),color=color.get(),background_color=bgcolor.get()))
     def paint(event=None):
         if loading[0]:return
@@ -131,13 +133,10 @@ def open_next_slide_dialog(app,parent=None):
     def load(raw):
         loading[0]=True
         v=next_slide_layout(raw)
-        for var,k in ((enabled,'enabled'),(full,'full_text'),(background,'background'),(size,'size'),(color,'color'),(bgcolor,'background_color')):var.set(v[k])
+        for var,k in ((enabled,'enabled'),(background,'background'),(size,'size'),(color,'color'),(bgcolor,'background_color')):var.set(v[k])
         xpos.set(v['x']*100);ypos.set(v['y']*100)
         loading[0]=False;paint()
-    ttk.Checkbutton(right,text='Nächste Liedfolie anzeigen',variable=enabled,command=paint).pack(anchor='w',pady=4)
-    ttk.Label(right,text='TEXTUMFANG',style='DialogSection.TLabel').pack(anchor='w',pady=(12,4))
-    ttk.Radiobutton(right,text='Nur erste Textzeile',variable=full,value=False,command=paint).pack(anchor='w')
-    ttk.Radiobutton(right,text='Vollständiger Folientext',variable=full,value=True,command=paint).pack(anchor='w')
+    ttk.Checkbutton(right,text='Vorschau der nächsten Folie anzeigen',variable=enabled,command=paint).pack(anchor='w',pady=4)
     for label,var,lo,hi in [('Horizontal',xpos,0,100),('Vertikal',ypos,0,100),('Schriftgröße',size,12,90)]:
         row=ttk.Frame(right);row.pack(fill='x',pady=(8,0))
         ttk.Label(row,text=label).pack(side='left')
@@ -153,7 +152,7 @@ def open_next_slide_dialog(app,parent=None):
     ttk.Button(right,text='Schriftfarbe wählen …',command=lambda:pick(color,'Schriftfarbe')).pack(fill='x',pady=(10,3))
     ttk.Checkbutton(right,text='Farbigen Hintergrund anzeigen',variable=background,command=paint).pack(anchor='w',pady=4)
     ttk.Button(right,text='Hintergrundfarbe wählen …',command=lambda:pick(bgcolor,'Hintergrundfarbe')).pack(fill='x')
-    ttk.Label(left,text='Nur bei Liedtext-Ausgaben und wenn eine weitere Folie folgt. Bilder und Schwarz bleiben unverändert.',style='DialogMuted.TLabel',wraplength=460).pack(anchor='w',pady=8)
+    ttk.Label(left,text='Die Vorschau zeigt nur die erste Textzeile der nächsten Liedfolie. Bilder und Schwarz bleiben unverändert.',style='DialogMuted.TLabel',wraplength=460).pack(anchor='w',pady=8)
     def drag(event):
         if not enabled.get():return
         _,(x,y,cw,ch)=output_preview_rects(canvas.winfo_width(),canvas.winfo_height(),app.output_format_size(app.monitor_output))

@@ -2,6 +2,9 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Entwicklungsänderung nach 0.17.15: vereinfachte Liedvorschau
+- Die Vorschau der nächsten Liedfolie zeigt ausschließlich ihre erste nichtleere Liedtextzeile; kein „ALS NÄCHSTES“, keine Vers-/Refrainbezeichnung und keine zweite Textzeile. Lange Zeilen werden in der gemeinsamen Layoutberechnung einzeilig angepasst. Alte Einstellungen für den vollständigen Folientext werden ignoriert. Keine Vorschau bei der letzten Folie oder deaktiviertem Haken. Die Einstellungen für Farbe, Position, Größe, Hintergrund und Geltungsbereich bleiben erhalten; ein einzelner An-/Aus-Haken ersetzt die Textumfang-Auswahl. Aktuelle Live-Ausgaben, Liedtexte und Bildzuordnungen bleiben unverändert. Installer erst auf ausdrückliche Aufforderung.
+
 ## Neu in 0.17.15
 
 Vorschauversion auf Basis des aktuellen Branches feature/song-settings. Installer werden weiterhin ausschließlich nach ausdrücklichem manuellem Start erstellt. Physische Audio-/Video- und Mehrbildschirmabnahme steht noch aus.
