@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.16 – einmaliger macOS-Release"
+run-name: "Worship Studio 0.17.16 – macOS Direktveröffentlichung"
 on:
   push:
     branches: [release/0.17.16-macos]
@@ -8,10 +8,30 @@ permissions:
   contents: read
 concurrency:
   group: installers-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
+  prepare-release:
+    if: github.event.before == '975004eac6d485a29a92db8646f7d9b2117320f4'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Neuen Release-Entwurf anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.17.16-macos-preview
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.16 – macOS Preview" --notes "Testversion für Apple Silicon und Intel. Neuer gestaltbarer Countdown mit Hintergrundbild, Bibel-Assistent mit lokaler Spracherkennung (optionaler separater Modell-Download), überarbeitete Wochenplan- und Geburtstagsvorlagen, flüssigere Live-Kamera, kompaktere Bibelübersetzungsauswahl und einheitliche vereinfachte Liedvorschau. Physische Hardware-Abnahme noch ausstehend."
+          fi
   mac:
-    if: github.event.before == 'd5e54290756a6b6629857e72e349b6f94c777125'
+    needs: [prepare-release]
+    permissions:
+      contents: write
     name: macOS (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -68,35 +88,38 @@ jobs:
             sleep 5
           done
           hdiutil verify "$DMG"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Worship-Studio-0.17.16-macOS-${{ matrix.arch }}
-          path: release/*.dmg
-          if-no-files-found: error
-          retention-days: 14
+      - name: Geprüfte DMG direkt in den Release-Entwurf hochladen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          tag=v0.17.16-macos-preview
+          DMG="release/Worship-Studio-0.17.16-macOS-${ARCH}.dmg"
+          test -s "$DMG"
+          gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
+          for attempt in 1 2 3; do
+            if gh release upload "$tag" "$DMG" --clobber; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 15
+          done
+          expected=$(stat -f %z "$DMG")
+          actual=$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$DMG")\") | .size")
+          test "$actual" = "$expected"
   publish-preview:
-    if: github.event.before == 'd5e54290756a6b6629857e72e349b6f94c777125'
-    needs: [mac]
+    needs: [prepare-release, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
-        with:
-          path: packages
-          pattern: Worship-Studio-0.17.16-macOS-*
-          merge-multiple: true
-      - name: Publish macOS preview
+      - name: Beide DMG-Dateien prüfen und veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag=v0.17.16-macos-preview
-          test -s packages/Worship-Studio-0.17.16-macOS-arm64.dmg
-          test -s packages/Worship-Studio-0.17.16-macOS-x86_64.dmg
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Preview already exists; refusing to overwrite immutable version."
-            exit 1
-          fi
-          gh release create "$tag" packages/*.dmg --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.16 – macOS Preview" --notes "Testversion für Apple Silicon und Intel. Neuer gestaltbarer Countdown mit Hintergrundbild, Bibel-Assistent mit lokaler Spracherkennung (optionaler separater Modell-Download), überarbeitete Wochenplan- und Geburtstagsvorlagen, flüssigere Live-Kamera, kompaktere Bibelübersetzungsauswahl und einheitliche vereinfachte Liedvorschau. Physische Hardware-Abnahme noch ausstehend."
+          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.16-macOS-arm64.dmg","Worship-Studio-0.17.16-macOS-x86_64.dmg"])' | grep -qx true
+          gh release edit "$tag" --draft=false --prerelease
+          gh release view "$tag" --json isDraft,url,assets
