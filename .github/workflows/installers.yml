@@ -1,66 +1,22 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.16 – Countdown-Gestaltung und Bibel-Assistent"
+run-name: "Worship Studio 0.17.16 – einmaliger macOS-Release"
 on:
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: Installer platform
-        type: choice
-        options: [all, windows, arm64, x86_64]
-        default: arm64
-      publish:
-        description: Publish full preview (all platforms only)
-        type: boolean
-        default: false
+  push:
+    branches: [release/0.17.16-macos]
+    paths: ['.github/workflows/installers.yml']
 permissions:
   contents: read
 concurrency:
   group: installers-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
-  windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
-    runs-on: windows-2022
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-          architecture: x64
-      - run: python -m pip install -r requirements-build.txt
-      - run: python -c "import faster_whisper, sounddevice, ctranslate2, onnxruntime; assert 'int8' in ctranslate2.get_supported_compute_types('cpu')"
-      - run: python packaging/prepare_branding.py
-      - name: Python-Syntax prüfen
-        run: python -m compileall -q song_settings.py song_settings_dialog.py test_song_settings.py media_dialog.py media_library.py media_playback.py test_media_library.py download_confirmation.py test_download_confirmation.py churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py test_song_routing_integration.py gui_test_tools.py test_macos_branding.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py bible_speech.py speech_runtime.py speech_bible_dialog.py test_bible_speech.py countdown_layout.py countdown_dialog.py test_countdown_layout.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
-      - run: python -m unittest -v
-      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/template-efk-logo.png:assets' --add-data 'assets/template-weekly-logo.png:assets' --add-data 'assets/template-weekly-logo-original.png:assets' --add-data 'assets/template-weekly-font.ttf:assets' --add-data 'assets/template-weekly-font-OFL.txt:assets' --add-data 'assets/template-birthday.png:assets' --add-data 'assets/template-birthday-logo-original.png:assets' --add-data 'assets/template-birthday-cake-original.png:assets' --add-data 'assets/template-birthday-italic.ttf:assets' --add-data 'assets/app-icon.png:assets' --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all ffpyplayer --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all av --collect-all tokenizers --collect-all huggingface_hub --hidden-import sounddevice --collect-all _sounddevice_data --hidden-import PIL.ImageTk app.py
-      - name: Setup erstellen
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
-          if (!(Test-Path $iscc)) {
-            $iscc = Get-ChildItem -Path $env:ProgramFiles,${env:ProgramFiles(x86)} -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          }
-          if (!$iscc -or !(Test-Path $iscc)) { throw 'Inno Setup nicht gefunden' }
-          & $iscc packaging/windows.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Worship-Studio-Setup-0.17.16-Windows-x64
-          path: release/*.exe
-          if-no-files-found: error
-          retention-days: 3
   mac:
-    if: inputs.platform != 'windows'
+    if: github.event.before == 'ad243cf87172aeb3ec2e2a35123c0758b8559f6a'
     name: macOS (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.platform == 'all' && '["arm64","x86_64"]' || inputs.platform == 'x86_64' && '["x86_64"]' || '["arm64"]') }}
+        arch: [arm64, x86_64]
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
@@ -117,10 +73,10 @@ jobs:
           name: Worship-Studio-0.17.16-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
   publish-preview:
-    if: inputs.publish && inputs.platform == 'all' && github.ref == 'refs/heads/feature/song-settings'
-    needs: [windows, mac]
+    if: github.event.before == 'ad243cf87172aeb3ec2e2a35123c0758b8559f6a'
+    needs: [mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,16 +84,19 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: packages
+          pattern: Worship-Studio-0.17.16-macOS-*
           merge-multiple: true
-      - name: Publish preview
+      - name: Publish macOS preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.16-preview
+          tag=v0.17.16-macos-preview
+          test -s packages/Worship-Studio-0.17.16-macOS-arm64.dmg
+          test -s packages/Worship-Studio-0.17.16-macOS-x86_64.dmg
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Preview already exists; refusing to overwrite immutable version."
             exit 1
           fi
-          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.16 Preview" --notes "Individuell gestaltbarer Countdown mit Hintergrundbild, lokaler Bibel-Assistent für Predigten, originalgetreuere Wochenplan- und Geburtstagsvorlagen, flüssigere Live-Kamera, vereinfachte Liedvorschau und kompaktere Bibelübersetzungsauswahl. Testversion."
+          gh release create "$tag" packages/*.dmg --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.16 – macOS Preview" --notes "Testversion für Apple Silicon und Intel. Neuer gestaltbarer Countdown mit Hintergrundbild, Bibel-Assistent mit lokaler Spracherkennung (optionaler separater Modell-Download), überarbeitete Wochenplan- und Geburtstagsvorlagen, flüssigere Live-Kamera, kompaktere Bibelübersetzungsauswahl und einheitliche vereinfachte Liedvorschau. Physische Hardware-Abnahme noch ausstehend."
