@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 from PIL import Image
 from app import App
-from image_direction_tools import direction_content
+from image_direction_tools import direction_content, NO_IMAGE
 from output_layouts import next_slide_text
 from output_profiles import load_outputs
 
@@ -170,3 +170,85 @@ class SongRoutingTests(unittest.TestCase):
             with patch('app.mb.askyesno',return_value=True):App.undo(a)
             self.assertEqual(a.rows,[original])
         finally:root.destroy()
+
+    def test_removal_dialog_preview_and_undo(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from pathlib import Path
+        import copy
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            a=self.make_app()
+            sections=[{'label':f'Vers {i}','text':'Text' if i!=2 else 'Text\n--\nFortsetzung'}
+                      for i in range(1,5)]
+            row={'kind':'song','title':'Lied','song':{'sections':sections,'order':[part['label'] for part in sections]},
+                 'image_direction':{'0':'/old/assignment.png','2':'/hidden/page.png','4':'/later/assignment.png'}}
+            original=copy.deepcopy(row)
+            a.rows=[row];a.idx.return_value=0;a.r=root
+            a.ui_palette={'panel':'#202020'}
+            dialogs=[]
+            def dialog(*args,**kwargs):
+                w=tk.Toplevel(root);dialogs.append(w);return w
+            a.dialog_window.side_effect=dialog
+            a.media_title.side_effect=lambda path:Path(path).name
+            a.record_undo=lambda *args:App.record_undo(a,*args)
+            a.clear_undo=lambda:App.clear_undo(a)
+            def widgets(parent):
+                for child in parent.winfo_children():
+                    yield child
+                    yield from widgets(child)
+            App.configure_image_direction(a,row)
+            w=dialogs[-1]
+            buttons=[widget for widget in widgets(w) if isinstance(widget,ttk.Button) and widget.cget('text')=='Bild entfernen']
+            self.assertEqual(len(buttons),4)
+            buttons[1].invoke()
+            self.assertIn('Kein Bild',[widget.cget('text') for widget in widgets(w) if isinstance(widget,ttk.Label)])
+            self.assertIn('Wie zuvor · Kein Bild',[widget.cget('text') for widget in widgets(w) if isinstance(widget,ttk.Label)])
+            self.assertEqual(row,original) # editing is not live until saved
+            save=next(widget for widget in widgets(w) if isinstance(widget,ttk.Button) and widget.cget('text')=='Speichern')
+            save.invoke()
+            self.assertEqual(row['image_direction'],{'0':'/old/assignment.png','1':NO_IMAGE,'4':'/later/assignment.png'})
+            a.combo_image.assert_not_called()
+            a.import_image.assert_not_called()
+            a.autosave.assert_called_once()
+            self.assertEqual(a.undo_rows,[original])
+            App.configure_image_direction(a,row)
+            w=dialogs[-1]
+            self.assertIn('Kein Bild',[widget.cget('text') for widget in widgets(w) if isinstance(widget,ttk.Label)])
+            w.destroy()
+            with patch('app.mb.askyesno',return_value=True):App.undo(a)
+            self.assertEqual(a.rows,[original])
+        finally:root.destroy()
+
+    def test_removal_live_and_preview_retain_lyrics_without_old_image(self):
+        a=self.make_app()
+        row={'kind':'song','title':'Lied','image_direction':{'0':'first','1':NO_IMAGE,'2':'next'},
+             'image_direction_outputs':{'Beamer':'images','Stage':'lyrics','Zusatz':'both','foyer':'black','side':'none'}}
+        selected=list(a.targets)
+        App.go_song(a,row,*a.slides[0],0,selected,'#101820','#FFFFFF')
+        self.assertEqual(a.combo_image.call_count,1)
+        for _,surface in a.windows.values():surface.reset_mock()
+        a.combo_image.reset_mock()
+        App.go_song(a,row,*a.slides[1],1,selected,'#101820','#FFFFFF')
+        a.combo_image.assert_not_called()
+        a.windows['Beamer'][1].clear.assert_called_once_with()
+        a.windows['Beamer'][1].image_slide.assert_not_called()
+        for output in ['Stage','Zusatz']:
+            surface=a.windows[output][1]
+            surface.directed_slide.assert_not_called()
+            payload=surface.text_slide.call_args.args
+            self.assertEqual(payload[1],a.slides[1][1])
+            self.assertIn(a.slides[2][1],next_slide_text(payload[-1]))
+        a.rows=[row];a.idx.return_value=0;a.parts.curselection.return_value=(1,)
+        a.colors.return_value=('#101820','#FFFFFF')
+        a.monitor_output='Beamer';a.row_outputs.return_value=selected
+        views={n:Mock() for n in selected}
+        a.show_monitor_choices.side_effect=lambda key,primary,others,paint:[paint(views[n],n) for n in [primary]+others]
+        App.preview_slide(a)
+        views['Beamer'].clear.assert_called_once_with()
+        for output in ['Stage','Zusatz']:
+            views[output].text_slide.assert_called_with(*a.windows[output][1].text_slide.call_args.args,rich_runs=None)
+        a.combo_image.assert_not_called()
+        App.go_song(a,row,*a.slides[2],2,selected,'#101820','#FFFFFF')
+        a.windows['Beamer'][1].image_slide.assert_called_with('next')

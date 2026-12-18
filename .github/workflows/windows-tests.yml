@@ -1,5 +1,5 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: Worship Studio 0.17.11 – Windows-GUI-Prüfung
+run-name: "Worship Studio 0.17.12 – Bildregie: Bilder entfernen"
 on:
   push:
     branches: [feature/license-management]

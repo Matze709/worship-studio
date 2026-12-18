@@ -55,3 +55,25 @@ class ImageDirectionTests(unittest.TestCase):
         self.assertTrue(direction_enabled(persisted))
         self.assertEqual(direction_content(persisted,0,'Stage'),('black',''))
         self.assertEqual(output_hint(persisted,profiles),'Nur Stage + Zusatz')
+
+    def test_explicit_no_image_stops_inheritance_and_preserves_output_modes(self):
+        import json
+        from image_direction_tools import NO_IMAGE, direction_content, save_direction
+        row={'kind':'song','image_direction':{'0':'/first.png','1':'/removed.png','4':'/next.png'},
+             'image_direction_outputs':{'Beamer':'images','Stage':'lyrics','Zusatz':'both','off':'none','dark':'black'}}
+        mapping=dict(row['image_direction'], **{'1':NO_IMAGE})
+        save_direction(row,True,mapping,row['image_direction_outputs'])
+        row=json.loads(json.dumps(row))
+        self.assertEqual(row['image_direction'],{'0':'/first.png','1':NO_IMAGE,'4':'/next.png'})
+        self.assertEqual(direction_content(row,0,'Beamer'),('image','/first.png'))
+        for index in (1,2,3):
+            self.assertEqual(effective_direction(row['image_direction'],index),NO_IMAGE)
+            for output,expected in [('Beamer','black'),('Stage','lyrics'),('Zusatz','lyrics'),('off','none'),('dark','black')]:
+                self.assertEqual(direction_content(row,index,output),(expected,''))
+        self.assertEqual(direction_content(row,4,'Beamer'),('image','/next.png'))
+        self.assertEqual(direction_content(row,4,'Zusatz'),('both','/next.png'))
+        from slide_browser import direction_tile_info
+        self.assertEqual(direction_tile_info(row,1),('black',NO_IMAGE,False))
+        self.assertEqual(direction_tile_info(row,2),('black',NO_IMAGE,True))
+        self.assertEqual(direction_tile_info(row,2,'Zusatz'),('lyrics',NO_IMAGE,True))
+        self.assertEqual(direction_tile_info(row,2,'Stage'),('lyrics','',False))

@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.11 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.12 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
@@ -163,7 +163,7 @@ class App(StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.17.11 – Testversion')
+        r.title('Worship Studio 0.17.12 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -789,7 +789,7 @@ class App(StudioUI):
 
     def configure_image_direction(self,row):
         from PIL import Image,ImageTk,ImageOps
-        from image_direction_tools import plan_image_choices,effective_direction
+        from image_direction_tools import plan_image_choices,effective_direction,NO_IMAGE,DIRECTION_LABELS
         song=row.get('song')
         if not song:return
         parts={section_key(x['label']):x for x in song['sections']}
@@ -826,15 +826,15 @@ class App(StudioUI):
             if delta or getattr(e,'num',0) in (4,5):canvas.yview_scroll(-2 if delta>0 or getattr(e,'num',0)==4 else 2,'units')
             return 'break'
         w.bind('<MouseWheel>',wheel);w.bind('<Button-4>',wheel);w.bind('<Button-5>',wheel)
-        values={};cards={};index=0
+        values={};cards={};verse_ends={};index=0
         imported_paths=set()
         thumbs={}
         def paint(target,path,size=(144,81)):
             target.delete('all')
             target.photo=None
             width,height=size
-            if path in ('',':lyrics:',':black:'):
-                text='Schwarz' if path==':black:' else 'Liedtext'
+            if path in DIRECTION_LABELS:
+                text=DIRECTION_LABELS[path]
                 target.create_text(width/2,height/2,text=text,fill='#FFFFFF',font=('TkDefaultFont',10),width=width-10,justify='center')
                 return
             try:
@@ -890,9 +890,9 @@ class App(StudioUI):
             for key,(target,label) in cards.items():
                 direct=mapping[key]
                 actual=effective_direction(mapping,int(key))
-                prefix='Vorheriges Bild · ' if not direct and actual else ''
-                if actual in ('',':lyrics:',':black:'):
-                    name='Schwarz' if actual==':black:' else 'Liedtext'
+                prefix=('Wie zuvor · ' if actual==NO_IMAGE else 'Vorheriges Bild · ') if not direct and actual else ''
+                if actual in DIRECTION_LABELS:
+                    name=DIRECTION_LABELS[actual]
                 else:name=self.media_title(Path(actual))
                 label.configure(text=prefix+name if enabled.get() else 'Bildregie deaktiviert')
                 paint(target,actual if enabled.get() else ':lyrics:')
@@ -901,7 +901,7 @@ class App(StudioUI):
             if not part:continue
             count=len(section_pages(part['text']))
             if not count:continue
-            slot=str(index);index+=count
+            slot=str(index);index+=count;verse_ends[slot]=index
             v=tk.StringVar(master=w,value=row.get('image_direction',{}).get(slot,''))
             values[slot]=v
             line=ttk.Frame(inner,padding=(6,8));line.pack(fill='x')
@@ -912,10 +912,11 @@ class App(StudioUI):
             detail=ttk.Label(controls,wraplength=480,style='DialogMuted.TLabel');detail.pack(anchor='w',pady=(2,6))
             buttons=ttk.Frame(controls);buttons.pack(fill='x')
             ttk.Button(buttons,text='Aus Ablauf …',command=lambda v=v:choose_plan(v)).pack(side='left',padx=(0,4))
-            ttk.Button(buttons,text='Vom PC …',command=lambda v=v:choose_pc(v)).pack(side='left')
-            options=ttk.Frame(controls);options.pack(fill='x',pady=(4,0))
+            ttk.Button(buttons,text='Vom PC …',command=lambda v=v:choose_pc(v)).pack(side='left',padx=(0,4))
             def set_mode(value,v=v):
                 v.set(value);enabled.set(True)
+            ttk.Button(buttons,text='Bild entfernen',command=lambda fn=set_mode:fn(NO_IMAGE)).pack(side='left')
+            options=ttk.Frame(controls);options.pack(fill='x',pady=(4,0))
             ttk.Button(options,text='Vorheriges Bild',command=lambda fn=set_mode:fn('')).pack(side='left')
             ttk.Button(options,text='Liedtext',command=lambda fn=set_mode:fn(':lyrics:')).pack(side='left')
             ttk.Button(options,text='Schwarz',command=lambda fn=set_mode:fn(':black:')).pack(side='left')
@@ -932,6 +933,10 @@ class App(StudioUI):
             for k,v in values.items():
                 if v.get():mapping[k]=v.get()
                 else:mapping.pop(k,None)
+                # Explicit removal also clears old page-specific assignments
+                # within this verse, without touching other verse starts.
+                if v.get()==NO_IMAGE:
+                    for page in range(int(k)+1,verse_ends[k]):mapping.pop(str(page),None)
             outputs=dict(row.get('image_direction_outputs',{}))
             outputs.update({n:labels[v.get()] for n,v in mode_values.items()})
             if not enabled.get():mapping={};outputs={}
@@ -939,7 +944,7 @@ class App(StudioUI):
                 # A missing unchanged legacy image must not block editing only
                 # the screen routing. New/changed paths are validated first.
                 old=row.get('image_direction',{})
-                paths={v for k,v in mapping.items() if old.get(k)!=v and v not in (':lyrics:',':black:')}
+                paths={v for k,v in mapping.items() if old.get(k)!=v and v not in DIRECTION_LABELS}
                 for path in paths:self.combo_image({'path':path})
                 copied={path:str(self.import_image(path)) for path in paths & imported_paths}
                 mapping={k:copied.get(v,v) for k,v in mapping.items()}

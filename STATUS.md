@@ -2,6 +2,9 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Neu in 0.17.12
+- Bildregie: „Bild entfernen“ je Vers setzt einen expliziten Stopp der Bildvererbung. Bildausgaben werden schwarz, kombinierte Bild-/Textausgaben zeigen nur Liedtext einschließlich nächster Liedfolie. Nachfolgende Verse mit „Vorheriges Bild“ bleiben bildfrei bis zur nächsten Bildzuordnung. Andere direkt zugeordnete Verse und Bilddateien bleiben erhalten. Speichern und Rückgängig berücksichtigen den neuen Zustand. Installer weiterhin nur manuell.
+
 ## Neu in 0.17.11
 Windows-GUI-Regression: reale Map-/Resize-Ereignisse werden beim Testen der Präsentationsfläche abgewartet; bei Fensteranzeige wird der gespeicherte Folieninhalt erneut gerendert. Ausstehende Render-Aufträge werden bei einer direkten Neuzeichnung oder beim Zerstören des Widgets abgebrochen, periodische Vorschau-/Startaufträge beim Programmende ebenfalls. Tests für die Uhr, nächste Liedfolie, Bild-Text-Overlay und verspätete Fensteranzeige prüfen weiterhin tatsächlich gerenderte Canvas-Elemente. Der Installer-Workflow bleibt ausschließlich manuell. Ein separater Windows-Testworkflow baut keinen Installer.
 

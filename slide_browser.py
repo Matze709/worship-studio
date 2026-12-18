@@ -10,7 +10,7 @@ from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
-from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode
+from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode, NO_IMAGE, DIRECTION_LABELS
 
 def grid_metrics(width, target, directed=False):
     cols=max(1,int((max(1,width)-12)/(target+12)))
@@ -26,7 +26,7 @@ def direction_tile_info(row,index,output='Beamer'):
     mode,path=direction_content(dict(row,kind='song'),index,output)
     image_capable=output_mode(row,output) in ('images','both')
     inherited=bool(image_capable and value and not mapping.get(str(index)))
-    return mode,path or (value if image_capable and value in (':black:',':lyrics:') else ''),inherited
+    return mode,path or (value if image_capable and value in DIRECTION_LABELS else ''),inherited
 
 def direction_tile_rects(x,y,tile,rh,count=2):
     bottom=y+rh-42
@@ -189,6 +189,8 @@ class SlideBrowser(tk.Frame):
             n=profile['id']
             mode,value,inherited=direction_tile_info(row,i,n) if n in selected else ('none','',False)
             name={'black':'Schwarz','lyrics':'Liedtext','none':'Keine Ausgabe'}.get(mode,'')
+            if value==NO_IMAGE:
+                name='Kein Bild' if mode=='black' else 'Kein Bild + Liedtext'
             if mode in ('image','both'):
                 try:name=self.app.media_title(Path(value))
                 except Exception:name=Path(value).name

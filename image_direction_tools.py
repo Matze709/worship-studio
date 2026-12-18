@@ -2,6 +2,9 @@
 from pathlib import Path
 from combination_tools import child_rows
 
+NO_IMAGE = ":no_image:"
+DIRECTION_LABELS = {"": "Liedtext", ":lyrics:": "Liedtext", ":black:": "Schwarz", NO_IMAGE: "Kein Bild"}
+
 def plan_image_choices(rows):
     """List existing image positions, including image children of combinations."""
     result=[]
@@ -51,6 +54,8 @@ def direction_content(row, index, output):
     if mode in ('lyrics', 'black', 'none'):
         return mode, ''
     value = effective_direction(row.get('image_direction', {}), index)
+    if value == NO_IMAGE:
+        return ('black' if mode == 'images' else 'lyrics'), ''
     if value == ':black:':
         return 'black', ''
     if value in ('', ':lyrics:'):
