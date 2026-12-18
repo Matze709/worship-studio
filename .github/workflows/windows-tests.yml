@@ -1,5 +1,5 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: "Worship Studio 0.17.13 – Editierbare Geburtstags- und Gebetsvorlagen"
+run-name: "Worship Studio 0.17.14 – Editierbarer Wochenplan"
 on:
   push:
     branches: [feature/license-management]

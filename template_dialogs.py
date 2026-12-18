@@ -3,6 +3,7 @@ import copy
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb
 from slide_layout import slide_rect
+from weekly_template import DAYS, UPCOMING, RHYTHMS, weekly_entry, weekly_sort, sample_weekly_entries
 from template_tools import (TEMPLATE_NAMES, MONTHS, COLORS, default_template, validate_template,
                             template_row, template_pages, template_entry, draw_template, image_data)
 
@@ -11,7 +12,7 @@ class TemplateDialogs:
         self.template_dialog(kind=kind)
 
     def manage_templates(self):
-        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(560,320))
+        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(560,370))
         body=ttk.Frame(w,padding=18);body.pack(fill='both',expand=True)
         for kind,name in TEMPLATE_NAMES.items():
             line=ttk.Frame(body);line.pack(fill='x',pady=8)
@@ -39,7 +40,9 @@ class TemplateDialogs:
         panes.add(left,weight=3);panes.add(right,weight=2)
         content=ttk.Frame(left,padding=9);style=ttk.Frame(left,padding=9)
         left.add(content,text='Inhalte');left.add(style,text='Gestaltung')
-        vars={key:tk.StringVar(master=w,value=initial.get(key,'')) for key in ('heading','subtitle','intro','month','week','verse','reference')}
+        keys=('heading','subtitle','intro','month','week','verse','reference')+ (('year','upcoming_heading') if kind=='weekly' else ())
+        vars={key:tk.StringVar(master=w,value=initial.get(key,'')) for key in keys}
+        filter_rhythm=tk.BooleanVar(master=w,value=initial.get('filter_rhythm',False))
         single=tk.BooleanVar(master=w,value=initial['single']);entries=copy.deepcopy(initial['entries'])
         colors=dict(initial['colors']);images={k:initial[k] for k in ('logo','illustration')}
         error=tk.StringVar(master=w);page_label=tk.StringVar(master=w);page_index=0
@@ -51,6 +54,7 @@ class TemplateDialogs:
         def draft():
             data=dict(initial,**{k:v.get() for k,v in vars.items()})
             data.update(entries=copy.deepcopy(entries),single=single.get(),colors=dict(colors),**images)
+            if kind=='weekly':data['filter_rhythm']=filter_rhythm.get()
             return validate_template(data)
         def redraw(*args):
             nonlocal page_index
@@ -76,24 +80,35 @@ class TemplateDialogs:
         if kind=='birthday':
             field(content,'Monat','month',MONTHS);field(content,'Kalenderwoche','week',list(range(1,54)))
             field(content,'Zusatztext','intro')
+        elif kind=='weekly':
+            field(content,'Jahr','year');field(content,'Kalenderwoche','week',list(range(1,54)))
+            field(content,'Weitere Termine','upcoming_heading')
+            ttk.Checkbutton(content,text='Nur zur Kalenderwoche passende Rhythmen anzeigen',variable=filter_rhythm).pack(anchor='w',pady=4)
         else:
             field(content,'Untertitel','subtitle')
             ttk.Checkbutton(content,text='Jedes Anliegen auf einer eigenen Folie',variable=single).pack(anchor='w',pady=5)
         ttk.Label(content,text='EINTRÄGE',style='DialogSection.TLabel').pack(anchor='w',pady=(8,4))
         table_frame=ttk.Frame(content);table_frame.pack(fill='both',expand=True)
-        columns=('date','text') if kind=='birthday' else ('text',)
+        columns=('date','text') if kind=='birthday' else ('day','time','text') if kind=='weekly' else ('text',)
         table=ttk.Treeview(table_frame,columns=columns,show='headings',selectmode='browse',height=5)
         if kind=='birthday':
             table.heading('date',text='Datum');table.column('date',width=83,minwidth=60,stretch=False)
-        table.heading('text',text='Name' if kind=='birthday' else 'Gebetsanliegen');table.column('text',width=210,minwidth=90)
+        if kind=='weekly':
+            table.heading('day',text='Tag / Datum');table.column('day',width=105,minwidth=70,stretch=False)
+            table.heading('time',text='Uhrzeit');table.column('time',width=65,minwidth=55,stretch=False)
+        table.heading('text',text='Name' if kind=='birthday' else 'Termin' if kind=='weekly' else 'Gebetsanliegen');table.column('text',width=210,minwidth=90)
         scrollbar=ttk.Scrollbar(table_frame,command=table.yview);scrollbar.pack(side='right',fill='y')
         table.configure(yscrollcommand=scrollbar.set);table.pack(side='left',fill='both',expand=True)
         def refresh(selected=None):
             if kind=='birthday':
                 entries.sort(key=lambda e:(int(e['date'][3:5]),int(e['date'][:2]),e['text'].casefold()))
+            elif kind=='weekly':entries.sort(key=weekly_sort)
             table.delete(*table.get_children())
             for i,item in enumerate(entries):
-                table.insert('','end',iid=str(i),values=tuple(item[k] for k in columns))
+                vals=tuple(item[k] for k in columns)
+                if kind=='weekly':
+                    vals=(item['date'] or item['day'],item['time'],item['text']+(' · '+RHYTHMS[item['rhythm']] if item['rhythm']!='all' else ''))
+                table.insert('','end',iid=str(i),values=vals)
                 if item is selected:table.selection_set(str(i));table.see(str(i))
             redraw()
         def choose():
@@ -102,17 +117,35 @@ class TemplateDialogs:
             index=choose() if edit else None
             if edit and index is None:return
             old=entries[index] if index is not None else {}
-            child=self.dialog_window('Eintrag bearbeiten' if edit else 'Eintrag hinzufügen',size=(470,270),parent=w)
+            child=self.dialog_window('Eintrag bearbeiten' if edit else 'Eintrag hinzufügen',size=(500,465) if kind=='weekly' else (470,270),parent=w)
             panel=ttk.Frame(child,padding=14);panel.pack(fill='both',expand=True)
             date=tk.StringVar(master=child,value=old.get('date',''));value=tk.StringVar(master=child,value=old.get('text',''))
             if kind=='birthday':
                 ttk.Label(panel,text='Geburtsdatum (TT.MM.)').pack(anchor='w')
                 ttk.Entry(panel,textvariable=date).pack(fill='x',pady=(2,6))
-            ttk.Label(panel,text='Name' if kind=='birthday' else 'Gebetsanliegen').pack(anchor='w')
+            elif kind=='weekly':
+                day=tk.StringVar(master=child,value=old.get('day',DAYS[0]))
+                time=tk.StringVar(master=child,value=old.get('time',''))
+                rhythm=tk.StringVar(master=child,value=RHYTHMS[old.get('rhythm','all')])
+                ttk.Label(panel,text='Tag / Bereich').pack(anchor='w')
+                day_box=ttk.Combobox(panel,textvariable=day,values=(*DAYS,UPCOMING),state='readonly');day_box.pack(fill='x',pady=(2,5))
+                ttk.Label(panel,text='Uhrzeit (HH:MM, optional)').pack(anchor='w')
+                ttk.Entry(panel,textvariable=time).pack(fill='x',pady=(2,5))
+                ttk.Label(panel,text='Datum bei bevorstehenden Terminen (TT.MM.JJJJ)').pack(anchor='w')
+                date_field=ttk.Entry(panel,textvariable=date);date_field.pack(fill='x',pady=(2,5))
+                ttk.Label(panel,text='Rhythmus').pack(anchor='w')
+                rhythm_field=ttk.Combobox(panel,textvariable=rhythm,values=list(RHYTHMS.values()),state='readonly');rhythm_field.pack(fill='x',pady=(2,5))
+                def update_fields(*args):
+                    date_field.configure(state='normal' if day.get()==UPCOMING else 'disabled')
+                    rhythm_field.configure(state='disabled' if day.get()==UPCOMING else 'readonly')
+                day.trace_add('write',update_fields);update_fields()
+            ttk.Label(panel,text='Name' if kind=='birthday' else 'Termin' if kind=='weekly' else 'Gebetsanliegen').pack(anchor='w')
             entry=ttk.Entry(panel,textvariable=value);entry.pack(fill='x',pady=4)
             warning=tk.StringVar(master=child);ttk.Label(panel,textvariable=warning,foreground=self.ui_palette['red'],wraplength=390).pack(anchor='w')
             def save_entry(event=None):
-                try:item=template_entry(kind,date.get(),value.get())
+                try:
+                    if kind=='weekly':item=weekly_entry(day.get(),time.get(),value.get(),date.get(),next(k for k,v in RHYTHMS.items() if v==rhythm.get()))
+                    else:item=template_entry(kind,date.get(),value.get())
                 except ValueError as exc:warning.set(str(exc));return
                 if index is None:entries.append(item)
                 else:entries[index]=item
@@ -131,14 +164,21 @@ class TemplateDialogs:
         ttk.Button(actions,text='Hinzufügen …',command=entry_dialog).pack(side='left')
         ttk.Button(actions,text='Bearbeiten …',command=lambda:entry_dialog(True)).pack(side='left',padx=3)
         ttk.Button(actions,text='Entfernen',command=remove).pack(side='left')
+        if kind=='weekly':
+            def load_sample():
+                if not mb.askyesno('Mustertermine übernehmen','Termine aus dem bereitgestellten Wochenplan von 2025 in den Entwurf übernehmen? Bitte vor der Ausgabe auf Aktualität prüfen. Vorhandene Einträge werden ersetzt.',parent=w):return
+                entries[:]=sample_weekly_entries();refresh()
+            ttk.Button(content,text='Termine aus Muster übernehmen …',command=load_sample).pack(anchor='w',pady=3)
         if kind=='prayer':
             order=ttk.Frame(content);order.pack(fill='x')
             ttk.Button(order,text='↑',width=4,command=lambda:move(-1)).pack(side='left')
             ttk.Button(order,text='↓',width=4,command=lambda:move(1)).pack(side='left',padx=3)
         table.bind('<Double-Button-1>',lambda e:entry_dialog(True))
         # Style settings remain separate from weekly content.
-        field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
-        for key,label in [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]:
+        if kind!='weekly':
+            field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
+        color_labels=[('background','Hintergrund'),('sidebar','Heute-Spalte'),('accent','Terminbereich'),('highlight','Uhrzeit / Datum'),('foreground','Textfarbe')] if kind=='weekly' else [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]
+        for key,label in color_labels:
             line=ttk.Frame(style);line.pack(fill='x',pady=2)
             ttk.Label(line,text=label,width=15).pack(side='left')
             swatch=tk.Label(line,bg=colors[key],width=4);swatch.pack(side='left',padx=6)
@@ -146,7 +186,7 @@ class TemplateDialogs:
                 chosen=colorchooser.askcolor(color=colors[k],parent=w)[1]
                 if chosen:colors[k]=chosen;sw.configure(bg=chosen);redraw()
             ttk.Button(line,text='Farbe …',command=pick).pack(side='left')
-        for key,label in [('logo','Gemeindelogo'),('illustration','Motiv')]:
+        for key,label in ([('logo','Logo-Wasserzeichen')] if kind=='weekly' else [('logo','Gemeindelogo'),('illustration','Motiv')]):
             line=ttk.Frame(style);line.pack(fill='x',pady=3)
             ttk.Label(line,text=label,width=15).pack(side='left')
             def image_pick(k=key):
@@ -183,5 +223,5 @@ class TemplateDialogs:
             ttk.Button(footer,text='Speichern' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',command=save).pack(side='right')
             ttk.Button(footer,text='Als Standardvorlage speichern …',command=save_default).pack(side='left')
         for var in vars.values():var.trace_add('write',redraw)
-        single.trace_add('write',redraw);preview.bind('<Configure>',redraw)
+        single.trace_add('write',redraw);filter_rhythm.trace_add('write',redraw);preview.bind('<Configure>',redraw)
         refresh()

@@ -6,8 +6,9 @@ import io
 import re
 from functools import lru_cache
 from pathlib import Path
+from weekly_template import DAYS, UPCOMING, WEEKLY_COLORS, RHYTHMS, next_service_week, weekly_dates, weekly_range, weekly_entry, weekly_sort, weekly_chunks
 
-TEMPLATE_NAMES={'birthday':'Geburtstage','prayer':'Gebetsanliegen'}
+TEMPLATE_NAMES={'birthday':'Geburtstage','prayer':'Gebetsanliegen','weekly':'Wochenplan'}
 MONTHS=('Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember')
 COLORS={'background':'#0D192B','sidebar':'#142B42','accent':'#D31B2F','highlight':'#F7BB49','foreground':'#F8FAFC'}
 ASSETS=Path(__file__).resolve().parent/'assets'
@@ -52,11 +53,17 @@ def default_template(kind, today=None, saved=None):
               entries=[],single=False,verse='„Dies ist der Tag, den der HERR gemacht hat; lasst uns freuen und fröhlich an ihm sein.“' if kind=='birthday' else '',reference='Psalm 118,24' if kind=='birthday' else '',
               colors=dict(COLORS),logo=builtin_image('template-efk-logo.png'),
               illustration=builtin_image('template-birthday.png') if kind=='birthday' else '')
+    if kind=='weekly':
+        year,week=next_service_week(today)
+        data.update(heading='Wochenübersicht',year=year,week=week,upcoming_heading='Bevorstehende Termine:',filter_rhythm=False,
+                    colors=dict(WEEKLY_COLORS),logo=builtin_image('template-weekly-logo.png'),illustration='')
     if isinstance(saved,dict):
         previous=copy.deepcopy(saved)
         previous.pop('type',None)
         data.update(previous)
         if kind=='birthday':data.update(month=MONTHS[today.month-1],week=today.isocalendar().week)
+        elif kind=='weekly':
+            year,week=next_service_week(today);data.update(year=year,week=week)
     return validate_template(data)
 
 def template_entry(kind,date,text):
@@ -86,15 +93,22 @@ def validate_template(raw):
         try:d['week']=int(d.get('week',0))
         except (ValueError,TypeError):raise ValueError('Bitte eine gültige Kalenderwoche eingeben.') from None
         if not 1<=d['week']<=53:raise ValueError('Kalenderwoche muss zwischen 1 und 53 liegen.')
+    if kind=='weekly':
+        weekly_dates(d.get('year'),d.get('week'))
+        d['year']=int(d['year']);d['week']=int(d['week']);d['filter_rhythm']=bool(d.get('filter_rhythm'))
+        d['upcoming_heading']=str(d.get('upcoming_heading','Bevorstehende Termine:')).strip()
+        if len(d['upcoming_heading'])>100:raise ValueError('Überschrift der bevorstehenden Termine ist zu lang.')
     entries=d.get('entries',[])
     if not isinstance(entries,list) or len(entries)>500:raise ValueError('Maximal 500 Einträge je Vorlage.')
-    d['entries']=[template_entry(kind,x.get('date',''),x.get('text','')) for x in entries]
+    if kind=='weekly':
+        d['entries']=sorted((weekly_entry(x.get('day'),x.get('time',''),x.get('text',''),x.get('date',''),x.get('rhythm','all')) for x in entries),key=weekly_sort)
+    else:d['entries']=[template_entry(kind,x.get('date',''),x.get('text','')) for x in entries]
     if kind=='birthday':
         d['entries'].sort(key=lambda e:(int(e['date'][3:5]),int(e['date'][:2]),e['text'].casefold()))
     d['single']=bool(d.get('single'))
     raw_colors=d.get('colors',{})
     if not isinstance(raw_colors,dict):raise ValueError('Ungültige Farben.')
-    d['colors']={k:raw_colors.get(k,v) for k,v in COLORS.items()}
+    d['colors']={k:raw_colors.get(k,v) for k,v in (WEEKLY_COLORS if kind=='weekly' else COLORS).items()}
     for value in d['colors'].values():
         if not isinstance(value,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',value):raise ValueError('Ungültige Farbe.')
     for key in ('logo','illustration'):
@@ -112,6 +126,9 @@ def template_row(data,original=None):
 
 def template_pages(row):
     d=validate_template(row['template'])
+    if d['type']=='weekly':
+        chunks=weekly_chunks(d)
+        return [dict(d,entries=chunk,page=i+1,total=len(chunks)) for i,chunk in enumerate(chunks)]
     n=1 if d['single'] and d['type']=='prayer' else 5 if d['type']=='birthday' else 3
     entries=d['entries']
     chunks=[entries[i:i+n] for i in range(0,len(entries),n)] or [[]]
@@ -144,12 +161,48 @@ def draw_template(canvas,page,rect,tags=()):
         for i,line in enumerate(lines):
             canvas.create_text(x+(a+width/2 if center else a)*s,y+(b+i*lineheight)*s,
                 text=line,anchor='n' if center else 'nw',font=scaled,fill=color,tags=tags)
-    def picture(key,a,b,width,height):
+    def picture(key,a,b,width,height,opacity=1):
         source=artwork(page.get(key,''))
         if source is None:return
         im=source.copy();im.thumbnail((max(1,round(width*s)),max(1,round(height*s))),Image.Resampling.LANCZOS)
+        if opacity<1:im.putalpha(im.getchannel('A').point(lambda alpha:round(alpha*opacity)))
         photo=ImageTk.PhotoImage(im,master=canvas);refs.append(photo)
         canvas.create_image(x+(a+width/2)*s,y+(b+height/2)*s,image=photo,tags=tags)
+    if page['type']=='weekly':
+        from editing_tools import contrast
+        box(0,0,960,540,c['background'])
+        # The supplied week plan uses the church logo as a translucent watermark.
+        picture('logo',103,38,754,388,.30)
+        text(page['heading'],28,20,904,45,36,c['foreground'],True,True)
+        text(weekly_range(page['year'],page['week']),28,62,904,32,23,c['highlight'],True,True)
+        dates=weekly_dates(page['year'],page['week'])
+        start=24;colw=114;top=105;bottom=398
+        for i,day in enumerate(DAYS):
+            xx=start+i*colw
+            if i==0:box(xx,top,xx+colw,bottom,c['sidebar'])
+            text(day,xx+3,top+7,colw-6,23,17,c['foreground'],True,True)
+            text(dates[day].strftime('%d.%m.'),xx+3,top+30,colw-6,20,14,c['highlight'],False,True)
+            for j,entry in enumerate(e for e in page['entries'] if e['day']==day):
+                yy=top+55+j*76
+                if entry['time']:text(entry['time'],xx+3,yy,colw-6,21,17,c['highlight'],True,True)
+                detail=entry['text']
+                if entry['rhythm']!='all':detail+='\n('+RHYTHMS[entry['rhythm']]+')'
+                text(detail,xx+5,yy+(22 if entry['time'] else 2),colw-10,52 if entry['time'] else 71,16,c['foreground'],True,True)
+        # Thin grid lines, not opaque cell overlays, preserve the watermark.
+        for i in range(9):
+            xx=start+i*colw
+            canvas.create_line(x+xx*s,y+top*s,x+xx*s,y+bottom*s,fill=c['foreground'],width=max(1,s),tags=tags)
+        for yy in (top,top+52,top+130,top+206,bottom):
+            canvas.create_line(x+start*s,y+yy*s,x+(start+8*colw)*s,y+yy*s,fill=c['foreground'],width=max(1,s),tags=tags)
+        box(24,414,936,520,c['accent'])
+        foot_color=contrast(c['accent'])
+        text(page['upcoming_heading'],36,423,880,30,23,foot_color,True)
+        upcoming=[e for e in page['entries'] if e['day']==UPCOMING]
+        for j,entry in enumerate(upcoming):
+            detail=' · '.join(v for v in (entry['date'],entry['time'],entry['text']) if v)
+            text(detail,38+j*445,459,430,54,21,foot_color,True)
+        if page['total']>1:text(f"{page['page']} / {page['total']}",834,521,96,19,13,c['foreground'],True,True)
+        return refs
     box(0,0,960,540,c['background']);box(644,0,960,540,c['sidebar']);box(49,68,56,488,c['accent'])
     text(page['heading'],75,62,545,54,38,c['foreground'],True)
     subtitle=f"Im {page['month']} · KW {page['week']}" if page['type']=='birthday' else page['subtitle']

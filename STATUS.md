@@ -2,6 +2,9 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Neu in 0.17.14
+- Hinzufügen → Vorlagen → Wochenplan: acht Spalten vom Eröffnungssonntag („Heute“) bis zum nächsten Sonntag, automatischer Datumsbereich über ISO-Jahr und KW (auch Jahreswechsel), Uhrzeiten, Termine pro Wochentag und separate bevorstehende Termine mit Datum. Chronologische Sortierung, drei Termine pro Tag und zwei bevorstehende Termine je Folie; weitere Termine werden auf Folgefolien verteilt. Optional Rhythmus gerade/ungerade KW filtern, standardmäßig alle anzeigen wie in der Vorlage. Layout auf Basis der bereitgestellten PowerPoint mit Logo-Wasserzeichen und farblich abgesetzten Bereichen. Historische Mustertermine aus 2025 können ausdrücklich übernommen werden, werden nicht automatisch als aktuelle Termine angezeigt. Wiederverwendbare Standardvorlage, Vorschau, Kacheln, Live-Ausgabe, Rückgängig und Ausgabeauswahl wie bei den bestehenden Vorlagen. Installer nur auf Aufforderung.
+
 ## Neu in 0.17.13
 - Hinzufügen → Vorlagen: Geburtstage und Gebetsanliegen als eigenständig bearbeitbare Ablaufpositionen. Die ursprüngliche EFK-Gestaltung mit Logo und Geburtstagsmotiv aus der bereitgestellten Vorlage ist der Startpunkt; keine Personendaten aus der PowerPoint-Datei werden übernommen. Datum, Namen, Anliegen, Texte, Bibelvers, Farben, Logo und Motiv sind direkt editierbar. Geburtstage automatisch sortiert, bis zu fünf pro Folie; Gebetsanliegen drei pro Folie oder einzeln, manuell sortierbar. Gemeinsames 16:9-Layout für Editor, Kacheln, Vorschau und Live-Ausgabe; Medien sind im Ablauf eingebettet. Bestehende Bildschirmzuordnung und Rückgängig-Funktion bleiben nutzbar. Standardvorlagen können explizit mit Inhalten gespeichert oder zurückgesetzt werden, ohne bestehende Abläufe oder laufende Ausgaben zu ändern. Keine allgemeine PowerPoint-Bearbeitung. Installer bleibt manuell.
 

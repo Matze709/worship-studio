@@ -324,6 +324,7 @@ class EditingTools:
                       ('Hinzufügen','PowerPoint-Import …',self.add_presentation),
                       ('Hinzufügen','Geburtstagsvorlage …',lambda:self.add_template('birthday')),
                       ('Hinzufügen','Gebetsanliegen …',lambda:self.add_template('prayer')),
+                      ('Hinzufügen','Wochenplan …',lambda:self.add_template('weekly')),
                       ('Hinzufügen','Lied aus Bibliothek …',self.library),
                       ('Hinzufügen','Bibelstelle …',self.add_bible),
                       ('Hinzufügen','Text …',self.note),
