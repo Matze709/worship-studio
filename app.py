@@ -163,7 +163,7 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
+        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]
         r.title('Worship Studio 0.17.14 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
@@ -235,6 +235,9 @@ class App(StudioUI):
         import threading,queue
         from file_drop import prepare_dropped_files
         from presentation_import import import_presentation
+        from media_library import import_medium,media_row
+        def catalog_presentation(path,home):
+            return media_row(import_medium(path,home,self.import_image,import_presentation))
         if getattr(self,'file_drop_busy',False):return
         plan=self.rows
         before=plan[slot-1] if slot>0 else None
@@ -243,7 +246,7 @@ class App(StudioUI):
         self.status.set('Dateien werden importiert …')
         result=queue.Queue()
         def work():
-            try:result.put((True,prepare_dropped_files(paths,self.import_image,import_presentation,song,self.data_home)))
+            try:result.put((True,prepare_dropped_files(paths,self.import_image,catalog_presentation,song,self.data_home)))
             except Exception as exc:result.put((False,str(exc)))
         def finish():
             try:ok,value=result.get_nowait()
@@ -779,7 +782,10 @@ class App(StudioUI):
                 if not 1<=seconds<=86400:raise ValueError('Ungültige Timerdauer')
                 self.slides=[('',format_timer(seconds))]
             elif row.get('warning'):raise ValueError(row['warning'])
-            elif row['kind']=='media':raise ValueError('Dieses Medienformat ist noch nicht verfügbar.')
+            elif row['kind']=='media':
+                from media_library import validate_av
+                validate_av(row)
+                self.slides=[('Video' if row['media_type']=='video' else 'Audio',row['title'])]
             elif row['kind']=='note':self.slides=[('',row.get('body',row['title']))]
             else:self.slides=[('',row['title'])]
             for j,(h,t) in enumerate(self.slides):
@@ -1133,6 +1139,11 @@ class App(StudioUI):
             elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
+            elif row['kind']=='media':
+                from media_library import poster
+                image=poster(row['path'])
+                if image:self.draw_image(self.preview,image)
+                else:self.preview.clear(('Video' if row['media_type']=='video' else 'Audio')+' · '+row['title']+' (Vorschau stumm)')
             else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def output_screens(self,active):
@@ -1155,7 +1166,19 @@ class App(StudioUI):
         entry=self.windows.pop(n,None)
         if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
-        if getattr(self,'song_live_ids',[]):
+        if getattr(self,'media_playback',None) is not None:
+            self.media_outputs=[key for key in self.media_outputs if key!=n]
+            if not self.media_outputs:
+                self.stop_media();self.live_output_id=self.monitor_output
+                self.refresh_monitor_formats();self.live.set_output_clock(None);self.live.clear()
+                self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+            elif self.live_output_id not in self.media_outputs:
+                self.live_output_id=self.monitor_output if self.monitor_output in self.media_outputs else self.media_outputs[0]
+                self.refresh_monitor_formats()
+                source=self.windows[self.live_output_id][1]
+                self.copy_song_surface(self.live,source)
+                self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
+        elif getattr(self,'song_live_ids',[]):
             self.song_live_ids=[key for key in self.song_live_ids if key!=n]
             remaining={key:entry for key,entry in self.windows.items() if entry[0].winfo_exists()}
             if remaining and self.song_live_ids:self.sync_song_live_monitors(remaining,self.song_live_ids)
@@ -1171,8 +1194,8 @@ class App(StudioUI):
         session=self.combo_session
         if session is not None:
             session['active']=[key for key in session['active'] if key!=n]
-            if not session['active']:self.combo_session=None;self.stop_camera();self.stop_timer()
-        if not self.windows:self.combo_session=None;self.stop_camera();self.stop_timer()
+            if not session['active']:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        if not self.windows:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
     def close_all_outputs(self,event=None):
         for n in list(self.windows):self.close_output(n)
         self.r.deiconify();self.r.lift()
@@ -1299,7 +1322,7 @@ class App(StudioUI):
             for n in active:self.window(n,screens.get(n),checked=True)
         except Exception as e:self.status.set('Kombination nicht verfügbar: '+str(e));return
         if not reuse:
-            self.combo_session=None;self.stop_camera();self.stop_timer()
+            self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
             session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse','transparency') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
             self.combo_session=session
         else:session=old
@@ -1324,7 +1347,7 @@ class App(StudioUI):
             # An explicitly disabled song obeys the general inactive-output
             # behavior without opening any new presentation windows.
             if direction_enabled(row) and selected:
-                self.combo_session=None;self.stop_camera();self.stop_timer()
+                self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
                 self.song_live_ids=[]
                 if self.behavior.get()=='Schwarz':self.black()
                 self.status.set('Bildregie · Keine Ausgabe')
@@ -1341,7 +1364,7 @@ class App(StudioUI):
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:
             self.status.set('Bildregie / Ausgabe: '+str(e));return
-        self.combo_session=None;self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,_ in prepared.values():w.update_idletasks()
         for n in self.targets:
             if n not in prepared:
@@ -1356,6 +1379,82 @@ class App(StudioUI):
         self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,index)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
 
+    def stop_media(self):
+        session=getattr(self,'media_playback',None)
+        self.media_playback=None;self.media_outputs=[]
+        if session is not None:
+            try:session.close()
+            finally:
+                if hasattr(self,'media_controls'):self.media_controls.pack_forget()
+
+    def stop_media_live(self):
+        if getattr(self,'media_playback',None) is None:return
+        outputs=list(self.media_outputs)
+        self.stop_media()
+        for n in outputs:
+            entry=self.windows.get(n)
+            if entry and entry[0].winfo_exists():entry[1].clear()
+        self.live.clear();self.live_name.set('Medienwiedergabe gestoppt')
+        self.parts.mark_live(None,None);self.status.set('Medienwiedergabe gestoppt')
+
+    def pause_media(self):
+        session=getattr(self,'media_playback',None)
+        if session is not None:
+            try:self.media_pause_button.configure(text='Weiter' if session.pause() else 'Pause')
+            except Exception as exc:self.stop_media_live();self.status.set('Medienfehler: '+str(exc))
+
+    def set_media_volume(self,value):
+        session=getattr(self,'media_playback',None)
+        if session is not None:session.set_volume(float(value))
+
+    def set_media_loop(self):
+        session=getattr(self,'media_playback',None)
+        if session is not None:session.loop=self.media_loop.get()
+
+    def go_media(self,row,active,screens,index):
+        from media_playback import MediaPlayback,player_factory
+        from media_library import validate_av
+        try:
+            validate_av(row);factory=player_factory()
+            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            for w,_ in prepared.values():w.update_idletasks()
+        except Exception as exc:self.status.set('Medienausgabe: '+str(exc));return
+        self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        self.media_outputs=list(active)
+        from media_library import playback_options
+        volume,loop=playback_options(row)
+        self.media_volume.set(volume);self.media_loop.set(loop)
+        self.direction_monitor_layout('live',False)
+        self.live_output_id=self.monitor_output if self.monitor_output in active else active[0]
+        self.refresh_monitor_formats()
+        self.live.set_output_clock(self.output_clock_layout(self.live_output_id))
+        self.live.clear()
+        for n in self.targets:
+            entry=self.windows.get(n)
+            if entry and entry[0].winfo_exists() and (n in active or self.behavior.get()=='Schwarz'):entry[1].clear()
+        if row['media_type']=='audio':self.live.clear('Audio · '+row['title'])
+        def draw(image):
+            for n in self.media_outputs:
+                entry=self.windows.get(n)
+                if entry and entry[0].winfo_exists():entry[1].image_slide(image)
+            self.live.image_slide(image)
+        def finished(error):
+            self.stop_media()
+            self.media_controls.pack_forget()
+            self.live_name.set(('Medienfehler' if error else 'Wiedergabe beendet')+' · '+row['title'])
+            self.parts.mark_live(None,None)
+            self.status.set('Medienfehler: '+error if error else 'Wiedergabe beendet')
+        try:
+            session=MediaPlayback(self.r,row,draw,finished,volume=self.media_volume.get(),
+                                  loop=self.media_loop.get(),factory=factory)
+            self.media_playback=session;session.start()
+        except Exception as exc:
+            self.stop_media();finished(str(exc));return
+        self.media_pause_button.configure(text='Pause');self.media_controls.pack(fill='x',pady=(4,0))
+        self.live_name.set(row['title']);self.parts.mark_live(row,index)
+        self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
+        self.status.set('Live: '+row['title']+' · '+', '.join(output_names(active,self.output_profiles)))
+
     def go(self):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -1365,6 +1464,7 @@ class App(StudioUI):
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
+        if row['kind']=='media':return self.go_media(row,active,screens,sel[0])
         if row['kind']=='combination':
             self.song_live_ids=[]
             self.live_output_id=self.monitor_output
@@ -1388,7 +1488,7 @@ class App(StudioUI):
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.song_live_ids=[]
-        self.combo_session=None;self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         self.live_output_id=self.monitor_output
         self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
@@ -1422,7 +1522,7 @@ class App(StudioUI):
             index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
         self.song_live_ids=[]
-        self.combo_session=None;self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
         self.live_output_id=self.monitor_output
@@ -1977,6 +2077,7 @@ class App(StudioUI):
             except Exception as e:
                 mb.showerror('Speichern fehlgeschlagen','Worship Studio bleibt geöffnet.\n\n'+str(e),parent=self.r)
                 return False
+            self.stop_media()
             self.stop_camera()
             self.stop_timer()
             for name in ('display_watch_job','countdown_preview_job','reopen_job'):

@@ -53,7 +53,10 @@ def check_plan(rows, resolve_bible, key, profiles=None):
             elif kind=='bible_reference': resolve_bible(row['reference'])
             elif kind=='image' and not Path(row.get('path','')).is_file(): raise ValueError('Bilddatei fehlt')
             elif kind=='countdown' and not 1<=int(row.get('seconds',0))<=86400: raise ValueError('Ungültige Timerdauer')
-            elif kind=='media': raise ValueError('Medienformat noch nicht unterstützt')
+            elif kind=='media':
+                from media_library import validate_av
+                from media_playback import player_factory
+                validate_av(row);player_factory()
             elif kind not in KINDS: raise ValueError('Unbekannter Programmpunkt')
             from image_direction_tools import direction_active_outputs
             if not direction_active_outputs(row,selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
@@ -281,7 +284,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     menu.add_cascade(label=name,menu=submenu)
                 else:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
@@ -344,6 +347,18 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.live_status_label=tk.Label(live_info,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.pack(anchor='w')
         self.live_format_text=tk.StringVar(master=self.r,value='')
         tk.Label(live_info,textvariable=self.live_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
+        self.media_controls=ttk.Frame(live_info)
+        self.media_controls.columnconfigure(0,weight=1)
+        media_buttons=ttk.Frame(self.media_controls);media_buttons.pack(fill='x')
+        self.media_pause_button=ttk.Button(media_buttons,text='Pause',command=self.pause_media)
+        self.media_pause_button.pack(side='left')
+        ttk.Button(media_buttons,text='Stopp',command=self.stop_media_live).pack(side='left',padx=3)
+        self.media_loop=tk.BooleanVar(master=self.r,value=False)
+        ttk.Checkbutton(media_buttons,text='Loop',variable=self.media_loop,command=self.set_media_loop).pack(side='left')
+        volume=ttk.Frame(self.media_controls);volume.pack(fill='x')
+        ttk.Label(volume,text='Lautstärke').pack(side='left')
+        self.media_volume=tk.DoubleVar(master=self.r,value=1.0)
+        ttk.Scale(volume,from_=0,to=1,variable=self.media_volume,command=self.set_media_volume).pack(side='left',fill='x',expand=True,padx=4)
         self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
         tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
         self.preview_frame=tk.Frame(monitor,bg=PANEL);self.preview_frame.grid(row=4,column=0,sticky='nsew')
@@ -446,6 +461,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         elif row.get('kind')=='note':self.note_editor(row)
         elif row.get('kind')=='countdown':self.add_countdown(row)
         elif row.get('kind')=='camera':self.camera_dialog(row)
+        elif row.get('kind')=='media':self.media_settings(row)
         elif row.get('kind')=='combination':self.combination_dialog(row)
         elif row.get('kind')=='heading':self.heading_dialog(row)
         else:self.status.set('Wähle ein Lied oder eine Überschrift zum Bearbeiten')
@@ -617,7 +633,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Button(f,text='Fenster ausblenden',command=w.withdraw).pack(anchor='e',pady=8)
         result=queue.Queue(maxsize=1)
         def work():
-            try:result.put((True,import_presentation(path,self.data_home)))
+            try:
+                from media_library import import_medium,media_row
+                result.put((True,media_row(import_medium(path,self.data_home,self.import_image,import_presentation))))
             except Exception as exc:result.put((False,str(exc)))
         def poll():
             try:ok,value=result.get_nowait()
@@ -652,52 +670,24 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             dst=self.import_image(p);self.append({'title':Path(p).stem,'kind':'image','path':str(dst)})
         self.guarded(add)
     def media_library(self):
-        from PIL import Image,ImageTk,ImageOps
-        w=self.dialog_window('Medienbibliothek','Bilder suchen, importieren und dem ausgewählten Ablaufabschnitt hinzufügen.',(820,650))
-        content=ttk.Frame(w,padding=(0,12,0,0));content.pack(fill='both',expand=True)
-        content.columnconfigure(0,weight=1);content.rowconfigure(2,weight=1)
-        top=ttk.Frame(content,padding=(14,0,14,10));top.grid(row=1,column=0,sticky='ew')
-        query=tk.StringVar()
-        ttk.Label(top,text='Suchen').pack(side='left',padx=(0,8))
-        ttk.Entry(top,textvariable=query).pack(side='left',fill='x',expand=True)
-        holder=ttk.Frame(content,padding=(14,0,14,10));holder.grid(row=2,column=0,sticky='nsew')
-        canvas=tk.Canvas(holder,bg=WELL,highlightthickness=0)
-        canvas.pack(side='left',fill='both',expand=True)
-        scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y')
-        canvas.configure(yscrollcommand=scroll.set)
-        grid=ttk.Frame(canvas)
-        win=canvas.create_window(0,0,anchor='nw',window=grid)
-        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
-        grid.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
-        photos=[]
-        def add(p):
-            self.append({'title':self.media_title(p),'kind':'image','path':str(p)});w.destroy()
-        def refresh(*args):
-            for child in grid.winfo_children():child.destroy()
-            photos.clear()
-            media=self.data_home/'media';media.mkdir(exist_ok=True)
-            files=sorted((p for p in media.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES),key=lambda p:self.media_title(p).casefold())
-            files=[p for p in files if query.get().casefold() in self.media_title(p).casefold()]
-            if not files:ttk.Label(grid,text='Noch keine passenden Bilder vorhanden.').grid(row=0,column=0,padx=12,pady=18)
-            for i,p in enumerate(files):
-                try:
-                    with Image.open(p) as im:
-                        im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((200,110))
-                        photo=ImageTk.PhotoImage(im,master=w)
-                except Exception:continue
-                photos.append(photo)
-                button=ttk.Button(grid,text=self.media_title(p)[:32],image=photo,compound='top',command=lambda p=p:add(p))
-                button.grid(row=i//3,column=i%3,sticky='nsew',padx=5,pady=5)
-            for i in range(3):grid.columnconfigure(i,weight=1)
-        def imp():
-            paths=fd.askopenfilenames(parent=w,title='Bilder importieren',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
-            for p in paths:self.import_image(p)
-            refresh()
-        bottom=ttk.Frame(content,padding=(14,0,14,12));bottom.grid(row=3,column=0,sticky='ew')
-        ttk.Button(bottom,text='Bilder importieren',command=lambda:self.guarded(imp),style='Accent.TButton').pack(side='left')
-        ttk.Label(bottom,text='Bild anklicken, um es zum Ablauf hinzuzufügen.').pack(side='right')
-        query.trace_add('write',refresh);refresh()
+        from media_dialog import open_media_library
+        open_media_library(self)
 
+    def media_settings(self,row):
+        from media_library import playback_options
+        volume,loop=playback_options(row)
+        w=self.dialog_window('Medien-Einstellungen','Die Werte gelten beim nächsten Live-Anzeigen. Die aktuelle Wiedergabe bleibt unverändert.',(560,350))
+        box=ttk.Frame(w,padding=18);box.pack(fill='both',expand=True)
+        amount=tk.DoubleVar(master=w,value=volume);repeat=tk.BooleanVar(master=w,value=loop)
+        ttk.Label(box,text='Lautstärke').pack(anchor='w')
+        ttk.Scale(box,from_=0,to=1,variable=amount).pack(fill='x',pady=(5,12))
+        ttk.Checkbutton(box,text='Endlosschleife',variable=repeat).pack(anchor='w')
+        def save():
+            i=next((i for i,item in enumerate(self.rows) if item is row),None)
+            if i is None:raise ValueError('Medium nicht mehr im Ablauf vorhanden.')
+            self.record_undo('Medien-Einstellungen geändert: '+row['title'])
+            row['volume']=amount.get();row['loop']=repeat.get();self.refresh(i);w.destroy()
+        ttk.Button(box,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='bottom',anchor='e')
     def add_countdown(self,row=None):
         w=self.dialog_window('Countdown bearbeiten' if row is not None else 'Countdown hinzufügen','Timerdauer oder Zieluhrzeit auswählen.',(620,450))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)

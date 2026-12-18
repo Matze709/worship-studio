@@ -269,6 +269,12 @@ class SlideBrowser(tk.Frame):
             if visual.get('kind')=='image':
                 try:image=self.app.combo_image(visual)
                 except Exception:pass
+            elif visual.get('kind')=='media':
+                from media_library import poster
+                try:
+                    path=poster(visual['path'])
+                    if path:image=self.app.combo_image({'path':path})
+                except Exception:pass
             elif visual.get('kind')=='camera' and row.get('kind')=='combination':
                 session=self.app.combo_session
                 if session and session['row'] is row:image=session['image']
@@ -298,7 +304,7 @@ class SlideBrowser(tk.Frame):
                         c.create_image(sx+sw/2,sy+sh/2,image=photo,tags=tag)
                     except Exception:
                         c.create_text(sx+sw/2,sy+sh/2,text='Folie fehlt',fill=p['red'],tags=tag)
-                elif row.get('kind')=='image' and image is not None:
+                elif row.get('kind') in ('image','media') and image is not None:
                     self.draw_tile_image(image,(sx,sy,sw,sh),False,tag)
                 elif row.get('kind')=='combination':
                     content=row.get('content',{})
