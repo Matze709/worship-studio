@@ -2,6 +2,10 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Version 0.17.16 (Preview)
+- Installer-Version und Anzeige aktualisiert. Enthält alle nachfolgend beschriebenen Entwicklungsänderungen seit 0.17.15.
+- Die macOS-Vorschau für Apple Silicon und Intel wird separat auf dem Release-Zweig gebaut. Sprachmodell ist nicht im Installer enthalten; es wird bei Bedarf und nur nach Bestätigung heruntergeladen. Die Veröffentlichung erfolgt erst nach erfolgreichen Plattform-Builds. Native Abnahme mit Mikrofon und Ausgabebildschirmen steht noch aus.
+
 ## Entwicklungsänderung nach 0.17.15: Gestaltbarer Countdown
 - Countdown-Dialog mit direkter Folienvorschau, Auswahl eines optionalen lokalen Hintergrundbilds (beim Speichern in Mediendaten übernommen), Bildanpassung (Füllen, Einpassen, Strecken), Abdunklung und Hintergrundfarbe. Timerzahlen unabhängig davon positionierbar per Maus oder horizontalen/vertikalen Prozentwerten; Schriftgröße, Schriftart, Textfarbe, Fett und Schatten einstellbar. Alte Countdowns bleiben ohne Bild mit mittigen Zahlen, Designschrift und -farben lesbar.
 - Gemeinsame Gestaltung für Folienkachel, Vorschau, Live-Monitor und alle gewählten Ausgaben. Bild bleibt während der Timeraktualisierung und beim Verschieben der Zahlen im Canvas erhalten. Bilddateien werden vor der Live-Umschaltung überprüft; ein fehlendes Bild lässt die bisherige Live-Ausgabe unverändert. Gestaltungsänderungen können bei laufendem Countdown bestätigt übernommen werden, ohne bei unveränderter Zeit die laufende Zielzeit zurückzusetzen. Ohne Bestätigung bleibt die laufende Ausgabe unverändert. Bereits kombinierte Bild-/Kamera-Positionen verwenden weiter ihr eigenständiges Kombinationslayout.

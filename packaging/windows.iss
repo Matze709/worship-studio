@@ -1,5 +1,5 @@
 #define AppName "Worship Studio"
-#define AppVersion "0.17.15"
+#define AppVersion "0.17.16"
 [Setup]
 AppId=WorshipStudio.Prototype
 AppName={#AppName}
@@ -10,7 +10,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Worship-Studio-Setup-0.17.15-Windows-x64
+OutputBaseFilename=Worship-Studio-Setup-0.17.16-Windows-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
