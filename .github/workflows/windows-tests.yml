@@ -1,8 +1,8 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: "Worship Studio 0.17.14 – Editierbarer Wochenplan"
+run-name: "${{ github.ref_name == 'feature/song-settings' && 'Worship Studio – Lied-Einstellungen' || 'Worship Studio 0.17.14 – Editierbarer Wochenplan' }}"
 on:
   push:
-    branches: [feature/license-management]
+    branches: [feature/license-management, feature/song-settings]
     paths: ['.github/workflows/windows-tests.yml']
   workflow_dispatch:
 permissions:

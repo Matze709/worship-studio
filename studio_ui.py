@@ -125,9 +125,9 @@ class SlideSurface(tk.Canvas):
     def directed_slide(self,image,payload,rich_runs=None):
         self.mode='directed';self.original=image;self.payload=payload
         self.rich_runs=copy.deepcopy(rich_runs);self.draw()
-    def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None,transparency=0):
+    def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None,transparency=0,footer=''):
         self.mode='combination';self.original=image;self.combo_layout=(layout,ratio,reverse);self.combo_transparency=transparency_value(transparency) if layout!='split' else 0
-        self.payload=(head,body,bg,fg,family,size,kind,'');self.rich_runs=copy.deepcopy(rich_runs);self.draw()
+        self.payload=(head,body,bg,fg,family,size,kind,footer);self.rich_runs=copy.deepcopy(rich_runs);self.draw()
     def combination_frame(self,image):
         if self.mode!='combination':return
         self.original=image
@@ -759,6 +759,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
     def preflight(self):
         w=self.dialog_window('Ablaufprüfung','Prüfe fehlende Inhalte vor dem Gottesdienst.',(740,480))
         issues=check_plan(self.rows,self.resolve_bible,self.section_key,self.output_profiles)
+        from song_settings import song_line_warnings
+        issues.extend(song_line_warnings(self.rows,self.cfg,self.output_profiles))
         h=tk.Label(w,text=f'{len(issues)} Hinweise bei {len(self.rows)} Positionen',font=('TkDefaultFont',15,'bold'),bg=PANEL,fg=INK)
         h.pack(anchor='w',padx=14,pady=12)
         l=self.make_list(w,11)

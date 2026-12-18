@@ -299,12 +299,14 @@ class DisplayTools:
                 ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance)]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
-                ('◷','Bildschirmlayout','Uhrzeit je Ausgabe und gemeinsame Vorschau der nächsten Liedfolie konfigurieren.',self.output_layout_settings),
+                ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
-                ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings),
-                ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings)]),
+                ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
+            ('Lieder',[
+                ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),
+                ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
+                ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
-                ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library),
                 ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules)]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings)]),

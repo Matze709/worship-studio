@@ -67,16 +67,17 @@ def wrap_lines(text,font,width):
         lines.append(line)
     return lines
 
-def fit_body(canvas,body,family,size,width,height):
+def fit_body(canvas,body,family,size,width,height,weight='normal',spacing=1.0,shrink=True):
     """Measure once at design resolution; no thumbnail-specific reflow."""
-    font=tkfont.Font(root=canvas,family=family,size=-max(7,int(size)))
-    for px in range(max(7,int(size)),6,-1):
+    font=tkfont.Font(root=canvas,family=family,size=-max(7,int(size)),weight=weight)
+    sizes=range(max(7,int(size)),6,-1) if shrink else (max(7,int(size)),)
+    for px in sizes:
         font.configure(size=-px)
         lines=wrap_lines(body,font,width)
-        lineheight=font.metrics('linespace')
+        lineheight=max(font.metrics('linespace'),round(font.metrics('linespace')*spacing))
         if len(lines)*lineheight<=height and all(font.measure(line)<=width for line in lines):
             return lines,px,lineheight
-    return lines,7,lineheight
+    return lines,px,lineheight
 
 def next_slide_box(canvas,footer,family,width,height):
     from output_layouts import next_slide_layout,next_slide_text,clock_position
@@ -104,12 +105,25 @@ def text_geometry(canvas,payload,width,height):
     """Return canonical geometry, explicit lines and fitted pixel sizes."""
     head,body,bg,fg,family,size,kind,footer=payload
     width=round(width,6);height=round(height,6)
-    pad=max(8,width*.085);tw=max(10,width-2*pad)
+    style=footer.get('song_style',{}) if kind=='song' and isinstance(footer,dict) else {}
+    pad=max(8,width*style.get('margin',8.5)/100);tw=max(10,width-2*pad)
     factor=min(height/DESIGN_HEIGHT,width/DESIGN_WIDTH)
     base=max(8,min(int(size*factor),int(height*.25)))
-    header_size=max(8,round(16*factor));foot_size=max(7,round(15*factor))
+    header_size=max(8,round(style.get('header_size',16)*factor));foot_size=max(7,round(15*factor))
     top=height*.08;bottom=height*.92
-    box=next_slide_box(canvas,footer,family,width,height) if isinstance(footer,dict) else None
+    credit=None
+    credit_text=style.get('credit_text','')
+    if credit_text:
+        lines,px,lh=fit_body(canvas,credit_text,family,max(7,round(style.get('credit_size',14)*factor)),tw,height*.15)
+        max_lines=max(1,int(height*.15/max(1,lh)))
+        if len(lines)>max_lines:
+            lines=lines[:max_lines];last=lines[-1]
+            font=tkfont.Font(root=canvas,family=family,size=-px)
+            while last and font.measure(last+'…')>tw:last=last[:-1]
+            lines[-1]=last+'…'
+        credit=dict(lines=lines,px=px,lh=lh,y=bottom-len(lines)*lh)
+        bottom=credit['y']-height*.03
+    box=next_slide_box(canvas,footer,family,width,height if credit is None else max(10,bottom)) if isinstance(footer,dict) else None
     if box:
         gap=height*.025
         above=max(0,min(bottom,box['y']-gap)-top)
@@ -120,11 +134,15 @@ def text_geometry(canvas,payload,width,height):
     elif footer and not isinstance(footer,dict):bottom-=height*.19
     header_top=top
     if head:
+        if style:
+            _,header_size,_=fit_body(canvas,head.upper(),family,header_size,tw,max(7,min(height*.25,(bottom-top)*.4)),weight='bold')
         hf=tkfont.Font(root=canvas,family=family,size=-header_size,weight='bold')
         top+=max(header_size*2.7,len(wrap_lines(head.upper(),hf,tw))*hf.metrics('linespace')+header_size*.9)
-    lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top))
+    weight=style.get('weight','normal')
+    lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top),weight,
+        style.get('line_spacing',100)/100,style.get('fit',True))
     return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
-                foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box)
+                foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
 
 def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=()):
     """Render the canonical text layout at arbitrary physical pixel dimensions."""
@@ -135,6 +153,19 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
     g=text_geometry(canvas,payload,width,height)
     pad,tw,top,bottom=(g[k] for k in ('pad','tw','top','bottom'))
     fonts=[]
+    style=g['style']
+    def draw_styled(cx,cy,text,font,fill,anchor='center',extra_tags=tags):
+        stroke='#000000'
+        if style.get('outline') or style.get('shadow'):
+            from editing_tools import contrast
+            stroke=contrast(fill)
+        offset=max(1,round(2*scale))
+        if style.get('outline'):
+            for dx,dy in ((-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)):
+                canvas.create_text(cx+dx*offset,cy+dy*offset,anchor=anchor,text=text,fill=stroke,font=font,tags=(*extra_tags,'song-text-effect'))
+        if style.get('shadow'):
+            canvas.create_text(cx+2*offset,cy+2*offset,anchor=anchor,text=text,fill=stroke,font=font,tags=(*extra_tags,'song-text-effect'))
+        canvas.create_text(cx,cy,anchor=anchor,text=text,fill=fill,font=font,tags=extra_tags)
     def scaled_font(px,weight='normal'):
         font=tkfont.Font(root=canvas,family=family,size=-max(1,round(px*scale)),weight=weight)
         fonts.append(font);return font
@@ -143,8 +174,7 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
         ref=tkfont.Font(root=canvas,family=family,size=-px,weight=weight)
         font=scaled_font(px,weight)
         for i,line in enumerate(wrap_lines(text,ref,tw)):
-            canvas.create_text(x+pad*scale,y+(yy+i*ref.metrics('linespace'))*scale,
-                anchor='nw',text=line,fill=fg,font=font,tags=tags)
+            draw_styled(x+pad*scale,y+(yy+i*ref.metrics('linespace'))*scale,line,font,fg,'nw')
     if head:
         hs=g['header_size']
         draw_lines(head.upper(),hs,g['header_top'],'bold')
@@ -165,18 +195,24 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
         yy=y+(bottom+height*.025)*scale
         canvas.create_line(x+pad*scale,yy,x+w-pad*scale,yy,fill=fg,tags=tags)
         draw_lines(footer,g['foot_size'],bottom+height*.05)
+    credit=g['credit']
+    if credit:
+        credit_font=scaled_font(credit['px'])
+        for i,line in enumerate(credit['lines']):
+            draw_styled(x+w/2,y+(credit['y']+(i+.5)*credit['lh'])*scale,line,credit_font,fg,extra_tags=(*tags,'song-credits'))
     if kind=='note' and rich_runs:
         fonts.extend(render_rich(canvas,rich_runs,x+pad*scale,y+top*scale,tw*scale,
             max(1,bottom-top)*scale,fg,family,g['factor'],tags=tags,display_scale=scale))
         return fonts
-    font=scaled_font(g['px'])
+    font=scaled_font(g['px'],g['weight'])
     lines=g['lines'];lh=g['lineheight']
     if len(lines)*lh>bottom-top:
         canvas.create_text(x+w/2,y+(top+bottom)*scale/2,text='Text zu lang – bitte aufteilen.',fill=fg,font=scaled_font(max(7,round(16*g['factor']))),tags=tags)
         return fonts
     first=(top+bottom-len(lines)*lh)/2+lh/2
+    align='left' if kind=='bible_reference' else style.get('align','center')
+    anchor={'left':'w','center':'center','right':'e'}[align]
+    cx={'left':pad,'center':width/2,'right':width-pad}[align]
     for i,line in enumerate(lines):
-        canvas.create_text(x+(pad if kind=='bible_reference' else width/2)*scale,
-            y+(first+i*lh)*scale,anchor='w' if kind=='bible_reference' else 'center',
-            text=line,fill=fg,font=font,tags=tags)
+        draw_styled(x+cx*scale,y+(first+i*lh)*scale,line,font,fg,anchor)
     return fonts

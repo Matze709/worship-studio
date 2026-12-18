@@ -88,6 +88,7 @@ def next_slide_payload(slides,index,layout):
     return {'heading':head,'body':body,'layout':next_slide_layout(layout)}
 
 def next_slide_text(footer):
+    if not isinstance(footer,dict) or not ('heading' in footer or 'body' in footer):return ''
     layout=next_slide_layout(footer.get('layout'))
     if not layout['enabled']:return ''
     heading='ALS NÄCHSTES'+(' · '+str(footer.get('heading')) if footer.get('heading') else '')
@@ -171,7 +172,7 @@ def open_clock_layout_dialog(app):
     import tkinter as tk
     from tkinter import ttk, colorchooser
     from slide_layout import output_preview_rects
-    w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe und gemeinsame Vorschau der nächsten Liedfolie gestalten.',(960,690))
+    w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe gestalten. Lieddarstellung ist separat in Einstellungen > Lieder verfügbar.',(960,690))
     w.minsize(720,550)
     f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
     profiles=app.output_profiles
@@ -181,7 +182,7 @@ def open_clock_layout_dialog(app):
     top=ttk.Frame(f);top.pack(fill='x',pady=(0,12))
     ttk.Label(top,text='AUSGABE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
     choice=ttk.Combobox(top,textvariable=selected,values=list(mapping),state='readonly',width=30);choice.pack(side='left')
-    ttk.Button(top,text='Nächste Liedfolie · alle Ausgaben …',command=lambda:open_next_slide_dialog(app,w)).pack(side='right',padx=(8,0))
+    ttk.Button(top,text='Lied-Einstellungen …',command=lambda:app.song_settings_dialog(parent=w,tab='next')).pack(side='right',padx=(8,0))
     enabled=tk.BooleanVar(master=w);background=tk.BooleanVar(master=w);seconds=tk.BooleanVar(master=w);auto_open=tk.BooleanVar(master=w)
     xpos=tk.DoubleVar(master=w);ypos=tk.DoubleVar(master=w);size=tk.DoubleVar(master=w)
     color=tk.StringVar(master=w);loading=[False];current=[mapping[selected.get()]]

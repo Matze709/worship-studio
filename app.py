@@ -215,7 +215,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -595,24 +595,45 @@ class App(StudioUI):
         self.preview_slide()
         self.status.set('Bildschirmlayouts gespeichert')
     def save_next_slide_layout(self,raw):
+        # Legacy API: the old global setting remains the inheritance base.
         from output_layouts import next_slide_layout
-        layout=next_slide_layout(raw)
-        self.cfg['next_slide_layout']=layout
-        self.prefs()
-        # Update existing lyric outputs from their own live payload, not the
-        # currently selected (possibly different) song.
-        surfaces=[view for w,view in self.windows.values() if w.winfo_exists()]
-        surfaces.extend((self.live,self.preview,self.direction_panels['live'][1],self.direction_panels['preview'][1]))
-        for view in surfaces:
-            if view.mode in ('text','directed') and isinstance(view.payload[-1],dict):
-                view.payload=(*view.payload[:-1],dict(view.payload[-1],layout=layout))
-                view.draw()
-        if getattr(self,'song_live_ids',[]):
-            self.sync_song_live_monitors({n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()},self.song_live_ids)
-        self.parts.schedule()
-        self.preview_slide()
-        self.status.set('Vorschau der nächsten Liedfolie für alle Ausgaben gespeichert')
-
+        self.cfg['next_slide_layout']=next_slide_layout(raw)
+        self.prefs();self.parts.schedule();self.preview_slide()
+        self.status.set('Nächste Liedfolie gespeichert · Live-Ausgabe unverändert')
+    def song_settings_dialog(self,row=None,parent=None,tab='style'):
+        from song_settings_dialog import open_song_settings_dialog
+        open_song_settings_dialog(self,row,parent,tab)
+    def save_song_settings(self,raw,row=None):
+        from song_settings import song_settings
+        settings=song_settings(raw)
+        if row is None:
+            old=self.cfg.get('song_settings')
+            if settings==song_settings(old):return
+            self.cfg['song_settings']=settings
+            try:self.prefs()
+            except Exception:
+                if old is None:self.cfg.pop('song_settings',None)
+                else:self.cfg['song_settings']=old
+                raise
+        else:
+            if not any(r is row or (r.get('kind')=='combination' and r.get('content') is row) for r in self.rows) or row.get('kind')!='song':
+                raise ValueError('Liedposition ist nicht mehr vorhanden.')
+            old=row.get('song_settings')
+            if settings==song_settings(old):return
+            import copy
+            previous=copy.deepcopy(self.rows)
+            if settings:row['song_settings']=settings
+            else:row.pop('song_settings',None)
+            try:self.autosave()
+            except Exception:
+                if old is None:row.pop('song_settings',None)
+                else:row['song_settings']=old
+                raise
+            self.record_undo('Lied-Einstellungen geändert: '+row.get('title',''),previous=previous)
+        # Keep the selected slide and existing live surfaces. The new style is
+        # applied only to the next explicitly sent slide.
+        self.parts.schedule();self.preview_slide()
+        self.status.set('Lied-Einstellungen gespeichert · Live-Ausgabe unverändert')
     def output_format_size(self,n):
         from slide_layout import valid_output_size,geometry_size
         entry=self.windows.get(n)
@@ -784,7 +805,7 @@ class App(StudioUI):
         elif mode=='black':view.clear()
         elif mode=='image':view.image_slide(image)
         elif mode=='both':
-            # Keep the existing shared next-slide payload; use white lyrics
+            # Keep the output-specific next-slide payload; use white lyrics
             # over the dimmed image, regardless of the selected text theme.
             view.directed_slide(image,(*payload[:3],'#FFFFFF',*payload[4:]),rich_runs=rich_runs)
         else:view.text_slide(*payload,rich_runs=rich_runs)
@@ -961,10 +982,13 @@ class App(StudioUI):
 
     def slide_payload(self,row,head,body,bg,fg,output,index):
         header=self.headers.get(output)
-        show=slide_heading(row['kind'],self.override.get(),header.get() if header is not None else output=='Stage')
-        from output_layouts import next_slide_payload
-        footer=next_slide_payload(self.slides,index,self.cfg.get('next_slide_layout')) if row['kind']=='song' else ''
-        return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
+        default=header.get() if header is not None else output=='Stage'
+        if row['kind']=='song':
+            from song_settings import song_payload
+            return song_payload(self.cfg,row,self.slides,index,head,body,bg,fg,output,default,
+                                self.override.get(),self.font.get(),self.slide_size(row))
+        show=slide_heading(row['kind'],self.override.get(),default)
+        return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],'')
     def refresh_countdown_preview(self):
         self.countdown_preview_job=None
         try:
@@ -1030,7 +1054,7 @@ class App(StudioUI):
         elif source.mode=='template':target.template_slide(source.template_page)
         elif source.mode=='directed':target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
         elif source.mode=='combination':
-            target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency)
+            target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency,footer=source.payload[-1])
         else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
 
     def show_monitor_choices(self,key,primary,others,paint):
@@ -1078,7 +1102,8 @@ class App(StudioUI):
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
         try:
-            if direction_enabled(row):
+            from song_settings import multiple_song_styles
+            if direction_enabled(row) or multiple_song_styles(self.cfg,row,self.output_profiles):
                 selected=self.row_outputs(row)
                 ids=[p['id'] for p in self.output_profiles]
                 primary=self.monitor_output
@@ -1103,7 +1128,7 @@ class App(StudioUI):
                 image=self.combo_image(visual) if visual['kind']=='image' else None
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
-                self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
+                self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output,index=sel[0])
             elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
@@ -1226,10 +1251,14 @@ class App(StudioUI):
         with Image.open(visual['path']) as im:
             result=ImageOps.exif_transpose(im).convert('RGB');result.thumbnail((4096,4096))
         return result
-    def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None):
-        override,family,size=(self.override.get(),self.font.get(),self.slide_size(content)) if settings is None else settings
-        show=slide_heading(content['kind'],override,self.headers[n].get())
-        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'),transparency=row.get('transparency',0))
+    def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None,index=0):
+        from song_settings import without_next_slide
+        if settings is None:payload=without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index))
+        else:
+            saved=settings[n]
+            payload=(saved[0],body,*saved[2:])
+        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),
+            *payload[:7],content.get('rich_runs'),transparency=row.get('transparency',0),footer=payload[-1])
     def combo_views(self,session):
         for n in session['active']:
             entry=self.windows.get(n)
@@ -1273,7 +1302,8 @@ class App(StudioUI):
             session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse','transparency') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
             self.combo_session=session
         else:session=old
-        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings=(self.override.get(),self.font.get(),self.slide_size(content)))
+        from song_settings import without_next_slide
+        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings={n:without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index)) for n in active})
         if content['kind']=='countdown':
             if session['deadline'] is None:session['deadline']=self.countdown_deadline(row if 'seconds' in row else content)
             session['body']=format_timer(max(0,session['deadline']-time.monotonic()))

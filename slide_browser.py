@@ -118,7 +118,8 @@ class SlideBrowser(tk.Frame):
     def directed_row(self):
         idx=self.app.idx()
         row=self.app.rows[idx] if idx is not None and 0<=idx<len(self.app.rows) else None
-        return row if row and direction_enabled(row) else None
+        from song_settings import multiple_song_styles
+        return row if row and (direction_enabled(row) or multiple_song_styles(self.app.cfg,row,self.app.output_profiles)) else None
     def see(self,index):
         self.native.see(index)
         if self.mode!='grid':return
@@ -305,7 +306,8 @@ class SlideBrowser(tk.Frame):
                     c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#101820',outline='',tags=tag)
                     payload=self.app.slide_payload(content,h,t,bg,fg,self.app.monitor_output,i)
                     # Combination output never uses a stage next-slide footer.
-                    payload=(*payload[:7],'')
+                    from song_settings import without_next_slide
+                    payload=without_next_slide(payload)
                     if row['layout']=='overlay':payload=(payload[0],payload[1],'#101820','#ffffff',*payload[4:])
                     transparency=transparency_value(row.get('transparency',0)) if cover else 0
                     if image is not None:

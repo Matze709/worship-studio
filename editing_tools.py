@@ -301,8 +301,10 @@ class EditingTools:
             elif row.get('kind')=='combination':
                 items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
+                if row.get('content',{}).get('kind')=='song':items.append(('Bearbeiten','Lied-Einstellungen …',lambda:self.song_settings_dialog(row['content'])))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
+                if row.get('song'):items.append(('Bearbeiten','Lied-Einstellungen …',lambda:self.song_settings_dialog(row)))
                 if row.get('song'):items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
                 else:
                     items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))

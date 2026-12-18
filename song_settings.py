@@ -1,0 +1,201 @@
+"""Sparse, backwards-compatible presentation settings for songs.
+
+Precedence: legacy design and output headers < global song defaults < output
+profile < individual song < individual song/output. Output keys are stable IDs.
+Only explicitly changed fields are persisted; existing plans retain their layout.
+"""
+import math
+import re
+from output_layouts import next_slide_layout, next_slide_payload
+
+DEFAULT_SONG_STYLE = {
+    'title': 'never', 'section': 'inherit', 'font': '', 'size': 0,
+    'header_size': 16, 'weight': 'normal', 'align': 'center',
+    'margin': 8.5, 'line_spacing': 100, 'fit': True,
+    'shadow': False, 'outline': False, 'credits': 'never', 'credit_size': 14,
+    'line_warning': 0,
+}
+CHOICES = {'title': ('never','first','always'), 'section': ('inherit','on','off'),
+           'weight': ('normal','bold'), 'align': ('left','center','right'),
+           'credits': ('never','first','last','always')}
+RANGES = {'size': (18,120), 'header_size': (8,60), 'margin': (3,24),
+          'line_spacing': (100,180), 'credit_size': (8,36), 'line_warning': (0,6)}
+BOOLS = ('fit','shadow','outline')
+
+def _number(value,low,high,integer=True):
+    if isinstance(value,bool):return None
+    try: number=float(value)
+    except (ValueError,TypeError,OverflowError):return None
+    if not math.isfinite(number):return None
+    value=max(low,min(high,number))
+    return round(value) if integer else round(value,1)
+
+def song_patch(raw):
+    """Normalize only fields present, never turn a missing field into an override."""
+    if not isinstance(raw,dict):return {}
+    result={}
+    for key,options in CHOICES.items():
+        if raw.get(key) in options:result[key]=raw[key]
+    font=raw.get('font')
+    if isinstance(font,str) and len(font)<=120 and '\n' not in font and '\r' not in font:result['font']=font
+    for key,(low,high) in RANGES.items():
+        if key not in raw:continue
+        value=raw[key]
+        if key=='size' and value in (0,'0') and not isinstance(value,bool):result[key]=0;continue
+        n=_number(value,low,high,key!='margin')
+        if n is not None:result[key]=n
+    for key in BOOLS:
+        if type(raw.get(key)) is bool:result[key]=raw[key]
+    nxt=raw.get('next')
+    if isinstance(nxt,dict):
+        clean={}
+        for k in ('enabled','background','full_text'):
+            if type(nxt.get(k)) is bool:clean[k]=nxt[k]
+        for k,lo,hi in [('x',0,1),('y',0,1),('size',12,90)]:
+            value=nxt.get(k)
+            if not isinstance(value,bool):
+                try:
+                    v=float(value)
+                    if math.isfinite(v):clean[k]=round(max(lo,min(hi,v))) if k=='size' else max(lo,min(hi,v))
+                except (TypeError,ValueError,OverflowError):pass
+        for k in ('color','background_color'):
+            if isinstance(nxt.get(k),str) and re.fullmatch(r'#[0-9a-fA-F]{6}',nxt[k]):clean[k]=nxt[k]
+        if clean:result['next']=clean
+    return result
+
+def song_settings(raw):
+    raw=raw if isinstance(raw,dict) else {}
+    result={}
+    base=song_patch(raw.get('global'))
+    if base:result['global']=base
+    outputs=raw.get('outputs')
+    if isinstance(outputs,dict):
+        out={key:clean for key,value in outputs.items() if isinstance(key,str) and key and (clean:=song_patch(value))}
+        if out:result['outputs']=out
+    return result
+
+def merge_patches(*patches):
+    result={}
+    for patch in patches:
+        p=song_patch(patch)
+        nxt=p.pop('next',None)
+        result.update(p)
+        if nxt:result['next']={**result.get('next',{}),**nxt}
+    return result
+
+def effective_patch(cfg,row,output=None):
+    app=song_settings(cfg.get('song_settings'))
+    item=song_settings(row.get('song_settings'))
+    return merge_patches(app.get('global'),app.get('outputs',{}).get(output),
+                         item.get('global'),item.get('outputs',{}).get(output))
+
+def resolve_song_style(cfg,row,output=None):
+    patch=effective_patch(cfg,row,output)
+    style={**DEFAULT_SONG_STYLE,**{k:v for k,v in patch.items() if k!='next'}}
+    style['next']=next_slide_layout({**next_slide_layout(cfg.get('next_slide_layout')),**patch.get('next',{})})
+    return style
+
+def style_diff(values,parent):
+    """Store only differences between a draft and inherited settings."""
+    diff={k:v for k,v in values.items() if k!='next' and v!=parent.get(k)}
+    def different(key,value):
+        old=parent.get('next',{}).get(key)
+        if key in ('x','y') and isinstance(old,(int,float)):return not math.isclose(value,old,abs_tol=1e-8)
+        return value!=old
+    nxt={k:v for k,v in values.get('next',{}).items() if different(k,v)}
+    if nxt:diff['next']=nxt
+    return song_patch(diff)
+
+def set_scope(raw,output,patch):
+    result=song_settings(raw);patch=song_patch(patch)
+    if output is None:
+        if patch:result['global']=patch
+        else:result.pop('global',None)
+    else:
+        outputs=dict(result.get('outputs',{}))
+        if patch:outputs[output]=patch
+        else:outputs.pop(output,None)
+        if outputs:result['outputs']=outputs
+        else:result.pop('outputs',None)
+    return result
+
+def _visible(mode,index,count):
+    return mode=='always' or (mode=='first' and index==0) or (mode=='last' and index==count-1)
+
+def song_title(row):
+    meta=(row.get('song') or {}).get('metadata') or {}
+    return ' '.join(str(meta.get('Title') or row.get('title') or '').split())
+
+def song_credits(row):
+    meta=(row.get('song') or {}).get('metadata') or {}
+    fields=[]
+    for key,label in (('Author','Text: '),('Composer','Musik: '),('Copyright',''),('Publisher','Verlag: '),('CCLI','CCLI: ')):
+        value=' '.join(str(meta.get(key) or '').split())
+        if value:fields.append(label+value)
+    return ' · '.join(fields)
+
+def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legacy_override,legacy_font,legacy_size):
+    """Same tuple for tiles, preparation and live. Embed immutable render settings
+    in the footer dictionary, so a saved draft cannot mutate an active slide.
+    No new fields are added to untouched legacy payloads.
+    """
+    patch=effective_patch(cfg,row,output)
+    style=resolve_song_style(cfg,row,output)
+    section=legacy_header if style['section']=='inherit' else style['section']=='on'
+    if legacy_override in ('Ein','Aus'):section=legacy_override=='Ein'
+    heading=[]
+    if _visible(style['title'],index,len(slides)):
+        title=song_title(row)
+        if title:heading.append(title)
+    if section and head:heading.append(head)
+    footer=next_slide_payload(slides,index,style['next'])
+    # Next-slide-only and line-warning-only edits must not change the rest of
+    # the legacy type layout or add a meaningless footer to a final slide.
+    if any(k not in ('next','line_warning') for k in patch):
+        render={key:style[key] for key in ('header_size','weight','align','margin','line_spacing','fit','shadow','outline','credit_size')}
+        if _visible(style['credits'],index,len(slides)):
+            render['credit_text']=song_credits(row)
+        footer={**(footer if isinstance(footer,dict) else {}),'song_style':render}
+    return (' · '.join(heading),body,bg,fg,style['font'] or legacy_font,
+            style['size'] or legacy_size,'song',footer)
+
+def without_next_slide(payload):
+    """Combination layouts deliberately omit the next-song-slide overlay."""
+    footer=payload[-1]
+    if isinstance(footer,dict) and 'song_style' in footer:footer={'song_style':footer['song_style']}
+    else:footer=''
+    return (*payload[:-1],footer)
+
+def song_line_warnings(rows,cfg,profiles):
+    """Warn about long source slides, without repaginating the plan or changing
+    verse indices (which may be bound to images in the image-direction editor).
+    """
+    from importer import section_pages, section_key
+    from output_profiles import selected_outputs
+    from image_direction_tools import direction_active_outputs
+    warnings=[]
+    for i,container in enumerate(rows):
+        row=container.get('content',{}) if container.get('kind')=='combination' else container
+        if row.get('kind')!='song' or not row.get('song'):continue
+        try:
+            data=row['song'];parts={section_key(p['label']):p['text'] for p in data['sections']}
+            longest=max((len(page.splitlines()) for key in data['order'] for page in section_pages(parts[section_key(key)])),default=0)
+        except (KeyError,TypeError,AttributeError,ValueError):
+            # The general preflight already reports missing/invalid song data.
+            continue
+        ids=direction_active_outputs(container,selected_outputs(container,profiles))
+        for p in profiles:
+            if p['id'] not in ids:continue
+            maximum=resolve_song_style(cfg,row,p['id'])['line_warning']
+            if maximum and longest>maximum:
+                warnings.append((i,f"{p['name']}: Liedfolie mit {longest} Textzeilen (gewünschtes Maximum: {maximum}). Bitte ggf. im Liededitor aufteilen."))
+    return warnings
+
+
+def multiple_song_styles(cfg,row,profiles):
+    """Use the existing per-screen preview grid when customized scopes differ."""
+    if row.get('kind')!='song' or len(profiles)<2:return False
+    if not (cfg.get('song_settings') or row.get('song_settings')):return False
+    effective=[resolve_song_style(cfg,row,p['id']) for p in profiles]
+    for style in effective:style.pop('line_warning',None)
+    return any(style!=effective[0] for style in effective[1:])
