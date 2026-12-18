@@ -12,6 +12,7 @@ from weekly_template import WEEKLY_COLORS, LEGACY_WEEKLY_COLORS, next_service_we
 TEMPLATE_NAMES={'birthday':'Geburtstage','prayer':'Gebetsanliegen','weekly':'Wochenplan'}
 MONTHS=('Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember')
 COLORS={'background':'#0D192B','sidebar':'#142B42','accent':'#D31B2F','highlight':'#F7BB49','foreground':'#F8FAFC'}
+BIRTHDAY_COLORS=dict(COLORS,muted='#B5C2CF',separator='#33465A')
 ASSETS=Path(__file__).resolve().parent/'assets'
 MAX_IMAGE=600_000
 
@@ -43,7 +44,7 @@ def artwork(data):
 @lru_cache(maxsize=8)
 def builtin_image(filename):
     path=ASSETS/filename
-    return image_data(path,(1920,1080) if filename=='template-weekly-logo-original.png' else (800,600)) if path.is_file() else ''
+    return image_data(path,(1920,1080) if filename.endswith('-original.png') else (800,600)) if path.is_file() else ''
 
 def default_template(kind, today=None, saved=None):
     if kind not in TEMPLATE_NAMES:raise ValueError('Unbekannte Vorlage.')
@@ -59,6 +60,9 @@ def default_template(kind, today=None, saved=None):
         year,week=next_service_week(today)
         data.update(heading='Wochenübersicht',year=year,week=week,upcoming_heading='Bevorstehende Termine:',filter_rhythm=False,
                     colors=dict(WEEKLY_COLORS),logo=builtin_image('template-weekly-logo-original.png'),illustration='')
+    elif kind=='birthday':
+        data.update(colors=dict(BIRTHDAY_COLORS),logo=builtin_image('template-birthday-logo-original.png'),
+                    illustration=builtin_image('template-birthday-cake-original.png'))
     if isinstance(saved,dict):
         previous=copy.deepcopy(saved)
         previous.pop('type',None)
@@ -122,7 +126,20 @@ def validate_template(raw):
                 if old_logo is not None and saved_logo.size==old_logo.size and saved_logo.tobytes()==old_logo.tobytes():
                     d['logo']=builtin_image('template-weekly-logo-original.png')
         d['weekly_design_version']=2
-    d['colors']={k:raw_colors.get(k,v) for k,v in (WEEKLY_COLORS if kind=='weekly' else COLORS).items()}
+    if kind=='birthday':
+        if d.get('birthday_design_version')!=2:
+            # Only replace the previous built-in (resized, uncropped) images.
+            # Preserve custom artwork, including deliberately removed images.
+            for key,old_name,new_name in (
+                ('logo','template-efk-logo.png','template-birthday-logo-original.png'),
+                ('illustration','template-birthday.png','template-birthday-cake-original.png')):
+                if d.get(key):
+                    saved_image=artwork(d[key]);old_image=artwork(builtin_image(old_name))
+                    if old_image is not None and saved_image.size==old_image.size and saved_image.tobytes()==old_image.tobytes():
+                        d[key]=builtin_image(new_name)
+        d['birthday_design_version']=2
+    defaults=WEEKLY_COLORS if kind=='weekly' else BIRTHDAY_COLORS if kind=='birthday' else COLORS
+    d['colors']={k:raw_colors.get(k,v) for k,v in defaults.items()}
     for value in d['colors'].values():
         if not isinstance(value,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',value):raise ValueError('Ungültige Farbe.')
     for key in ('logo','illustration'):
@@ -158,6 +175,12 @@ def weekly_image(encoded_page):
     page=json.loads(encoded_page)
     return render_weekly(page,artwork(page.get('logo','')))
 
+@lru_cache(maxsize=8)
+def birthday_image(encoded_page):
+    from birthday_render import render_birthday
+    page=json.loads(encoded_page)
+    return render_birthday(page,artwork(page.get('logo','')),artwork(page.get('illustration','')))
+
 def draw_template(canvas,page,rect,tags=()):
     """One canonical 960×540 layout used by editor, tiles and live surfaces."""
     from tkinter import font as tkfont
@@ -165,8 +188,9 @@ def draw_template(canvas,page,rect,tags=()):
     from slide_layout import wrap_lines
     x,y,w,h=rect
     if w<2 or h<2:return []
-    if page['type']=='weekly':
-        im=weekly_image(json.dumps(page,sort_keys=True,ensure_ascii=False))
+    if page['type'] in ('weekly','birthday'):
+        renderer=weekly_image if page['type']=='weekly' else birthday_image
+        im=renderer(json.dumps(page,sort_keys=True,ensure_ascii=False))
         im=im.resize((max(1,round(w)),max(1,round(h))),Image.Resampling.LANCZOS)
         photo=ImageTk.PhotoImage(im,master=canvas)
         canvas.create_image(x+w/2,y+h/2,image=photo,tags=tags)
@@ -196,25 +220,15 @@ def draw_template(canvas,page,rect,tags=()):
         canvas.create_image(x+(a+width/2)*s,y+(b+height/2)*s,image=photo,tags=tags)
     box(0,0,960,540,c['background']);box(644,0,960,540,c['sidebar']);box(49,68,56,488,c['accent'])
     text(page['heading'],75,62,545,54,38,c['foreground'],True)
-    subtitle=f"Im {page['month']} · KW {page['week']}" if page['type']=='birthday' else page['subtitle']
-    text(subtitle,78,117,538,35,25,c['highlight'],True)
+    text(page['subtitle'],78,117,538,35,25,c['highlight'],True)
     text(page['intro'],78,162,538,34,19,c['foreground'],True)
     entries=page['entries']
-    if page['type']=='birthday':
-        for i,entry in enumerate(entries):
-            yy=211+i*53
-            box(78,yy,158,yy+33,c['accent'])
-            from editing_tools import contrast
-            text(entry['date'],80,yy+5,76,25,20,contrast(c['accent']),True,True)
-            text(entry['text'],177,yy+2,435,39,26,c['foreground'],True)
-            box(78,yy+46,612,yy+47,c['sidebar'])
-    else:
-        single=page['single'];step=92
-        for i,entry in enumerate(entries):
-            yy=211+i*step
-            if not single:box(79,yy+12,86,yy+19,c['accent'])
-            text(entry['text'],78 if single else 101,yy,534 if single else 510,236 if single else 81,
-                 36 if single else 27,c['foreground'],True)
+    single=page['single'];step=92
+    for i,entry in enumerate(entries):
+        yy=211+i*step
+        if not single:box(79,yy+12,86,yy+19,c['accent'])
+        text(entry['text'],78 if single else 101,yy,534 if single else 510,236 if single else 81,
+             36 if single else 27,c['foreground'],True)
     if not entries:text('Noch keine Einträge',78,240,535,75,27,c['foreground'])
     picture('illustration',690,60,220,207)
     if page['verse'] or page['reference']:

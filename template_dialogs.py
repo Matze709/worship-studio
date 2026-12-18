@@ -178,6 +178,7 @@ class TemplateDialogs:
         if kind!='weekly':
             field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
         color_labels=[('background','Hintergrund'),('sidebar','Heute-Spalte'),('accent','Terminbereich'),('highlight','Termintext'),('foreground','Überschriften')] if kind=='weekly' else [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]
+        if kind=='birthday':color_labels.extend([('muted','Glückwunschtext'),('separator','Trennlinien')])
         for key,label in color_labels:
             line=ttk.Frame(style);line.pack(fill='x',pady=2)
             ttk.Label(line,text=label,width=15).pack(side='left')
