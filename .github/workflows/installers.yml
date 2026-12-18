@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac:
-    if: github.event.before == 'ad243cf87172aeb3ec2e2a35123c0758b8559f6a'
+    if: github.event.before == 'd5e54290756a6b6629857e72e349b6f94c777125'
     name: macOS (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -75,7 +75,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   publish-preview:
-    if: github.event.before == 'ad243cf87172aeb3ec2e2a35123c0758b8559f6a'
+    if: github.event.before == 'd5e54290756a6b6629857e72e349b6f94c777125'
     needs: [mac]
     runs-on: ubuntu-latest
     permissions:
