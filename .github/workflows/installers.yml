@@ -1,65 +1,22 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.15 – Lied-Einstellungen und Medienbibliothek"
+run-name: "Worship Studio 0.17.15 – einmaliger macOS-Release"
 on:
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: Installer platform
-        type: choice
-        options: [all, windows, arm64, x86_64]
-        default: arm64
-      publish:
-        description: Publish full preview (all platforms only)
-        type: boolean
-        default: false
+  push:
+    branches: [release/0.17.15-macos]
+    paths: ['.github/workflows/installers.yml']
 permissions:
   contents: read
 concurrency:
   group: installers-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
-  windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
-    runs-on: windows-2022
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-          architecture: x64
-      - run: python -m pip install -r requirements-build.txt
-      - run: python packaging/prepare_branding.py
-      - name: Python-Syntax prüfen
-        run: python -m compileall -q song_settings.py song_settings_dialog.py test_song_settings.py media_dialog.py media_library.py media_playback.py test_media_library.py download_confirmation.py test_download_confirmation.py churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py test_song_routing_integration.py gui_test_tools.py test_macos_branding.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
-      - run: python -m unittest -v
-      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/template-efk-logo.png:assets' --add-data 'assets/template-weekly-logo.png:assets' --add-data 'assets/template-birthday.png:assets' --add-data 'assets/app-icon.png:assets' --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all ffpyplayer --hidden-import PIL.ImageTk app.py
-      - name: Setup erstellen
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
-          if (!(Test-Path $iscc)) {
-            $iscc = Get-ChildItem -Path $env:ProgramFiles,${env:ProgramFiles(x86)} -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          }
-          if (!$iscc -or !(Test-Path $iscc)) { throw 'Inno Setup nicht gefunden' }
-          & $iscc packaging/windows.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Worship-Studio-Setup-0.17.15-Windows-x64
-          path: release/*.exe
-          if-no-files-found: error
-          retention-days: 3
   mac:
-    if: inputs.platform != 'windows'
+    if: github.event.before == 'd0220f40d43632ed4cd55feef9eb3fc143532758'
     name: macOS (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.platform == 'all' && '["arm64","x86_64"]' || inputs.platform == 'x86_64' && '["x86_64"]' || '["arm64"]') }}
+        arch: [arm64, x86_64]
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
@@ -114,10 +71,10 @@ jobs:
           name: Worship-Studio-0.17.15-macOS-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
   publish-preview:
-    if: inputs.publish && inputs.platform == 'all' && github.ref == 'refs/heads/feature/song-settings'
-    needs: [windows, mac]
+    if: github.event.before == 'd0220f40d43632ed4cd55feef9eb3fc143532758'
+    needs: [mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -126,15 +83,17 @@ jobs:
         with:
           path: packages
           merge-multiple: true
-      - name: Publish preview
+      - name: Publish macOS preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.15-preview
+          tag=v0.17.15-macos-preview
+          test -s packages/Worship-Studio-0.17.15-macOS-arm64.dmg
+          test -s packages/Worship-Studio-0.17.15-macOS-x86_64.dmg
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Preview already exists; refusing to overwrite immutable version."
             exit 1
           fi
-          gh release create "$tag" packages/*.dmg packages/*.exe --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.15 Preview" --notes "Zentrale Lied-Einstellungen, unabhängige Lied- und Vorschautextfarben, Medienbibliothek mit Audio-/Videowiedergabe, separate Bestätigung jedes ChurchTools-Dateidownloads sowie alle bisherigen Bildregie- und Vorlagenverbesserungen. Testversion."
+          gh release create "$tag" packages/*.dmg --target "$GITHUB_SHA" --prerelease --title "Worship Studio 0.17.15 – macOS Preview" --notes "Testversion für Apple Silicon und Intel. Zentrale Lied-Einstellungen, unabhängige Lied- und Vorschautextfarben, Medienbibliothek mit Audio-/Videowiedergabe, separate Bestätigung jedes ChurchTools-Dateidownloads sowie bisherige Bildregie- und Vorlagenverbesserungen. Physische Hardware-Abnahme noch ausstehend."
