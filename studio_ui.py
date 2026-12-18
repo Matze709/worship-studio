@@ -13,7 +13,7 @@ from dialog_tools import DialogTools
 from display_tools import DisplayTools
 from output_profiles import selected_outputs
 from rich_notes import RichNoteTools, render_rich
-from camera_tools import CameraTools
+from camera_tools import CameraTools,fit_camera_frame
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
 from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size
 from song_settings import overlay_text_color
@@ -111,6 +111,7 @@ class SlideSurface(tk.Canvas):
         self.original=None
         self.rich_runs=None
         self.photo=None
+        self.camera_image=False;self.image_item=None
         self.output_clock=None;self.clock_job=None
         self.bind('<Configure>',lambda e:self.draw())
         # Windows can map a newly created/previously minimized window after
@@ -123,7 +124,27 @@ class SlideSurface(tk.Canvas):
     def clear(self,placeholder=''):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
-        self.mode='image';self.original=image;self.draw()
+        self.mode='image';self.original=image;self.camera_image=False;self.draw()
+    def camera_frame(self,image):
+        # A live frame is not a new slide: keep the canvas items (including
+        # letterboxing and the clock) and replace only their image pixels.
+        first=self.mode!='image' or not self.camera_image
+        self.mode='image';self.original=image;self.camera_image=True
+        if first:self.draw()
+        elif self.image_item is not None and self.winfo_ismapped():
+            self.update_camera_image()
+    def update_camera_image(self):
+        _,(_,_,vw,vh)=self.viewport_rects()
+        im=fit_camera_frame(self.original,(max(1,int(vw)),max(1,int(vh))))
+        self.update_frame_photo(self.image_item,im)
+    def update_frame_photo(self,item,image):
+        from PIL import ImageTk
+        # Reuse the Tk image allocation and canvas item at stable dimensions.
+        if self.photo is not None and (self.photo.width(),self.photo.height())==image.size:
+            self.photo.paste(image)
+        else:
+            self.photo=ImageTk.PhotoImage(image,master=self)
+            self.itemconfigure(item,image=self.photo)
     def template_slide(self,page):
         self.mode='template';self.template_page=copy.deepcopy(page);self.original=None;self.rich_runs=None;self.draw()
     def directed_slide(self,image,payload,rich_runs=None):
@@ -136,7 +157,7 @@ class SlideSurface(tk.Canvas):
         if self.mode!='combination':return
         self.original=image
         if getattr(self,'combo_image_item',None) is None:return
-        from PIL import Image,ImageTk,ImageOps
+        from PIL import Image,ImageOps
         x,y,w,h=self.combo_visual_rect
         size=(max(1,int(w)),max(1,int(h)))
         if self.combo_cover:im=ImageOps.fit(image,size,Image.Resampling.BILINEAR)
@@ -144,10 +165,8 @@ class SlideSurface(tk.Canvas):
         if self.combo_cover and 0<self.combo_transparency<100:
             tx,ty,tw,th=self.combo_text_rect
             im=blend_text_background(im,(tx-x,ty-y,tw,th),self.combo_text_bg,self.combo_transparency)
-        self.photo=ImageTk.PhotoImage(im,master=self)
-        self.itemconfigure(self.combo_image_item,image=self.photo)
+        self.update_frame_photo(self.combo_image_item,im)
         if self.combo_placeholder is not None:self.delete(self.combo_placeholder);self.combo_placeholder=None
-        self.tag_raise('output-clock')
     def cancel_clock(self,event=None):
         if self.clock_job is not None:
             self.after_cancel(self.clock_job);self.clock_job=None
@@ -179,7 +198,7 @@ class SlideSurface(tk.Canvas):
         try:self.draw_content()
         finally:self.paint_clock()
     def draw_content(self):
-        self.delete('all');self.combo_image_item=None;self.template_refs=[]
+        self.delete('all');self.combo_image_item=None;self.image_item=None;self.photo=None;self.template_refs=[]
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
         screen,content=self.viewport_rects()
@@ -208,6 +227,10 @@ class SlideSurface(tk.Canvas):
             return
         if self.mode in ('image','directed') and self.original is not None:
             from PIL import Image,ImageTk
+            if self.mode=='image' and self.camera_image:
+                self.image_item=self.create_image(x+vw/2,y+vh/2)
+                self.update_camera_image()
+                return
             im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
             if self.mode=='directed':
                 from image_direction_tools import direction_background

@@ -1539,7 +1539,8 @@ class App(StudioUI):
     def add_camera(self):
         self.camera_dialog()
     def start_camera(self,d,active,on_frame=None,on_error=None):
-        import threading, queue
+        import threading, queue,time
+        from camera_tools import configure_camera_capture,camera_poll_delay
         stop=threading.Event();self.cam_stop=stop
         frames=queue.Queue(maxsize=1)
         def publish(value):
@@ -1557,6 +1558,7 @@ class App(StudioUI):
                 if stop.is_set():return
                 cap=cv2.VideoCapture(source,backend) if backend is not None else cv2.VideoCapture(source)
                 if not cap.isOpened():raise ValueError('Kamera nicht verfügbar (ggf. durch OBS belegt)')
+                configure_camera_capture(cap,cv2,source)
                 while not stop.is_set():
                     ok,frame=cap.read()
                     if not ok:raise ValueError('Kamera unterbrochen')
@@ -1570,6 +1572,7 @@ class App(StudioUI):
         def tick():
             self.job=None
             if stop.is_set():return
+            began=time.monotonic()
             try:kind,data=frames.get_nowait()
             except queue.Empty:kind=None;data=None
             if kind=='error':
@@ -1584,9 +1587,10 @@ class App(StudioUI):
                 for n in active:
                     if n in self.windows:
                         w,v=self.windows[n]
-                        if w.winfo_exists():v.image_slide(data)
-                if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.image_slide(data)
-            self.job=self.r.after(40,tick)
+                        if w.winfo_exists():v.camera_frame(data)
+                if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.camera_frame(data)
+            if not stop.is_set():
+                self.job=self.r.after(camera_poll_delay((time.monotonic()-began)*1000,kind=='frame'),tick)
         tick()
     def settings(self):self.display_settings()
     def design(self):

@@ -2,6 +2,11 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Entwicklungsänderung nach 0.17.15: flüssigere Live-Kamera
+- Live-Kamerabilder aktualisieren die bestehende Canvas-Bildfläche statt jedes Mal die ganze Folie, Vorschau und Uhr neu zu zeichnen. Bei gleichbleibender Größe werden vorhandene Tk-Bildressourcen auch in Kamera-/Textkombinationen weiterverwendet. Schnelle bilineare Skalierung nur für Live-Kamerabilder; normale Standbilder behalten die bisherige hochwertige Lanczos-Skalierung.
+- Hintergrundaufnahme weiterhin ohne Bildrückstau in der Anwendungswarteschlange. Falls vom Treiber unterstützt: kleiner Aufnahmepuffer und 30 FPS für lokale Kameras, unveränderte Auflösungsstrategie. Live-Aktualisierung zielt auf bis zu 30 FPS einschließlich Verarbeitungszeit; bei leerer Warteschlange wird schneller nach neuen Bildern gesucht. Netzwerk- und Gerätegeschwindigkeit können davon abweichen.
+- Regressionstests für Aufnahmeoptionen, Zeitsteuerung, Bildformat, Wiederverwendung des Canvas und Uhr-/Text-Overlays. 177 lokale Tests (155 erfolgreich, 22 GUI-Tests ohne Display übersprungen). Kein physisches Kameragerät im Testsystem; reale Bildrate und Treiberverhalten bleiben zu prüfen. Kein neuer Installer.
+
 ## Entwicklungsänderung nach 0.17.15: kompaktere Übersetzungsauswahl
 - Die Übersetzungsauswahl bleibt neben ihrer Beschriftung in der bisherigen Zeile und passt ihre Breite moderat an den gewählten Namen an (28–42 Zeichenbreiten). Nur bei extrem langen Namen oder sehr schmalen Fenstern wird der vollständige Name zusätzlich umgebrochen eingeblendet. Fenstergröße und Versansicht entsprechen wieder dem bisherigen Layout. Auswahl, Übersetzungen, Daten und laufende Ausgabe bleiben unverändert. GUI-Regressionstest angepasst; Installer nur auf Aufforderung.
 

@@ -1,7 +1,7 @@
 import json
 import unittest
 from rich_notes import normalize_runs
-from camera_tools import camera_source
+from camera_tools import camera_source,camera_poll_delay,configure_camera_capture,fit_camera_frame
 
 class RichCameraTests(unittest.TestCase):
     def test_camera_library_available(self):
@@ -33,3 +33,101 @@ class RichCameraTests(unittest.TestCase):
         self.assertEqual(camera_source(0),(0,None))
         self.assertEqual(camera_source('rtsp://example.invalid'),('rtsp://example.invalid',None))
         with self.assertRaises(ValueError):camera_source(dict(saved,path=''),devices)
+
+    def test_camera_poll_accounts_for_rendering_time(self):
+        self.assertEqual(camera_poll_delay(0,True),33)
+        self.assertEqual(camera_poll_delay(12,True),21)
+        self.assertEqual(camera_poll_delay(80,True),1)
+        self.assertEqual(camera_poll_delay(0,False),8)
+
+    def test_capture_preferences_are_best_effort(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock,call
+        cv2=SimpleNamespace(CAP_PROP_BUFFERSIZE=38,CAP_PROP_FPS=5)
+        cap=Mock()
+        configure_camera_capture(cap,cv2,0)
+        self.assertEqual(cap.set.call_args_list,[call(38,1),call(5,30)])
+        cap.reset_mock()
+        configure_camera_capture(cap,cv2,'rtsp://example.invalid')
+        cap.set.assert_called_once_with(38,1)
+        cap.set.side_effect=RuntimeError('unsupported')
+        configure_camera_capture(cap,cv2,0)
+
+    def test_fast_camera_resize_preserves_aspect_and_small_frames(self):
+        from PIL import Image
+        image=Image.new('RGB',(1920,1080),'red')
+        self.assertEqual(fit_camera_frame(image,(640,480)).size,(640,360))
+        self.assertIs(fit_camera_frame(image,(2560,1440)),image)
+        self.assertEqual(image.size,(1920,1080))
+
+    def test_camera_frame_updates_only_image(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from studio_ui import SlideSurface
+        frame=object()
+        surface=SimpleNamespace(mode='text',camera_image=False,image_item=1,
+                                draw=Mock(),winfo_ismapped=lambda:True,update_camera_image=Mock())
+        SlideSurface.camera_frame(surface,frame)
+        surface.draw.assert_called_once()
+        self.assertEqual(surface.mode,'image')
+        self.assertIs(surface.original,frame)
+        second=object()
+        SlideSurface.camera_frame(surface,second)
+        surface.draw.assert_called_once()
+        surface.update_camera_image.assert_called_once()
+        self.assertIs(surface.original,second)
+        surface.winfo_ismapped=lambda:False
+        SlideSurface.camera_frame(surface,frame)
+        surface.update_camera_image.assert_called_once()
+        self.assertIs(surface.original,frame)
+
+    def test_reuse_tk_photo_only_if_dimensions_match(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock,patch
+        from PIL import Image
+        from studio_ui import SlideSurface
+        photo=Mock();photo.width.return_value=640;photo.height.return_value=360
+        surface=SimpleNamespace(photo=photo,itemconfigure=Mock())
+        frame=Image.new('RGB',(640,360))
+        with patch('PIL.ImageTk.PhotoImage') as create:
+            SlideSurface.update_frame_photo(surface,7,frame)
+            photo.paste.assert_called_once_with(frame)
+            create.assert_not_called()
+            surface.itemconfigure.assert_not_called()
+            larger=Image.new('RGB',(800,450))
+            SlideSurface.update_frame_photo(surface,7,larger)
+            create.assert_called_once_with(larger,master=surface)
+            surface.itemconfigure.assert_called_once_with(7,image=create.return_value)
+
+    def test_live_camera_canvas_keeps_clock_and_image_items(self):
+        import tkinter as tk
+        from PIL import Image
+        from gui_test_tools import mapped_surface
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            surface=mapped_surface(root)
+            surface.set_output_clock({'enabled':True})
+            surface.camera_frame(Image.new('RGB',(640,360),'red'))
+            items=surface.find_all();photo=surface.photo
+            self.assertTrue(surface.find_withtag('output-clock'))
+            frame=Image.new('RGB',(640,360),'blue')
+            surface.camera_frame(frame)
+            self.assertEqual(surface.find_all(),items)
+            self.assertIs(surface.photo,photo)
+            self.assertEqual(root.tk.call(str(photo),'get',0,0),(0,0,255))
+            self.assertIs(surface.original,frame)
+            # A normal photo switches back to the high-quality still-image path.
+            surface.image_slide(frame)
+            self.assertFalse(surface.camera_image)
+            surface.camera_frame(frame)
+            self.assertTrue(surface.camera_image)
+            # The same persistent photo update also works with a text overlay.
+            surface.combination_slide(frame,'overlay',50,False,'','Text','#000000',
+                                      '#ffffff','Arial',32,'note',transparency=70)
+            photo=surface.photo;items=surface.find_all()
+            surface.combination_frame(Image.new('RGB',(640,360),'green'))
+            self.assertEqual(surface.find_all(),items)
+            self.assertIs(surface.photo,photo)
+            self.assertTrue(surface.find_withtag('output-clock'))
+        finally:root.destroy()
