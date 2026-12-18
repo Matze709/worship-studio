@@ -10,6 +10,7 @@ from pathlib import Path
 import certifi
 from importer import song,section_key,normalize_song_sections
 from churchtools_client import NoRedirect
+from download_confirmation import metadata_size
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -51,12 +52,14 @@ def file_entries(client,aid):
         name=next((x for x in names if x.lower().endswith('.sng')),None)
         if name and url:
             result.append((positive_id(f.get('id') or f.get('fileId')),name,url))
+            if isinstance(getattr(client,'file_download_metadata',None),dict):
+                client.file_download_metadata[url]={'name':name,'size':metadata_size(f)}
     return result
 
-def download(client,url):
+def download(client,url,name=None,purpose=None):
     with tempfile.TemporaryDirectory() as temp:
         path=Path(temp)/'song.sng'
-        client.download_file(url,path,limit=4*1024*1024)
+        client.download_file(url,path,limit=4*1024*1024,name=name,purpose=purpose)
         return path.read_bytes()
 
 def request(client,path,method,data=None,content_type=None):
@@ -89,7 +92,7 @@ def replace_song_file(client,origin,original,edited,backup_dir):
     if fid is not None:files=[f for f in files if f[0]==positive_id(fid)]
     elif origin.get('filename'):files=[f for f in files if f[1]==origin['filename']]
     if len(files)!=1:raise ValueError('Die ursprüngliche SNG-Datei ist nicht eindeutig. Bitte das Lied erneut aus ChurchTools laden.')
-    old_id,name,url=files[0];old=download(client,url)
+    old_id,name,url=files[0];old=download(client,url,name,'Original-Lieddatei für Sicherung vor ChurchTools-Upload')
     if origin.get('sha256'):
         if digest(old)!=origin['sha256']:raise ValueError('Die Datei wurde inzwischen in ChurchTools geändert. Bitte neu laden.')
     elif signature(song(old))!=signature(original):
@@ -104,13 +107,13 @@ def replace_song_file(client,origin,original,edited,backup_dir):
     matches=[]
     for entry in after:
         if entry[0]!=old_id or entry[1]==name:
-            if digest(download(client,entry[2]))==digest(data):matches.append(entry)
+            if digest(download(client,entry[2],entry[1],'Lieddatei zur Überprüfung des ChurchTools-Uploads'))==digest(data):matches.append(entry)
     if len(matches)!=1:raise ValueError('Upload konnte nicht eindeutig bestätigt werden. Keine alte Datei gelöscht. Sicherung: '+str(backup))
     new_id,new_name,_=matches[0]
     if new_id!=old_id:
         previous=next((f for f in after if f[0]==old_id),None)
         if previous:
-            if digest(download(client,previous[2]))!=digest(old):raise ValueError('Originaldatei wurde zwischenzeitlich geändert; keine Datei gelöscht.')
+            if digest(download(client,previous[2],previous[1],'Original-Lieddatei vor dem Ersetzen überprüfen'))!=digest(old):raise ValueError('Originaldatei wurde zwischenzeitlich geändert; keine Datei gelöscht.')
             request(client,'/files/'+str(old_id),'DELETE')
     final=file_entries(client,aid)
     if not any(f[0]==new_id for f in final) or (new_id!=old_id and any(f[0]==old_id for f in final)):

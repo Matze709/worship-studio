@@ -276,6 +276,7 @@ class App(StudioUI):
 
     def churchtools_settings(self):
         from churchtools_client import ChurchTools
+        from download_confirmation import approval_for
         import threading, queue, re
         w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Login-Token hinterlegen.',(620,420))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -300,7 +301,7 @@ class App(StudioUI):
             name=url.get().strip().lower()
             if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):
                 info.set('Bitte nur die Gemeinde-Subdomain eingeben.');return
-            try:client=ChurchTools('https://'+name+'.church.tools',token.get())
+            try:client=ChurchTools('https://'+name+'.church.tools',token.get(),confirm_download=approval_for(self,w))
             except ValueError as exc:info.set(str(exc));return
             button.configure(state='disabled');info.set('Verbindung wird geprüft …')
             q=queue.Queue()
@@ -328,6 +329,7 @@ class App(StudioUI):
 
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows, import_event_attachments
+        from download_confirmation import approval_for
         from presentation_import import import_presentation
         import threading, queue, copy
         from urllib.error import HTTPError
@@ -450,7 +452,7 @@ class App(StudioUI):
                     address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
-                client=ChurchTools(address,secret)
+                client=ChurchTools(address,secret,confirm_download=approval_for(self,w))
             except Exception as exc:info.set('ChurchTools: '+str(exc));return
             events.clear();render_events()
             def loaded(data):
@@ -493,9 +495,9 @@ class App(StudioUI):
                     w.destroy()
                 if with_files:
                     background(lambda:import_event_attachments(client,event['id'],self.data_home,self.import_image,import_presentation),finish)
-                    info.set('Event-Anhänge werden heruntergeladen und vorbereitet …')
+                    info.set('Event-Anhänge werden geprüft · jeden Download einzeln bestätigen …')
                 else:finish(([],[]))
-            background(lambda:client.agenda_with_sermon(event['id']) if with_sermon else client.agenda(event['id']),loaded,missing_agenda=True)
+            background(lambda:client.agenda_with_sermon(event['id'],event.get('name')) if with_sermon else client.agenda(event['id'],event.get('name')),loaded,missing_agenda=True)
         include_sermon=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,0))
         include_files=tk.BooleanVar(master=w,value=True)
@@ -1750,6 +1752,7 @@ class App(StudioUI):
     def library(self):
         import threading,queue,tempfile
         from churchtools_client import ChurchTools
+        from download_confirmation import approval_for
         from churchtools_connection import load_connection
         w=self.dialog_window('Liedbibliothek','Lieder finden, ansehen und zum Ablauf hinzufügen.',(1060,740))
         w.minsize(760,520)
@@ -1789,37 +1792,16 @@ class App(StudioUI):
         ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
         preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
         data=[];catalog=[];cache={};client=None;busy=False
-        file_options={};preview_errors={};preview_job=None;arrangement_picker=None
+        file_options={};preview_errors={};arrangement_picker=None
         def current_key():
             row=current()
             return str(row[3]['id']) if row and row[3] else None
-        def cancel_preview():
-            nonlocal preview_job
-            if preview_job is not None:
-                w.after_cancel(preview_job);preview_job=None
-        def queue_preview():
-            nonlocal preview_job
-            cancel_preview()
-            key=current_key()
-            if key is None or key in cache or key in preview_errors:return
-            def load():
-                nonlocal preview_job
-                preview_job=None
-                if current_key()!=key or key in cache or key in preview_errors:return
-                if arrangement_picker is not None:return
-                if busy:
-                    preview_job=w.after(250,load);return
-                if client is None:
-                    show_text('Keine ChurchTools-Verbindung. Bitte aktualisieren.');return
-                get_song(lambda title,parsed:None,automatic=True)
-            preview_job=w.after(250,load)
         def current():
             sel=table.selection()
             return data[int(sel[0])] if sel and sel[0].isdigit() and int(sel[0])<len(data) else None
         def show_text(value):
             preview.configure(state='normal');preview.delete('1.0','end');preview.insert('1.0',value);preview.configure(state='disabled')
         def selected(e=None):
-            cancel_preview()
             row=current()
             if not row:
                 preview_title.set('Lied auswählen');preview_meta.set('');show_text('');return
@@ -1834,8 +1816,7 @@ class App(StudioUI):
                 key=str(item['id'])
                 if key in preview_errors:show_text(preview_errors[key]+'\n\nMit „Liedtext laden“ erneut versuchen.')
                 else:
-                    show_text('Liedtext wird aus ChurchTools geladen …')
-                    queue_preview()
+                    show_text('Liedtext noch nicht geladen.\n\n„Liedtext laden“ auswählen, um den Download zu bestätigen.')
             else:show_text('Kein Liedtext vorhanden.')
         def refresh(*args):
             data.clear();table.delete(*table.get_children())
@@ -1868,7 +1849,7 @@ class App(StudioUI):
                     from urllib.error import HTTPError,URLError
                     if isinstance(value,HTTPError):message=f'HTTP {value.code} – '+('Keine Leseberechtigung.' if value.code in (401,403) else 'ChurchTools-Anfrage fehlgeschlagen.')
                     elif isinstance(value,URLError):message='Netzwerkverbindung fehlgeschlagen.'
-                    elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer')) else 'Lieddatei konnte nicht verarbeitet werden.'
+                    elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer','Download abgebrochen','Downloadziel','Download unvollständig','Dateigröße überschreitet')) else 'Lieddatei konnte nicht verarbeitet werden.'
                     else:message='Liedimport fehlgeschlagen ('+type(value).__name__+').'
                     if on_error is not None:on_error(message)
                     else:
@@ -1883,7 +1864,7 @@ class App(StudioUI):
                 if not address or not secret:address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
-                client=ChurchTools(address,secret)
+                client=ChurchTools(address,secret,confirm_download=approval_for(self,w))
                 def loaded(items):
                     catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();refresh();info.set(f'{len(items)} ChurchTools-Lieder geladen.')
                 background(client.songs,loaded)
@@ -1906,7 +1887,7 @@ class App(StudioUI):
             for p in fd.askopenfilenames(parent=w,filetypes=[('SongBeamer','*.sng')]):
                 s=song(Path(p).read_bytes());s['metadata'].setdefault('Title',Path(p).stem);self.store(s)
             refresh()
-        def get_song(done,automatic=False,force=False):
+        def get_song(done,force=False):
             nonlocal arrangement_picker
             row=current()
             if not row:return
@@ -1919,9 +1900,8 @@ class App(StudioUI):
             if not client:
                 info.set('Bitte zuerst die ChurchTools-Verbindung aktualisieren.');return
             if busy:
-                if not automatic:info.set('Liedtext wird noch geladen. Bitte danach erneut auswählen.')
+                info.set('Liedtext wird noch geladen. Bitte danach erneut auswählen.')
                 return
-            cancel_preview()
             preview_errors.pop(key,None)
             connection=client
             def still_selected():
@@ -1930,7 +1910,7 @@ class App(StudioUI):
                 preview_errors[key]=message
                 if still_selected():
                     info.set('ChurchTools: '+message);selected()
-                    if not automatic:mb.showwarning('ChurchTools-Liedimport',message,parent=w)
+                    if message!='Download abgebrochen.':mb.showwarning('ChurchTools-Liedimport',message,parent=w)
             def got_files(files):
                 file_options[key]=files
                 if not still_selected():return
@@ -1941,7 +1921,8 @@ class App(StudioUI):
                     url=files[index][1]
                     def work():
                         with tempfile.TemporaryDirectory() as temp:
-                            dest=Path(temp)/'song.sng';connection.download_file(url,dest,limit=4*1024*1024)
+                            dest=Path(temp)/'song.sng'
+                            connection.download_file(url,dest,limit=4*1024*1024,purpose='Liedtext: '+title+' · '+files[index][0])
                             raw=dest.read_bytes();parsed=song(raw)
                             origin=getattr(connection,'song_file_origins',{}).get((int(item['id']),url))
                             if origin:
@@ -1955,7 +1936,7 @@ class App(StudioUI):
                             selected();info.set('Liedtext geladen · '+files[index][0]+(' · Weitere Arrangements über „Liedtext laden“' if len(files)>1 else ''))
                             done(title,parsed)
                     background(work,loaded,failed)
-                if automatic or len(files)==1:download(0);return
+                if len(files)==1:download(0);return
                 picker=self.dialog_window('Arrangement auswählen','Gewünschte SongBeamer-Datei auswählen.',(640,420),parent=w)
                 arrangement_picker=picker
                 def closed(e):

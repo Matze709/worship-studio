@@ -4,19 +4,22 @@ import ssl
 import urllib.request
 import urllib.parse
 import certifi
+from download_confirmation import DownloadInfo, DownloadCancelled, byte_count, metadata_size
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
 
 class ChurchTools:
-    def __init__(self,url,token):
+    def __init__(self,url,token,confirm_download=None):
         u=urllib.parse.urlsplit(url.strip())
         if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment or u.path.rstrip('/') not in ('','/api'):
             raise ValueError('Bitte die HTTPS-Adresse der ChurchTools-Instanz eingeben.')
         self.base='https://'+u.netloc+'/api'
         self.token=token.strip()
         if not self.token:raise ValueError('Login-Token fehlt.')
+        self.confirm_download=confirm_download
+        self.file_download_metadata={}
     def get_response(self,path):
         req=urllib.request.Request(self.base+path,headers={'Authorization':'Login '+self.token,'Accept':'application/json'})
         opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
@@ -64,6 +67,7 @@ class ChurchTools:
                     target=urllib.parse.urlsplit(urllib.parse.urljoin(self.base+'/',url))
                     if (target.scheme,target.hostname,target.port or 443)!=(origin.scheme,origin.hostname,origin.port or 443) or target.username or target.password:continue
                     seen.add(url);files.append((label+' · '+name,url))
+                    self.file_download_metadata[url]={'name':name,'size':metadata_size(file)}
                     if arrangement_id is not None:self.song_file_origins[(song_id,url)]={'base':self.base,'song_id':song_id,'arrangement_id':arrangement_id,'filename':name,'file_id':file.get('id')}
         def get_optional(path,label):
             try:return self.get(path)
@@ -113,11 +117,20 @@ class ChurchTools:
         today=datetime.date.today()
         data=self.get('/events?'+urllib.parse.urlencode({'from':today.isoformat(),'to':(today+datetime.timedelta(days=60)).isoformat()}))
         return sorted(data,key=lambda e:e.get('startDate') or '')
-    def agenda(self,event_id):
-        return self.get('/events/'+str(int(event_id))+'/agenda')
+    def agenda(self,event_id,event_name=None):
+        # The selected agenda is imported content, not merely a catalog lookup.
+        import tempfile
+        from pathlib import Path
+        identifier=int(event_id)
+        with tempfile.TemporaryDirectory(prefix='worship-ct-agenda-') as tmp:
+            path=Path(tmp)/'agenda.json'
+            self.download_file(self.base+'/events/'+str(identifier)+'/agenda',path,limit=10*1024*1024,
+                               name='Ablaufplan: '+str(event_name or identifier)+' (JSON)',
+                               purpose='ChurchTools-Ablauf importieren',allow_json=True)
+            return json.loads(path.read_bytes())['data']
 
-    def agenda_with_sermon(self,event_id):
-        agenda=self.agenda(event_id)
+    def agenda_with_sermon(self,event_id,event_name=None):
+        agenda=self.agenda(event_id,event_name)
         try:
             groups=self.get('/servicegroups')
             if not isinstance(groups,list):raise ValueError('Ungültige Dienstgruppenliste.')
@@ -133,9 +146,15 @@ class ChurchTools:
         if not isinstance(files,list):raise ValueError('Unerwartete Antwort für Event-Anhänge.')
         return files
 
-    def download_file(self,url,destination,limit=50*1024*1024):
+    def download_file(self,url,destination,limit=50*1024*1024,*,name=None,purpose=None,size_hint=None,allow_json=False):
+        """Inspect headers only, obtain explicit user consent, then stream a local file.
+        No caller (including automatic verification) can bypass this gate.
+        """
         import http.cookiejar
-        from urllib.error import HTTPError
+        import os
+        import tempfile
+        from pathlib import Path
+        from urllib.error import HTTPError,URLError
         origin=urllib.parse.urlsplit(self.base)
         root=urllib.parse.urlunsplit((origin.scheme,origin.netloc,'/','',''))
         def checked(url,base):
@@ -144,45 +163,104 @@ class ChurchTools:
                 raise ValueError('Externer Download oder Weiterleitung blockiert.')
             return target.geturl()
         target=checked(url,root)
+        confirm=self.confirm_download
+        if not callable(confirm) or not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
+        metadata=self.file_download_metadata.get(url,{})
+        name=name or metadata.get('name') or urllib.parse.unquote(urllib.parse.urlsplit(target).path.rsplit('/',1)[-1]) or 'Datei'
+        fallback=byte_count(size_hint) if size_hint is not None else metadata.get('size')
+        purpose=purpose or 'Datei aus ChurchTools'
         cookies=http.cookiejar.CookieJar()
         opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(cookies),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
-        def request(url,accept):
+        def request(url,accept,method='GET',trace=None,expected=None):
+            visited=[url]
+            if trace is not None:trace.append(url)
             for _ in range(6):
-                req=urllib.request.Request(url,headers={'Authorization':'Login '+self.token,'Accept':accept})
-                try:return opener.open(req,timeout=30)
+                req=urllib.request.Request(url,method=method,headers={'Authorization':'Login '+self.token,'Accept':accept,'Accept-Encoding':'identity'})
+                try:return opener.open(req,timeout=30),url
                 except HTTPError as exc:
                     if exc.code not in (301,302,303,307,308):raise
                     location=exc.headers.get('Location');exc.close()
                     if not location:raise ValueError('Weiterleitung ohne Ziel.')
-                    url=checked(location,url)
+                    next_url=checked(location,url)
+                    if expected is not None and (len(visited)>=len(expected) or next_url!=expected[len(visited)]):
+                        raise ValueError('Downloadziel wurde geändert. Bitte erneut anfordern.')
+                    url=next_url;visited.append(url)
+                    if trace is not None:trace.append(url)
             raise ValueError('Zu viele Weiterleitungen.')
-        # Legacy file downloads can require a session even though REST calls do not.
         def establish_session():
-            with request(self.base+'/whoami?with_session=true','application/json') as response:
-                response.read(1024*1024)
+            # Only connection metadata, not the requested file.
+            response,_=request(self.base+'/whoami?with_session=true','application/json')
+            with response:response.read(1024*1024)
+        def error_page(headers):
+            kind=headers.get('Content-Type','').lower()
+            return 'text/html' in kind or ('application/json' in kind and not allow_json)
+        accept='application/json' if allow_json else '*/*'
+        def probe():
+            route=[]
+            response,resolved=request(target,accept,'HEAD',trace=route)
+            with response:
+                if error_page(response.headers):return None,resolved,True,route
+                return byte_count(response.headers.get('Content-Length')),resolved,False,route
+        # No body is read, and no GET for the file is issued to discover its size.
+        size=None;resolved=target;head_ok=False;session=False;head_route=None
+        try:
+            size,resolved,needs_session,head_route=probe()
+            if needs_session:
+                establish_session();session=True;size,resolved,again,head_route=probe()
+                head_ok=not again
+            else:head_ok=True
+        except HTTPError as exc:
+            code=exc.code;exc.close()
+            if code in (401,403) and not session:
+                try:
+                    establish_session();session=True;size,resolved,again,head_route=probe();head_ok=not again
+                except HTTPError as second:second.close()
+                except (URLError,TimeoutError):pass
+        except (URLError,TimeoutError):pass
+        if not head_ok:resolved=target;head_route=None
+        size_origin='header' if size is not None else 'metadata' if fallback is not None else ''
+        if size is None:size=fallback
+        if size is not None and size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
+        info=DownloadInfo(name,purpose,target,resolved,size,limit,size_origin)
+        if confirm(info) is not True:raise DownloadCancelled()
+        if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
+        allowed=min(limit,size) if size is not None else limit
         def transfer():
-            total=0
-            with request(target,'*/*') as response:
-                content_type=response.headers.get('Content-Type','').lower()
-                if 'text/html' in content_type or 'application/json' in content_type:
-                    raise ValueError('Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.')
-                size=response.headers.get('Content-Length')
-                if size and int(size)>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
-                with open(destination,'wb') as out:
-                    while True:
-                        chunk=response.read(65536)
-                        if not chunk:break
-                        total+=len(chunk)
-                        if total>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
-                        out.write(chunk)
-            if not total:raise ValueError('Datei ist leer.')
-            return total
+            if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
+            total=0;temporary=None
+            try:
+                response,actual=request(target,accept,expected=head_route)
+                with response:
+                    if error_page(response.headers):raise ValueError('Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.')
+                    if head_ok and actual!=resolved:raise ValueError('Downloadziel wurde geändert. Bitte erneut anfordern.')
+                    length=byte_count(response.headers.get('Content-Length'))
+                    if length is not None and length>allowed:raise ValueError('Dateigröße überschreitet die bestätigte Größe. Bitte erneut anfordern.')
+                    # Never publish an incomplete file; preserve an existing destination.
+                    dest=Path(destination)
+                    with tempfile.NamedTemporaryFile(mode='wb',dir=dest.parent,prefix='.worship-download-',delete=False) as out:
+                        temporary=Path(out.name)
+                        while True:
+                            if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
+                            chunk=response.read(min(65536,allowed-total+1))
+                            if not chunk:break
+                            total+=len(chunk)
+                            if total>allowed:raise ValueError('Dateigröße überschreitet die bestätigte Größe. Bitte erneut anfordern.')
+                            out.write(chunk)
+                    if not total:raise ValueError('Datei ist leer.')
+                    if length is not None and total!=length:raise ValueError('Download unvollständig.')
+                    if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
+                    os.replace(temporary,dest);temporary=None
+                return total
+            finally:
+                if temporary is not None:temporary.unlink(missing_ok=True)
         try:return transfer()
         except HTTPError as exc:
-            if exc.code not in (401,403):raise
+            if exc.code not in (401,403) or session:raise
             exc.close()
         except ValueError as exc:
-            if 'Anmelde- oder Fehlerseite' not in str(exc):raise
+            if session or 'Anmelde- oder Fehlerseite' not in str(exc):raise
+        # Legacy authorization retry belongs to the same explicitly approved file.
+        if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
         establish_session()
         return transfer()
 
@@ -231,7 +309,7 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
             with tempfile.TemporaryDirectory(prefix='worship-ct-') as temp:
                 # The actual temporary name is independent of untrusted metadata.
                 source=Path(temp)/('Anhang'+suffix)
-                remaining-=client.download_file(url,source,limit=min(50*1024*1024,remaining))
+                remaining-=client.download_file(url,source,limit=min(50*1024*1024,remaining),name=str(item.get('filename') or item.get('fileName') or name),purpose='Veranstaltungsanhang: '+name,size_hint=metadata_size(item))
                 title=Path(name.replace(chr(92),'/')).stem or 'Event-Anhang'
                 if suffix in IMAGE_EXTENSIONS:
                     dest=import_image(source)
@@ -251,9 +329,10 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
                 rows.append(row)
         except Exception as exc:
             from urllib.error import HTTPError,URLError
-            if isinstance(exc,HTTPError):detail=f'HTTP {exc.code} (Download verweigert oder Datei nicht erreichbar)'
+            if isinstance(exc,DownloadCancelled):detail=str(exc)
+            elif isinstance(exc,HTTPError):detail=f'HTTP {exc.code} (Download verweigert oder Datei nicht erreichbar)'
             elif isinstance(exc,URLError):detail='Netzwerk- oder TLS-Fehler'
-            elif isinstance(exc,ValueError) and str(exc) in ('Externer Download oder Weiterleitung blockiert.','Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.','Datei überschreitet das Downloadlimit.','Datei ist leer.','Zu viele Weiterleitungen.','Weiterleitung ohne Ziel.'):detail=str(exc)
+            elif isinstance(exc,ValueError) and str(exc) in ('Externer Download oder Weiterleitung blockiert.','Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.','Datei überschreitet das Downloadlimit.','Datei ist leer.','Zu viele Weiterleitungen.','Weiterleitung ohne Ziel.','Downloadziel wurde geändert. Bitte erneut anfordern.','Dateigröße überschreitet die bestätigte Größe. Bitte erneut anfordern.','Download unvollständig.'):detail=str(exc)
             else:detail='Datei konnte nicht verarbeitet werden ('+type(exc).__name__+')'
             warnings.append(name+': '+detail)
     if rows:

@@ -500,13 +500,14 @@ class EditingTools:
                     if answer is None:return
                     if answer:
                         from churchtools_client import ChurchTools
+                        from download_confirmation import approval_for
                         from churchtools_connection import load_connection
                         from churchtools_writeback import replace_song_file
                         import threading,queue
                         address=getattr(self,'churchtools_url','')
                         token=getattr(self,'churchtools_token','')
                         if not address or not token:address,token=load_connection(self.data_home,self.cfg.get('churchtools_url',''))
-                        client=ChurchTools(address,token)
+                        client=ChurchTools(address,token,confirm_download=approval_for(self,w))
                         if not origin.get('arrangement_id'):raise ValueError('Originaldatei nicht eindeutig zugeordnet. Bitte das Lied erneut aus ChurchTools laden.')
                         busy[0]=True;save_button.configure(state='disabled');cancel_button.configure(state='disabled')
                         w.protocol('WM_DELETE_WINDOW',lambda:None)

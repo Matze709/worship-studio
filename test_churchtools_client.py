@@ -37,7 +37,7 @@ class ChurchToolsTests(unittest.TestCase):
             {'filename':'Predigt.pdf','fileUrl':'/b'},
             {'filename':'Audio.mp3','fileUrl':'/c'},
             {'filename':'Defekt.jpg','fileUrl':'/d'}]
-        def download(url,path,limit):
+        def download(url,path,limit,**kwargs):
             if url=='/d':raise OSError('download failed')
             path.write_bytes(b'example')
             return 7
@@ -62,26 +62,36 @@ class ChurchToolsTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch,Mock
         from urllib.error import HTTPError
-        client=ChurchTools('https://example.church.tools','token')
-        def response(data,kind):
-            obj=io.BytesIO(data);obj.headers={'Content-Type':kind};return obj
+        confirm=Mock(return_value=True)
+        client=ChurchTools('https://example.church.tools','token',confirm_download=confirm)
+        def response(data,kind,size=None):
+            obj=io.BytesIO(data);obj.headers={'Content-Type':kind}
+            if size is not None:obj.headers['Content-Length']=str(size)
+            return obj
         opener=Mock()
         opener.open.side_effect=[
             HTTPError('https://example.church.tools/file',403,'Forbidden',{},None),
             response(b'{}','application/json'),
             HTTPError('https://example.church.tools/file',302,'Redirect',{'Location':'/download/1'},None),
-            response(b'image','image/jpeg')]
+            response(b'','image/jpeg',5),
+            HTTPError('https://example.church.tools/file',302,'Redirect',{'Location':'/download/1'},None),
+            response(b'image','image/jpeg',5)]
         with tempfile.TemporaryDirectory() as temp,patch('urllib.request.build_opener',return_value=opener):
             dest=Path(temp)/'image.jpg'
             self.assertEqual(client.download_file('file',dest),5)
             self.assertEqual(dest.read_bytes(),b'image')
-            urls=[call.args[0].full_url for call in opener.open.call_args_list]
-            self.assertEqual(urls,['https://example.church.tools/file','https://example.church.tools/api/whoami?with_session=true','https://example.church.tools/file','https://example.church.tools/download/1'])
-        opener.reset_mock()
+            requests=[(call.args[0].get_method(),call.args[0].full_url) for call in opener.open.call_args_list]
+            self.assertEqual(requests,[('HEAD','https://example.church.tools/file'),('GET','https://example.church.tools/api/whoami?with_session=true'),
+                ('HEAD','https://example.church.tools/file'),('HEAD','https://example.church.tools/download/1'),
+                ('GET','https://example.church.tools/file'),('GET','https://example.church.tools/download/1')])
+            confirm.assert_called_once()
+            self.assertEqual(confirm.call_args.args[0].size,5)
+            self.assertEqual(confirm.call_args.args[0].resolved_source,'https://example.church.tools/download/1')
+        opener.reset_mock();confirm.reset_mock()
         opener.open.side_effect=HTTPError('https://example.church.tools/file',302,'Redirect',{'Location':'https://external.test/file'},None)
         with patch('urllib.request.build_opener',return_value=opener):
             with self.assertRaises(ValueError):client.download_file('/file','unused')
-        self.assertEqual(opener.open.call_count,1)
+        self.assertEqual(opener.open.call_count,1);confirm.assert_not_called()
 
     def test_paginated_songs_and_arrangement_files(self):
         from unittest.mock import patch
