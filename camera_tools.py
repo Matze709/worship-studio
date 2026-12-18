@@ -6,6 +6,31 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+CAMERA_FRAME_INTERVAL_MS=1000/30
+
+def camera_poll_delay(elapsed_ms,has_frame):
+    """Keep up to 30 FPS including rendering time; poll promptly when idle."""
+    return max(1,round(CAMERA_FRAME_INTERVAL_MS-elapsed_ms)) if has_frame else 8
+
+def configure_camera_capture(cap,cv2,source):
+    """Prefer a short capture queue and 30 FPS where the driver allows it.
+
+    Keep the camera's native resolution and leave network stream FPS alone.
+    Unsupported properties must never prevent an otherwise working capture.
+    """
+    def request(prop,value):
+        try:cap.set(getattr(cv2,prop),value)
+        except Exception:pass
+    request('CAP_PROP_BUFFERSIZE',1)
+    if isinstance(source,int):
+        request('CAP_PROP_FPS',30)
+
+def fit_camera_frame(image,size):
+    """Fast aspect-preserving downscaling, without copying full-size frames."""
+    from PIL import Image,ImageOps
+    if image.width<=size[0] and image.height<=size[1]:return image
+    return ImageOps.contain(image,size,Image.Resampling.BILINEAR)
+
 def list_cameras():
     import cv2
     from cv2_enumerate_cameras import enumerate_cameras

@@ -301,8 +301,10 @@ class EditingTools:
             elif row.get('kind')=='combination':
                 items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
+                if row.get('content',{}).get('kind')=='song':items.append(('Bearbeiten','Lied-Einstellungen …',lambda:self.song_settings_dialog(row['content'])))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
+                if row.get('song'):items.append(('Bearbeiten','Lied-Einstellungen …',lambda:self.song_settings_dialog(row)))
                 if row.get('song'):items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
                 else:
                     items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))
@@ -498,13 +500,14 @@ class EditingTools:
                     if answer is None:return
                     if answer:
                         from churchtools_client import ChurchTools
+                        from download_confirmation import approval_for
                         from churchtools_connection import load_connection
                         from churchtools_writeback import replace_song_file
                         import threading,queue
                         address=getattr(self,'churchtools_url','')
                         token=getattr(self,'churchtools_token','')
                         if not address or not token:address,token=load_connection(self.data_home,self.cfg.get('churchtools_url',''))
-                        client=ChurchTools(address,token)
+                        client=ChurchTools(address,token,confirm_download=approval_for(self,w))
                         if not origin.get('arrangement_id'):raise ValueError('Originaldatei nicht eindeutig zugeordnet. Bitte das Lied erneut aus ChurchTools laden.')
                         busy[0]=True;save_button.configure(state='disabled');cancel_button.configure(state='disabled')
                         w.protocol('WM_DELETE_WINDOW',lambda:None)

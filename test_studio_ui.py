@@ -193,6 +193,45 @@ class StudioFeatures(unittest.TestCase):
             db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
             db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[('TEST',43,3,n,str(n)) for n in range(16,19)])
             self.assertEqual(len(app.bible(db,passage_reference('Johannes',3,[16,17,18],'TEST'),'OTHER')),3)
+    def test_native_bible_browser_compact_translation_width(self):
+        import sqlite3
+        from tkinter import ttk
+        from dialog_tools import DialogTools
+        from gui_test_tools import wait_for_surface
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        db=sqlite3.connect(':memory:')
+        try:
+            short='Beispielübersetzung 1905 Unrevidiert'
+            long='Sehr lange Übersetzungsbezeichnung ' * 14
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[(short,1,1,1,'Erster Testvers'),(long,1,1,1,'Zweiter Testvers')])
+            a=DialogTools();a.r=root;a.db=db;a.ui_palette=palette('light');a.version=tk.StringVar(root,value=short)
+            a.bible_browser(app.BOOKS)
+            w=next(child for child in root.winfo_children() if isinstance(child,tk.Toplevel))
+            def walk(parent):
+                for child in parent.winfo_children():
+                    yield child
+                    yield from walk(child)
+            trans=next(x for x in walk(w) if isinstance(x,ttk.Combobox) and short in x.cget('values'))
+            view=next(x for x in walk(w) if isinstance(x,tk.Text))
+            full_name=next(x for x in trans.master.winfo_children() if isinstance(x,ttk.Label) and str(x.cget('textvariable'))==str(trans.cget('textvariable')))
+            wait_for_surface(root,view)
+            self.assertEqual(trans.get(),short)
+            self.assertGreaterEqual(int(trans.cget('width')),28)
+            self.assertLessEqual(int(trans.cget('width')),42)
+            self.assertLess(trans.winfo_width(),trans.master.winfo_width()-60)
+            self.assertEqual(trans.grid_info()['sticky'],'w')
+            self.assertIn('Erster Testvers',view.get('1.0','end'))
+            trans.set(long);trans.event_generate('<<ComboboxSelected>>');root.update()
+            self.assertEqual(trans.get(),long)
+            self.assertTrue(full_name.winfo_ismapped())
+            self.assertEqual(w.getvar(full_name.cget('textvariable')),long)
+            self.assertIn('Zweiter Testvers',view.get('1.0','end'))
+            trans.set(short);trans.event_generate('<<ComboboxSelected>>');root.update()
+            self.assertIn('Erster Testvers',view.get('1.0','end'))
+        finally:
+            db.close();root.destroy()
     def test_close_confirmation(self):
         a=Mock()
         a.close_pending=False

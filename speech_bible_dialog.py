@@ -1,0 +1,282 @@
+"""Non-modal Bible assistant. Recognition never changes the live output."""
+import datetime as dt
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk,messagebox as mb
+from bible_import import installed_versions
+from bible_speech import ReferenceDetector,confirmed_reference
+from speech_runtime import (AudioDevice,SpeechSession,SpeechCancelled,audio_devices,
+                            model_directory,model_ready,download_model,MODEL_REPO,MODEL_LIMIT)
+
+
+def use_suggestion(app,reference,version,live=False):
+    """Only invoked by the operator's buttons, never by recognition events."""
+    ref=confirmed_reference(reference,version)
+    if version not in installed_versions(app.db):raise ValueError('Bibelübersetzung nicht installiert.')
+    app.resolve_bible(ref)
+    row={'kind':'bible_reference','title':ref,'reference':ref}
+    app.append(row)
+    if live:
+        # A note editor can veto a selection change. Never send a different
+        # position on the assumption the newly inserted one was selected.
+        index=app.idx()
+        if index is None or app.rows[index] is not row or not app.slides or app.parts.curselection()!=(0,):
+            return False
+        app.go()
+    return True
+
+
+class SpeechBibleTools:
+    def speech_bible_dialog(self):
+        existing=getattr(self,'speech_bible_controller',None)
+        if existing is not None:
+            if not existing.closed:
+                existing.window.lift();existing.window.focus_set();return
+            if existing.busy():
+                mb.showinfo('Bibel-Assistent','Die vorherige Spracherkennung wird noch beendet. Bitte kurz warten.',parent=self.r);return
+        self.speech_bible_controller=SpeechBibleDialog(self)
+
+    def stop_speech_bible(self):
+        existing=getattr(self,'speech_bible_controller',None)
+        if existing is not None:existing.close()
+
+
+class SpeechBibleDialog:
+    def __init__(self,app):
+        self.app=app;self.closed=False;self.session=None
+        self.download_thread=None;self.download_stop=threading.Event()
+        self.device_thread=None;self.events=queue.SimpleQueue()
+        self.path=model_directory(app.data_home);self.devices=[];self.last_seen={}
+        self.history={};self.counter=0;self.job=None
+        self.window=app.dialog_window('Bibel-Assistent',
+            'Erkennt gesprochene Bibelstellen auf Deutsch. Nur du entscheidest, was live angezeigt wird.',(780,690))
+        w=self.window;w.minsize(630,550)
+        w.protocol('WM_DELETE_WINDOW',self.close)
+        w.bind('<Escape>',lambda e:(self.close(),'break')[1])
+        w.bind('<Destroy>',self.destroyed,add='+')
+        f=ttk.Frame(w,padding=(16,10));f.pack(fill='both',expand=True)
+        settings=ttk.Frame(f);settings.pack(fill='x')
+        settings.columnconfigure(1,weight=1)
+        self.status=tk.StringVar(master=w,value='Spracherkennung aus')
+        self.model_status=tk.StringVar(master=w)
+        self.source=tk.StringVar(master=w);self.channel=tk.StringVar(master=w,value='1')
+        ttk.Label(settings,text='Audioquelle').grid(row=0,column=0,sticky='w',padx=(0,8),pady=3)
+        self.device_box=ttk.Combobox(settings,textvariable=self.source,state='readonly')
+        self.device_box.grid(row=0,column=1,sticky='ew',pady=3)
+        self.refresh_button=ttk.Button(settings,text='Aktualisieren',command=self.scan_devices)
+        self.refresh_button.grid(row=0,column=2,padx=(6,0))
+        self.device_box.bind('<<ComboboxSelected>>',lambda e:self.update_channels())
+        ttk.Label(settings,text='Eingangskanal').grid(row=1,column=0,sticky='w',pady=3)
+        self.channel_box=ttk.Combobox(settings,textvariable=self.channel,values=['1'],state='readonly',width=8)
+        self.channel_box.grid(row=1,column=1,sticky='w')
+        ttk.Label(settings,textvariable=self.model_status,style='DialogMuted.TLabel',wraplength=390).grid(row=2,column=0,columnspan=2,sticky='w',pady=(5,3))
+        self.download_button=ttk.Button(settings,text='Modell herunterladen …',command=self.install_model)
+        self.download_button.grid(row=2,column=2,sticky='e')
+        self.download_cancel=ttk.Button(settings,text='Download abbrechen',command=self.cancel_download,state='disabled')
+        self.download_cancel.grid(row=3,column=2,sticky='e')
+        bar=ttk.Frame(f);bar.pack(fill='x',pady=(7,8))
+        self.start_button=ttk.Button(bar,text='Spracherkennung starten',style='Accent.TButton',command=self.start)
+        self.start_button.pack(side='left')
+        self.stop_button=ttk.Button(bar,text='Stopp',command=self.stop,state='disabled');self.stop_button.pack(side='left',padx=6)
+        ttk.Label(bar,textvariable=self.status,style='DialogMuted.TLabel',wraplength=300).pack(side='left',fill='x',expand=True)
+        # Suggestions remain in this window only, no automatic plan changes.
+        ttk.Label(f,text='ERKANNTE BIBELSTELLEN',style='DialogSection.TLabel').pack(anchor='w',pady=(3,4))
+        frame=ttk.Frame(f);frame.pack(fill='both',expand=True)
+        frame.columnconfigure(0,weight=1);frame.rowconfigure(0,weight=1)
+        self.tree=ttk.Treeview(frame,columns=('reference','time'),show='headings',selectmode='browse',height=4)
+        self.tree.heading('reference',text='Bibelstelle');self.tree.heading('time',text='Erkannt')
+        self.tree.column('reference',width=410,minwidth=150);self.tree.column('time',width=95,minwidth=70,stretch=False)
+        self.tree.grid(row=0,column=0,sticky='nsew')
+        scroll=ttk.Scrollbar(frame,orient='vertical',command=self.tree.yview);scroll.grid(row=0,column=1,sticky='ns');self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.bind('<<TreeviewSelect>>',self.select_reference)
+        ttk.Button(f,text='Verlauf leeren',command=self.clear_history).pack(anchor='e',pady=(3,5))
+        row=ttk.Frame(f);row.pack(fill='x',pady=3);row.columnconfigure(1,weight=1)
+        self.reference=tk.StringVar(master=w)
+        ttk.Label(row,text='Bibelstelle').grid(row=0,column=0,sticky='w',padx=(0,8),pady=3)
+        ttk.Entry(row,textvariable=self.reference).grid(row=0,column=1,sticky='ew',pady=3)
+        versions=installed_versions(app.db)
+        self.version=tk.StringVar(master=w,value=app.version.get() if app.version.get() in versions else versions[0] if versions else '')
+        ttk.Label(row,text='Übersetzung').grid(row=1,column=0,sticky='w',padx=(0,8),pady=3)
+        self.version_box=ttk.Combobox(row,textvariable=self.version,values=versions,state='readonly')
+        self.version_box.grid(row=1,column=1,sticky='ew')
+        self.preview=tk.Text(f,height=5,wrap='word',state='disabled',font=('TkDefaultFont',11),
+                             bg=app.ui_palette['raised'],fg=app.ui_palette['ink'],relief='flat',padx=8,pady=8)
+        self.preview.pack(fill='both',expand=True,pady=5)
+        self.reference.trace_add('write',lambda *a:self.update_preview())
+        self.version.trace_add('write',lambda *a:self.update_preview())
+        actions=ttk.Frame(f);actions.pack(fill='x',pady=(5,0))
+        self.add_button=ttk.Button(actions,text='Zum Ablauf hinzufügen',command=lambda:self.apply(False),state='disabled')
+        self.add_button.pack(side='right',padx=(6,0))
+        self.live_button=ttk.Button(actions,text='Live senden …',style='Accent.TButton',command=lambda:self.apply(True),state='disabled')
+        self.live_button.pack(side='right')
+        ttk.Button(actions,text='Schließen',command=self.close).pack(side='left')
+        self.update_controls();self.scan_devices();self.update_preview();self.poll()
+
+    def busy(self):
+        return bool((self.session and self.session.thread and self.session.thread.is_alive()) or
+                    (self.download_thread and self.download_thread.is_alive()))
+
+    def scan_devices(self):
+        if self.closed or self.busy() or (self.device_thread and self.device_thread.is_alive()):return
+        self.status.set('Audioquellen werden gesucht …')
+        self.refresh_button.configure(state='disabled')
+        def worker():
+            try:self.events.put(('devices',audio_devices()))
+            except Exception as exc:self.events.put(('device-error',str(exc)))
+        self.device_thread=threading.Thread(target=worker,daemon=True,name='bible-speech-devices')
+        self.device_thread.start();self.update_controls()
+
+    def update_channels(self):
+        i=self.device_box.current()
+        channels=self.devices[i].channels if 0<=i<len(self.devices) else 1
+        self.channel_box.configure(values=[str(i+1) for i in range(channels)])
+        if not self.channel.get().isdigit() or not 1<=int(self.channel.get())<=channels:self.channel.set('1')
+        self.update_controls()
+
+    def install_model(self):
+        if self.closed or self.busy() or model_ready(self.path):return
+        if not mb.askyesno('Sprachmodell herunterladen?',
+            f'Quelle: https://huggingface.co/{MODEL_REPO}\n\nWhisper Base, mehrsprachig (ca. 148 MB, maximal {MODEL_LIMIT//1024**2} MiB). '
+            'Das Modell wird lokal gespeichert. Es werden keine Mikrofonaufnahmen übertragen.\n\nJetzt herunterladen?',
+            default=mb.NO,parent=self.window):return
+        self.download_stop=threading.Event();self.model_status.set('Sprachmodell wird heruntergeladen …')
+        def worker():
+            last=[0]
+            def progress(total):
+                if total-last[0]>=1024**2:last[0]=total;self.events.put(('download-progress',total))
+            try:
+                download_model(self.path,self.download_stop,progress);self.events.put(('download-done',None))
+            except SpeechCancelled:self.events.put(('download-cancelled',None))
+            except Exception as exc:self.events.put(('download-error',str(exc)))
+        self.download_thread=threading.Thread(target=worker,daemon=True,name='bible-speech-model')
+        self.download_thread.start();self.update_controls()
+
+    def cancel_download(self):
+        self.download_stop.set();self.model_status.set('Download wird abgebrochen …')
+
+    def start(self):
+        if self.closed or self.busy() or not model_ready(self.path):return
+        i=self.device_box.current()
+        if not 0<=i<len(self.devices):return
+        self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),ReferenceDetector(self.app.bible_books))
+        self.status.set('Spracherkennung startet …');self.session.start();self.update_controls()
+
+    def stop(self):
+        if self.session:self.session.stop();self.status.set('Spracherkennung wird beendet …')
+        self.update_controls()
+
+    def update_controls(self):
+        if self.closed:return
+        busy=self.busy()
+        scanning=bool(self.device_thread and self.device_thread.is_alive())
+        downloading=bool(self.download_thread and self.download_thread.is_alive())
+        listening=bool(self.session and self.session.thread and self.session.thread.is_alive())
+        ready=model_ready(self.path)
+        if not downloading:self.model_status.set('Lokales Whisper-Modell installiert' if ready else 'Whisper Base · einmaliger Download ca. 148 MB')
+        self.download_button.configure(state='disabled' if busy or ready else 'normal')
+        self.download_cancel.configure(state='normal' if downloading else 'disabled')
+        self.refresh_button.configure(state='disabled' if busy or scanning else 'normal')
+        self.device_box.configure(state='disabled' if busy or scanning else 'readonly')
+        self.channel_box.configure(state='disabled' if busy or scanning else 'readonly')
+        self.start_button.configure(state='normal' if ready and not busy and not scanning and 0<=self.device_box.current()<len(self.devices) else 'disabled')
+        self.stop_button.configure(state='normal' if listening and not self.session.stop_event.is_set() else 'disabled')
+
+    def add_reference(self,reference):
+        now=time.monotonic()
+        if now-self.last_seen.get(reference,-10000)<60:return
+        self.last_seen[reference]=now
+        # Keep a small, in-memory-only history with newest suggestions first.
+        previous=next((key for key,ref in self.history.items() if ref==reference),None)
+        selected=bool(self.tree.selection())
+        stamp=dt.datetime.now().strftime('%H:%M:%S')
+        if previous is not None:
+            self.tree.item(previous,values=(reference,stamp));self.tree.move(previous,'',0)
+        else:
+            self.counter+=1;key=str(self.counter);self.history[key]=reference
+            self.tree.insert('',0,iid=key,values=(reference,stamp));previous=key
+            while len(self.history)>40:
+                old=self.tree.get_children()[-1];removed=self.history.pop(old)
+                self.last_seen.pop(removed,None);self.tree.delete(old)
+        if not selected and not self.reference.get():
+            self.tree.selection_set(previous);self.reference.set(reference)
+        self.status.set('Erkannt: '+reference+' · hört weiter zu')
+
+    def select_reference(self,event=None):
+        selected=self.tree.selection()
+        if selected and selected[0] in self.history:self.reference.set(self.history[selected[0]])
+
+    def clear_history(self):
+        self.tree.delete(*self.tree.get_children());self.history.clear();self.last_seen.clear()
+        self.reference.set('')
+
+    def update_preview(self):
+        valid=False
+        try:
+            if not self.reference.get().strip():raise ValueError('Erkannte Bibelstelle wählen oder manuell korrigieren.')
+            if self.version.get() not in installed_versions(self.app.db):raise ValueError('Keine Bibelübersetzung installiert. Bitte unter Einstellungen → Bibelmodule importieren.')
+            ref=confirmed_reference(self.reference.get(),self.version.get())
+            slides=self.app.resolve_bible(ref)
+            preview='\n\n'.join(body for _,body in slides);valid=bool(slides)
+        except Exception as exc:preview=str(exc)
+        self.preview.configure(state='normal');self.preview.delete('1.0','end');self.preview.insert('1.0',preview);self.preview.configure(state='disabled')
+        for button in (self.add_button,self.live_button) if hasattr(self,'add_button') else ():
+            button.configure(state='normal' if valid else 'disabled')
+
+    def apply(self,live):
+        try:
+            if live and not mb.askyesno('Bibelstelle live senden?',
+                'Diese Bibelstelle zum Ablauf hinzufügen und den ersten Vers jetzt an die vorgesehenen Ausgaben senden?',
+                parent=self.window,default=mb.NO):return
+            success=use_suggestion(self.app,self.reference.get(),self.version.get(),live)
+            self.status.set('Bibelstelle hinzugefügt' if not live else 'Bibelstelle an Live-Ausgabe übergeben' if success else 'Bibelstelle hinzugefügt · bitte im Ablauf auswählen')
+        except Exception as exc:mb.showerror('Bibel-Assistent',str(exc),parent=self.window)
+
+    def poll(self):
+        self.job=None
+        if self.closed:return
+        try:
+            while True:
+                kind,value=self.events.get_nowait()
+                if kind=='devices':
+                    self.devices,default=value;self.device_box.configure(values=[d.label for d in self.devices])
+                    if self.devices:self.device_box.current(next((i for i,d in enumerate(self.devices) if d.index==default),0))
+                    else:self.device_box.set('')
+                    self.status.set('Spracherkennung aus' if self.devices else 'Keine Audioquelle gefunden')
+                    self.update_channels()
+                elif kind=='device-error':self.status.set('Audioquellen nicht verfügbar: '+value)
+                elif kind=='download-progress':self.model_status.set(f'Download: {value/1024**2:.1f} MiB von ca. 141 MiB')
+                elif kind=='download-error':self.status.set('Download fehlgeschlagen: '+value)
+                elif kind=='download-cancelled':self.status.set('Download abgebrochen')
+                elif kind=='download-done':self.status.set('Sprachmodell installiert · bereit')
+        except queue.Empty:pass
+        if self.session:
+            try:
+                while True:
+                    kind,value=self.session.events.get_nowait()
+                    if kind=='reference' and not self.session.stop_event.is_set():self.add_reference(value)
+                    elif kind=='status' and not self.session.stop_event.is_set():self.status.set(value)
+                    elif kind=='error':self.status.set(value)
+                    elif kind=='done':
+                        if not self.status.get().startswith(('Audioquelle nicht','Spracherkennung nicht')):self.status.set('Spracherkennung aus')
+            except queue.Empty:pass
+        self.update_controls();self.job=self.window.after(200,self.poll)
+
+    def destroyed(self,event):
+        if event.widget is self.window:self.shutdown()
+
+    def shutdown(self):
+        if self.closed:return
+        self.closed=True
+        self.download_stop.set()
+        if self.session:self.session.stop()
+        if self.job is not None:
+            try:self.window.after_cancel(self.job)
+            except tk.TclError:pass
+            self.job=None
+
+    def close(self):
+        if self.closed:return
+        self.shutdown()
+        if self.window.winfo_exists():self.window.destroy()

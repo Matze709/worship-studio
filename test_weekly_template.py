@@ -4,8 +4,8 @@ import json
 import unittest
 from unittest.mock import Mock,patch
 
-from weekly_template import DAYS,UPCOMING,next_service_week,weekly_dates,weekly_range,weekly_entry,weekly_chunks,sample_weekly_entries
-from template_tools import default_template,template_row,template_pages,template_slides,validate_template
+from weekly_template import DAYS,UPCOMING,WEEKLY_COLORS,LEGACY_WEEKLY_COLORS,next_service_week,weekly_dates,weekly_range,weekly_entry,weekly_chunks,sample_weekly_entries,weekly_heading,weekly_slots
+from template_tools import default_template,template_row,template_pages,template_slides,validate_template,artwork,builtin_image
 from app import App,section_key
 from studio_ui import check_plan
 
@@ -25,6 +25,7 @@ class WeeklyTemplateTests(unittest.TestCase):
         with self.assertRaises(ValueError):weekly_dates(2025,53)
         self.assertEqual(d['entries'],[])
         self.assertTrue(d['logo'])
+        self.assertEqual(artwork(d['logo']).size,(1918,1078))
 
     def test_entry_validation_sort_and_paging(self):
         self.assertEqual(weekly_entry('Montag','8:05','Frühgebet')['time'],'08:05')
@@ -72,6 +73,53 @@ class WeeklyTemplateTests(unittest.TestCase):
         self.assertEqual(len(new['template']['entries']),12)
         self.assertEqual(default_template('weekly')['entries'],[])
 
+    def test_reference_heading_slots_and_style(self):
+        d=self.data();d['entries']=sample_weekly_entries()
+        page=template_pages(template_row(d))[0]
+        self.assertEqual(weekly_heading(page),'Wochenübersicht KW 45, 02.11. – 09.11.2025')
+        expected={'Heute':[0],'Montag':[2],'Dienstag':[0,1],'Mittwoch':[2],
+                  'Donnerstag':[0,1,2],'Freitag':[1,2],'Samstag':[0,1],'Sonntag':[0]}
+        for day in DAYS:
+            self.assertEqual([i for i,e in weekly_slots([e for e in page['entries'] if e['day']==day])],expected[day])
+        self.assertEqual([e['render_style']['text_size'] for e in page['entries'] if e['day']=='Samstag'],[12,16])
+        same_time=[weekly_entry('Montag','20:00',str(i)) for i in range(3)]
+        self.assertEqual([slot for slot,e in weekly_slots(same_time)],[0,1,2])
+
+    def test_legacy_defaults_migrate_without_changing_custom_colors(self):
+        d=self.data();d.pop('weekly_design_version');d['colors']=dict(LEGACY_WEEKLY_COLORS,highlight='#123456')
+        d['logo']=builtin_image('template-weekly-logo.png')
+        updated=validate_template(d)
+        self.assertEqual(updated['colors'],dict(WEEKLY_COLORS,highlight='#123456'))
+        self.assertEqual(artwork(updated['logo']).size,(1918,1078))
+        d['logo']=''
+        self.assertEqual(validate_template(d)['logo'],'')
+        updated['colors']['sidebar']=LEGACY_WEEKLY_COLORS['sidebar']
+        self.assertEqual(validate_template(updated)['colors']['sidebar'],LEGACY_WEEKLY_COLORS['sidebar'])
+
+    def test_reference_render_and_long_appointments(self):
+        from weekly_render import render_weekly,appointment_lines,ROWS,COL_WIDTH,measure,px
+        d=self.data();d['entries']=sample_weekly_entries()
+        page=template_pages(template_row(d))[0]
+        im=render_weekly(page,artwork(page['logo']))
+        self.assertEqual(im.size,(1920,1080))
+        def pixel(x,y):return im.getpixel((px(x),px(y)))
+        # Exact source-colour fills and the original open-bottom table.
+        self.assertEqual(pixel(50,350),(248,203,173))
+        self.assertEqual(pixel(50,490),(243,231,222))
+        self.assertEqual(pixel(5,5),(255,255,255))
+        self.assertEqual(pixel(24,397),(255,255,255))  # rounded corner
+        self.assertEqual(pixel(150,166.96),(0,0,0))
+        self.assertEqual(pixel(155,350),(255,255,255))
+        self.assertNotEqual(render_weekly(page,None).tobytes(),im.tobytes())
+        for row in range(3):
+            entry=weekly_entry('Montag','08:00','W'*100,rhythm='odd')
+            lines=appointment_lines(entry,ROWS[row],ROWS[row+1],COL_WIDTH-14)
+            self.assertTrue(all(measure(t,size)<=COL_WIDTH-14 for t,size,b in lines))
+            self.assertLessEqual(lines[-1][2]+lines[-1][1]*.25,ROWS[row+1]-2)
+            self.assertEqual(''.join(t for t,size,b in lines[1:-2]),entry['text'])
+        page['entries'].append(weekly_entry(UPCOMING,'19:00','Gemeindeabend','21.11.2025'))
+        self.assertNotEqual(render_weekly(page,artwork(page['logo'])).tobytes(),im.tobytes())
+
     def test_native_weekly_canvas_and_live_snapshot(self):
         import tkinter as tk
         try:root=tk.Tk()
@@ -82,20 +130,19 @@ class WeeklyTemplateTests(unittest.TestCase):
             d=self.data();d['entries']=sample_weekly_entries()+[weekly_entry(UPCOMING,'19:00','Gemeindeabend','21.11.2025')]
             page=template_pages(template_row(d))[0]
             surface=mapped_surface(root);surface.template_slide(page)
-            labels=lambda c:[c.itemcget(i,'text') for i in c.find_all() if c.type(i)=='text']
-            live=labels(surface)
-            self.assertIn('Heute',live);self.assertIn('Sonntag',live);self.assertIn('Bevorstehende Termine:',live)
-            self.assertIn('KW 45 · 02.11. – 09.11.2025',live)
-            self.assertTrue(any('Gemeindeabend' in s for s in live))
+            live=copy.deepcopy(surface.template_page)
+            self.assertEqual(live,page)
+            self.assertTrue(any(e['text']=='Gemeindeabend' for e in live['entries']))
             self.assertEqual(sum(surface.type(i)=='image' for i in surface.find_all()),1)
             tile=tk.Canvas(root,width=960,height=540)
             refs=draw_template(tile,page,(0,0,960,540))
-            self.assertEqual(labels(tile),live)
+            self.assertEqual(len(refs),1)
+            self.assertEqual(sum(tile.type(i)=='image' for i in tile.find_all()),1)
             for i in tile.find_all():
                 bbox=tile.bbox(i)
                 if bbox:self.assertTrue(bbox[0]>=-2 and bbox[1]>=-2 and bbox[2]<=962 and bbox[3]<=542,(tile.type(i),bbox))
             page['entries'].clear();surface.draw()
-            self.assertEqual(labels(surface),live)
+            self.assertEqual(surface.template_page,live)
         finally:root.destroy()
 
     def test_native_editor_import_sample_upcoming_and_save(self):

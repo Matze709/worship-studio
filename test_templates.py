@@ -3,7 +3,7 @@ import datetime as dt
 import json
 import unittest
 from unittest.mock import Mock, patch
-from template_tools import default_template, template_entry, template_row, template_pages, template_slides, validate_template
+from template_tools import default_template, template_entry, template_row, template_pages, template_slides, validate_template,artwork,builtin_image,BIRTHDAY_COLORS
 from app import App, section_key
 from studio_ui import check_plan
 
@@ -16,6 +16,8 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual((data['month'],data['week']),('Dezember',51))
         self.assertEqual(data['entries'],[])
         self.assertTrue(data['logo']);self.assertTrue(data['illustration'])
+        self.assertEqual(artwork(data['logo']).size,(815,373))
+        self.assertEqual(artwork(data['illustration']).size,(649,671))
         data['entries']=[template_entry('birthday',f'{d}.12',f'Person {d}') for d in [9,1,7,3,5,2]]
         row=template_row(data)
         pages=template_pages(row)
@@ -26,6 +28,59 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(template_entry('birthday','29.2','Name')['date'],'29.02.')
         for date in ['31.2','31.4','12.13','x']:
             with self.assertRaises(ValueError):template_entry('birthday',date,'Name')
+
+    def test_birthday_original_layout_and_asset_migration(self):
+        data=self.new('birthday')
+        self.assertEqual(data['colors'],BIRTHDAY_COLORS)
+        data.pop('birthday_design_version')
+        data['logo']=builtin_image('template-efk-logo.png')
+        data['illustration']=builtin_image('template-birthday.png')
+        data['colors']['background']='#123456'
+        data['colors'].pop('muted');data['colors'].pop('separator')
+        migrated=validate_template(data)
+        self.assertEqual(migrated['colors']['background'],'#123456')
+        self.assertEqual(migrated['colors']['muted'],'#B5C2CF')
+        self.assertEqual(migrated['colors']['separator'],'#33465A')
+        self.assertEqual(artwork(migrated['logo']).size,(815,373))
+        self.assertEqual(artwork(migrated['illustration']).size,(649,671))
+        data['logo']='';data['illustration']=builtin_image('template-weekly-logo.png')
+        migrated=validate_template(data)
+        self.assertEqual(migrated['logo'],'')
+        self.assertEqual(migrated['illustration'],data['illustration'])
+        # A custom image selected after migration is never replaced again.
+        migrated['logo']=builtin_image('template-efk-logo.png')
+        self.assertEqual(validate_template(migrated)['logo'],migrated['logo'])
+
+    def test_birthday_raster_matches_reference_regions_and_fits_long_content(self):
+        from birthday_render import render_birthday,verse_layout,name_layout,NAME_X,NAME_RIGHT,NAME_BASELINE,ROW_STEP,measure,px
+        data=self.new('birthday')
+        data['entries']=[template_entry('birthday',f'{d}.12',f'Beispiel {d}') for d in range(1,7)]
+        pages=template_pages(template_row(data))
+        im=render_birthday(pages[0],artwork(data['logo']),artwork(data['illustration']))
+        self.assertEqual(im.size,(1920,1080))
+        def pixel(x,y):return im.getpixel((px(x),px(y)))
+        self.assertEqual(pixel(20,20),(13,25,43))
+        self.assertEqual(pixel(950,20),(20,43,66))
+        self.assertEqual(pixel(52,100),(211,27,47))
+        self.assertEqual(pixel(90,230),(211,27,47))
+        self.assertNotEqual(pixel(78,215),(211,27,47)) # rounded corner
+        self.assertEqual(pixel(400,258),(51,70,90))
+        self.assertEqual(pixel(90,230+ROW_STEP*4),(211,27,47))
+        last=render_birthday(pages[1],artwork(data['logo']),artwork(data['illustration']))
+        self.assertNotEqual(last.getpixel((px(90),px(230+ROW_STEP*4))),(211,27,47))
+        self.assertNotEqual(render_birthday(pages[0]).tobytes(),im.tobytes())
+        size,lines,ref=verse_layout(data['verse'],data['reference'])
+        self.assertEqual(size,20)
+        self.assertEqual([line for line,_ in lines],['„Dies ist der Tag, den der','HERR gemacht hat; lasst','uns freuen und fröhlich an','ihm sein.“'])
+        self.assertAlmostEqual(ref,399.53)
+        size,lines,ref=verse_layout('W'*300,'Bibelstelle')
+        self.assertTrue(all(measure(t,size,True)*1.04<=228.96 for t,_ in lines))
+        self.assertEqual(''.join(t for t,_ in lines),'W'*300)
+        self.assertLessEqual(ref,402)
+        size,lines=name_layout('W'*100,NAME_BASELINE)
+        self.assertLessEqual(len(lines),2)
+        self.assertEqual(''.join(t for t,_ in lines),'W'*100)
+        self.assertTrue(all(measure(t,size)<=NAME_RIGHT-NAME_X for t,_ in lines))
 
     def test_prayers_reorder_single_and_roundtrip(self):
         data=self.new('prayer');data['entries']=[template_entry('prayer','',s) for s in ['Drittes','Erstes','Zweites','Viertes']]
@@ -84,15 +139,16 @@ class TemplateTests(unittest.TestCase):
             data=self.new('birthday');data['entries']=[{'date':'01.12.','text':'Beispielname'}]
             row=template_row(data);page=template_pages(row)[0]
             surface.template_slide(page)
-            labels=lambda c:[c.itemcget(i,'text') for i in c.find_all() if c.type(i)=='text']
-            self.assertIn('Beispielname',labels(surface))
-            self.assertEqual(sum(surface.type(i)=='image' for i in surface.find_all()),2)
+            self.assertEqual(surface.template_page['entries'][0]['text'],'Beispielname')
+            self.assertEqual(sum(surface.type(i)=='image' for i in surface.find_all()),1)
             page['entries'][0]['text']='Bearbeitet';surface.draw()
-            self.assertIn('Beispielname',labels(surface));self.assertNotIn('Bearbeitet',labels(surface))
+            self.assertEqual(surface.template_page['entries'][0]['text'],'Beispielname')
             tile=tk.Canvas(root,width=192,height=108)
             refs=draw_template(tile,surface.template_page,(0,0,192,108))
-            self.assertEqual(labels(tile),labels(surface))
-            surface.clear();self.assertNotIn('Beispielname',labels(surface))
+            self.assertEqual(len(refs),1)
+            self.assertEqual(sum(tile.type(i)=='image' for i in tile.find_all()),1)
+            surface.clear();self.assertEqual(surface.mode,'text')
+            self.assertFalse(any(surface.type(i)=='image' for i in surface.find_all()))
         finally:root.destroy()
 
     def test_native_editor_saves_default_adds_and_edits(self):

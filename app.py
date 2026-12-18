@@ -1,7 +1,7 @@
-"""Worship Studio 0.17.14 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.16 preview. Independent offline desktop implementation."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
-import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
+import json, re, sqlite3, sys, os, time, xml.etree.ElementTree as ET
 from pathlib import Path
 from importer import import_path, song, section_key, missing_songs, normalize_song_sections, normalize_plan_songs, section_pages
 from plan_groups import insertion_index, move_entry, drag_entry
@@ -17,6 +17,7 @@ from image_direction_tools import direction_enabled, direction_content, directio
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
+from countdown_layout import countdown_layout, countdown_image
 
 HOME=Path.home()/'.worship-studio'
 BOOKS='1. Mose|2. Mose|3. Mose|4. Mose|5. Mose|Josua|Richter|Rut|1. Samuel|2. Samuel|1. Könige|2. Könige|1. Chronik|2. Chronik|Esra|Nehemia|Ester|Hiob|Psalm|Sprüche|Prediger|Hohelied|Jesaja|Jeremia|Klagelieder|Hesekiel|Daniel|Hosea|Joel|Amos|Obadja|Jona|Micha|Nahum|Habakuk|Zefanja|Haggai|Sacharja|Maleachi|Matthäus|Markus|Lukas|Johannes|Apostelgeschichte|Römer|1. Korinther|2. Korinther|Galater|Epheser|Philipper|Kolosser|1. Thessalonicher|2. Thessalonicher|1. Timotheus|2. Timotheus|Titus|Philemon|Hebräer|Jakobus|1. Petrus|2. Petrus|1. Johannes|2. Johannes|3. Johannes|Judas|Offenbarung'.split('|')
@@ -88,7 +89,9 @@ def atomic(p,data):
     q=p.with_suffix('.tmp'); q.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8'); q.replace(p)
 class App(StudioUI):
     data_home=HOME
+    bible_books=tuple(BOOKS)
     theme_names=tuple(THEMES)
+    theme_colors=THEMES
     section_key=staticmethod(section_key)
     def resolve_bible(self,ref):return bible(self.db,ref,self.version.get())
     def bible_editor_initial(self,ref):
@@ -163,8 +166,8 @@ class App(StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None
-        r.title('Worship Studio 0.17.14 – Testversion')
+        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]
+        r.title('Worship Studio 0.17.16 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -215,7 +218,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -235,6 +238,9 @@ class App(StudioUI):
         import threading,queue
         from file_drop import prepare_dropped_files
         from presentation_import import import_presentation
+        from media_library import import_medium,media_row
+        def catalog_presentation(path,home):
+            return media_row(import_medium(path,home,self.import_image,import_presentation))
         if getattr(self,'file_drop_busy',False):return
         plan=self.rows
         before=plan[slot-1] if slot>0 else None
@@ -243,7 +249,7 @@ class App(StudioUI):
         self.status.set('Dateien werden importiert …')
         result=queue.Queue()
         def work():
-            try:result.put((True,prepare_dropped_files(paths,self.import_image,import_presentation,song,self.data_home)))
+            try:result.put((True,prepare_dropped_files(paths,self.import_image,catalog_presentation,song,self.data_home)))
             except Exception as exc:result.put((False,str(exc)))
         def finish():
             try:ok,value=result.get_nowait()
@@ -273,6 +279,7 @@ class App(StudioUI):
 
     def churchtools_settings(self):
         from churchtools_client import ChurchTools
+        from download_confirmation import approval_for
         import threading, queue, re
         w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Login-Token hinterlegen.',(620,420))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -297,7 +304,7 @@ class App(StudioUI):
             name=url.get().strip().lower()
             if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):
                 info.set('Bitte nur die Gemeinde-Subdomain eingeben.');return
-            try:client=ChurchTools('https://'+name+'.church.tools',token.get())
+            try:client=ChurchTools('https://'+name+'.church.tools',token.get(),confirm_download=approval_for(self,w))
             except ValueError as exc:info.set(str(exc));return
             button.configure(state='disabled');info.set('Verbindung wird geprüft …')
             q=queue.Queue()
@@ -325,6 +332,7 @@ class App(StudioUI):
 
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows, import_event_attachments
+        from download_confirmation import approval_for
         from presentation_import import import_presentation
         import threading, queue, copy
         from urllib.error import HTTPError
@@ -447,7 +455,7 @@ class App(StudioUI):
                     address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
-                client=ChurchTools(address,secret)
+                client=ChurchTools(address,secret,confirm_download=approval_for(self,w))
             except Exception as exc:info.set('ChurchTools: '+str(exc));return
             events.clear();render_events()
             def loaded(data):
@@ -490,9 +498,9 @@ class App(StudioUI):
                     w.destroy()
                 if with_files:
                     background(lambda:import_event_attachments(client,event['id'],self.data_home,self.import_image,import_presentation),finish)
-                    info.set('Event-Anhänge werden heruntergeladen und vorbereitet …')
+                    info.set('Event-Anhänge werden geprüft · jeden Download einzeln bestätigen …')
                 else:finish(([],[]))
-            background(lambda:client.agenda_with_sermon(event['id']) if with_sermon else client.agenda(event['id']),loaded,missing_agenda=True)
+            background(lambda:client.agenda_with_sermon(event['id'],event.get('name')) if with_sermon else client.agenda(event['id'],event.get('name')),loaded,missing_agenda=True)
         include_sermon=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,0))
         include_files=tk.BooleanVar(master=w,value=True)
@@ -595,24 +603,45 @@ class App(StudioUI):
         self.preview_slide()
         self.status.set('Bildschirmlayouts gespeichert')
     def save_next_slide_layout(self,raw):
+        # Legacy API: the old global setting remains the inheritance base.
         from output_layouts import next_slide_layout
-        layout=next_slide_layout(raw)
-        self.cfg['next_slide_layout']=layout
-        self.prefs()
-        # Update existing lyric outputs from their own live payload, not the
-        # currently selected (possibly different) song.
-        surfaces=[view for w,view in self.windows.values() if w.winfo_exists()]
-        surfaces.extend((self.live,self.preview,self.direction_panels['live'][1],self.direction_panels['preview'][1]))
-        for view in surfaces:
-            if view.mode in ('text','directed') and isinstance(view.payload[-1],dict):
-                view.payload=(*view.payload[:-1],dict(view.payload[-1],layout=layout))
-                view.draw()
-        if getattr(self,'song_live_ids',[]):
-            self.sync_song_live_monitors({n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()},self.song_live_ids)
-        self.parts.schedule()
-        self.preview_slide()
-        self.status.set('Vorschau der nächsten Liedfolie für alle Ausgaben gespeichert')
-
+        self.cfg['next_slide_layout']=next_slide_layout(raw)
+        self.prefs();self.parts.schedule();self.preview_slide()
+        self.status.set('Nächste Liedfolie gespeichert · Live-Ausgabe unverändert')
+    def song_settings_dialog(self,row=None,parent=None,tab='style'):
+        from song_settings_dialog import open_song_settings_dialog
+        open_song_settings_dialog(self,row,parent,tab)
+    def save_song_settings(self,raw,row=None):
+        from song_settings import song_settings
+        settings=song_settings(raw)
+        if row is None:
+            old=self.cfg.get('song_settings')
+            if settings==song_settings(old):return
+            self.cfg['song_settings']=settings
+            try:self.prefs()
+            except Exception:
+                if old is None:self.cfg.pop('song_settings',None)
+                else:self.cfg['song_settings']=old
+                raise
+        else:
+            if not any(r is row or (r.get('kind')=='combination' and r.get('content') is row) for r in self.rows) or row.get('kind')!='song':
+                raise ValueError('Liedposition ist nicht mehr vorhanden.')
+            old=row.get('song_settings')
+            if settings==song_settings(old):return
+            import copy
+            previous=copy.deepcopy(self.rows)
+            if settings:row['song_settings']=settings
+            else:row.pop('song_settings',None)
+            try:self.autosave()
+            except Exception:
+                if old is None:row.pop('song_settings',None)
+                else:row['song_settings']=old
+                raise
+            self.record_undo('Lied-Einstellungen geändert: '+row.get('title',''),previous=previous)
+        # Keep the selected slide and existing live surfaces. The new style is
+        # applied only to the next explicitly sent slide.
+        self.parts.schedule();self.preview_slide()
+        self.status.set('Lied-Einstellungen gespeichert · Live-Ausgabe unverändert')
     def output_format_size(self,n):
         from slide_layout import valid_output_size,geometry_size
         entry=self.windows.get(n)
@@ -758,7 +787,10 @@ class App(StudioUI):
                 if not 1<=seconds<=86400:raise ValueError('Ungültige Timerdauer')
                 self.slides=[('',format_timer(seconds))]
             elif row.get('warning'):raise ValueError(row['warning'])
-            elif row['kind']=='media':raise ValueError('Dieses Medienformat ist noch nicht verfügbar.')
+            elif row['kind']=='media':
+                from media_library import validate_av
+                validate_av(row)
+                self.slides=[('Video' if row['media_type']=='video' else 'Audio',row['title'])]
             elif row['kind']=='note':self.slides=[('',row.get('body',row['title']))]
             else:self.slides=[('',row['title'])]
             for j,(h,t) in enumerate(self.slides):
@@ -784,9 +816,10 @@ class App(StudioUI):
         elif mode=='black':view.clear()
         elif mode=='image':view.image_slide(image)
         elif mode=='both':
-            # Keep the existing shared next-slide payload; use white lyrics
-            # over the dimmed image, regardless of the selected text theme.
-            view.directed_slide(image,(*payload[:3],'#FFFFFF',*payload[4:]),rich_runs=rich_runs)
+            # Keep the output-specific preview and explicit lyric color.
+            # Uncustomized lyrics retain the legacy white image overlay.
+            from song_settings import overlay_text_color
+            view.directed_slide(image,(*payload[:3],overlay_text_color(payload),*payload[4:]),rich_runs=rich_runs)
         else:view.text_slide(*payload,rich_runs=rich_runs)
 
     def configure_image_direction(self,row):
@@ -961,10 +994,13 @@ class App(StudioUI):
 
     def slide_payload(self,row,head,body,bg,fg,output,index):
         header=self.headers.get(output)
-        show=slide_heading(row['kind'],self.override.get(),header.get() if header is not None else output=='Stage')
-        from output_layouts import next_slide_payload
-        footer=next_slide_payload(self.slides,index,self.cfg.get('next_slide_layout')) if row['kind']=='song' else ''
-        return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],footer)
+        default=header.get() if header is not None else output=='Stage'
+        if row['kind']=='song':
+            from song_settings import song_payload
+            return song_payload(self.cfg,row,self.slides,index,head,body,bg,fg,output,default,
+                                self.override.get(),self.font.get(),self.slide_size(row))
+        show=slide_heading(row['kind'],self.override.get(),default)
+        return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],'')
     def refresh_countdown_preview(self):
         self.countdown_preview_job=None
         try:
@@ -1020,6 +1056,7 @@ class App(StudioUI):
         if first.mode=='text':return first.payload==second.payload and first.rich_runs==second.rich_runs
         if first.mode=='image':return first.original is second.original
         if first.mode=='template':return first.template_page==second.template_page
+        if first.mode=='countdown':return first.original is second.original and first.payload==second.payload and first.countdown_style==second.countdown_style
         if first.mode=='directed':return first.original is second.original and first.payload==second.payload and first.rich_runs==second.rich_runs
         return False
 
@@ -1028,9 +1065,10 @@ class App(StudioUI):
         target.set_output_clock(getattr(source,'output_clock',None))
         if source.mode=='image':target.image_slide(source.original)
         elif source.mode=='template':target.template_slide(source.template_page)
+        elif source.mode=='countdown':target.countdown_slide(source.payload[1],*source.payload[2:5],source.countdown_style,source.original)
         elif source.mode=='directed':target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
         elif source.mode=='combination':
-            target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency)
+            target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency,footer=source.payload[-1])
         else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
 
     def show_monitor_choices(self,key,primary,others,paint):
@@ -1078,7 +1116,8 @@ class App(StudioUI):
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
         try:
-            if direction_enabled(row):
+            from song_settings import multiple_song_styles
+            if direction_enabled(row) or multiple_song_styles(self.cfg,row,self.output_profiles):
                 selected=self.row_outputs(row)
                 ids=[p['id'] for p in self.output_profiles]
                 primary=self.monitor_output
@@ -1103,10 +1142,18 @@ class App(StudioUI):
                 image=self.combo_image(visual) if visual['kind']=='image' else None
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
-                self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output)
+                self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output,index=sel[0])
             elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
+            elif row['kind']=='countdown':
+                style=countdown_layout(row.get('countdown_layout'))
+                self.preview.countdown_slide(t,bg,fg,self.font.get(),style,countdown_image(style))
+            elif row['kind']=='media':
+                from media_library import poster
+                image=poster(row['path'])
+                if image:self.draw_image(self.preview,image)
+                else:self.preview.clear(('Video' if row['media_type']=='video' else 'Audio')+' · '+row['title']+' (Vorschau stumm)')
             else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
     def output_screens(self,active):
@@ -1129,7 +1176,19 @@ class App(StudioUI):
         entry=self.windows.pop(n,None)
         if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
-        if getattr(self,'song_live_ids',[]):
+        if getattr(self,'media_playback',None) is not None:
+            self.media_outputs=[key for key in self.media_outputs if key!=n]
+            if not self.media_outputs:
+                self.stop_media();self.live_output_id=self.monitor_output
+                self.refresh_monitor_formats();self.live.set_output_clock(None);self.live.clear()
+                self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+            elif self.live_output_id not in self.media_outputs:
+                self.live_output_id=self.monitor_output if self.monitor_output in self.media_outputs else self.media_outputs[0]
+                self.refresh_monitor_formats()
+                source=self.windows[self.live_output_id][1]
+                self.copy_song_surface(self.live,source)
+                self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
+        elif getattr(self,'song_live_ids',[]):
             self.song_live_ids=[key for key in self.song_live_ids if key!=n]
             remaining={key:entry for key,entry in self.windows.items() if entry[0].winfo_exists()}
             if remaining and self.song_live_ids:self.sync_song_live_monitors(remaining,self.song_live_ids)
@@ -1138,6 +1197,17 @@ class App(StudioUI):
                 self.direction_monitor_layout('live',False)
                 self.refresh_monitor_formats()
                 self.live.set_output_clock(None);self.live.clear();self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+        elif getattr(self,'live_countdown_row',None) is not None:
+            remaining=[key for key in getattr(self,'countdown_outputs',[]) if key in self.windows and self.windows[key][0].winfo_exists()]
+            if not remaining:
+                self.stop_timer();self.live_output_id=self.monitor_output
+                self.refresh_monitor_formats();self.live.set_output_clock(None);self.live.clear()
+                self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+            elif n==self.live_output_id:
+                self.live_output_id=self.monitor_output if self.monitor_output in remaining else remaining[0]
+                self.refresh_monitor_formats()
+                self.copy_song_surface(self.live,self.windows[self.live_output_id][1])
+                self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
         elif n==(getattr(self,'live_output_id',None) or self.monitor_output):
             self.live_output_id=self.monitor_output
             self.refresh_monitor_formats()
@@ -1145,8 +1215,8 @@ class App(StudioUI):
         session=self.combo_session
         if session is not None:
             session['active']=[key for key in session['active'] if key!=n]
-            if not session['active']:self.combo_session=None;self.stop_camera();self.stop_timer()
-        if not self.windows:self.combo_session=None;self.stop_camera();self.stop_timer()
+            if not session['active']:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        if not self.windows:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
     def close_all_outputs(self,event=None):
         for n in list(self.windows):self.close_output(n)
         self.r.deiconify();self.r.lift()
@@ -1226,10 +1296,14 @@ class App(StudioUI):
         with Image.open(visual['path']) as im:
             result=ImageOps.exif_transpose(im).convert('RGB');result.thumbnail((4096,4096))
         return result
-    def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None):
-        override,family,size=(self.override.get(),self.font.get(),self.slide_size(content)) if settings is None else settings
-        show=slide_heading(content['kind'],override,self.headers[n].get())
-        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),head if show else '',body,bg,fg,family,size,content['kind'],content.get('rich_runs'),transparency=row.get('transparency',0))
+    def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None,index=0):
+        from song_settings import without_next_slide
+        if settings is None:payload=without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index))
+        else:
+            saved=settings[n]
+            payload=(saved[0],body,*saved[2:])
+        view.combination_slide(image,row['layout'],int(row.get('ratio',50)),row.get('reverse',False),
+            *payload[:7],content.get('rich_runs'),transparency=row.get('transparency',0),footer=payload[-1])
     def combo_views(self,session):
         for n in session['active']:
             entry=self.windows.get(n)
@@ -1269,11 +1343,12 @@ class App(StudioUI):
             for n in active:self.window(n,screens.get(n),checked=True)
         except Exception as e:self.status.set('Kombination nicht verfügbar: '+str(e));return
         if not reuse:
-            self.combo_session=None;self.stop_camera();self.stop_timer()
+            self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
             session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse','transparency') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
             self.combo_session=session
         else:session=old
-        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings=(self.override.get(),self.font.get(),self.slide_size(content)))
+        from song_settings import without_next_slide
+        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings={n:without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index)) for n in active})
         if content['kind']=='countdown':
             if session['deadline'] is None:session['deadline']=self.countdown_deadline(row if 'seconds' in row else content)
             session['body']=format_timer(max(0,session['deadline']-time.monotonic()))
@@ -1293,7 +1368,7 @@ class App(StudioUI):
             # An explicitly disabled song obeys the general inactive-output
             # behavior without opening any new presentation windows.
             if direction_enabled(row) and selected:
-                self.combo_session=None;self.stop_camera();self.stop_timer()
+                self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
                 self.song_live_ids=[]
                 if self.behavior.get()=='Schwarz':self.black()
                 self.status.set('Bildregie · Keine Ausgabe')
@@ -1310,7 +1385,7 @@ class App(StudioUI):
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:
             self.status.set('Bildregie / Ausgabe: '+str(e));return
-        self.combo_session=None;self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,_ in prepared.values():w.update_idletasks()
         for n in self.targets:
             if n not in prepared:
@@ -1325,6 +1400,82 @@ class App(StudioUI):
         self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,index)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
 
+    def stop_media(self):
+        session=getattr(self,'media_playback',None)
+        self.media_playback=None;self.media_outputs=[]
+        if session is not None:
+            try:session.close()
+            finally:
+                if hasattr(self,'media_controls'):self.media_controls.pack_forget()
+
+    def stop_media_live(self):
+        if getattr(self,'media_playback',None) is None:return
+        outputs=list(self.media_outputs)
+        self.stop_media()
+        for n in outputs:
+            entry=self.windows.get(n)
+            if entry and entry[0].winfo_exists():entry[1].clear()
+        self.live.clear();self.live_name.set('Medienwiedergabe gestoppt')
+        self.parts.mark_live(None,None);self.status.set('Medienwiedergabe gestoppt')
+
+    def pause_media(self):
+        session=getattr(self,'media_playback',None)
+        if session is not None:
+            try:self.media_pause_button.configure(text='Weiter' if session.pause() else 'Pause')
+            except Exception as exc:self.stop_media_live();self.status.set('Medienfehler: '+str(exc))
+
+    def set_media_volume(self,value):
+        session=getattr(self,'media_playback',None)
+        if session is not None:session.set_volume(float(value))
+
+    def set_media_loop(self):
+        session=getattr(self,'media_playback',None)
+        if session is not None:session.loop=self.media_loop.get()
+
+    def go_media(self,row,active,screens,index):
+        from media_playback import MediaPlayback,player_factory
+        from media_library import validate_av
+        try:
+            validate_av(row);factory=player_factory()
+            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            for w,_ in prepared.values():w.update_idletasks()
+        except Exception as exc:self.status.set('Medienausgabe: '+str(exc));return
+        self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        self.media_outputs=list(active)
+        from media_library import playback_options
+        volume,loop=playback_options(row)
+        self.media_volume.set(volume);self.media_loop.set(loop)
+        self.direction_monitor_layout('live',False)
+        self.live_output_id=self.monitor_output if self.monitor_output in active else active[0]
+        self.refresh_monitor_formats()
+        self.live.set_output_clock(self.output_clock_layout(self.live_output_id))
+        self.live.clear()
+        for n in self.targets:
+            entry=self.windows.get(n)
+            if entry and entry[0].winfo_exists() and (n in active or self.behavior.get()=='Schwarz'):entry[1].clear()
+        if row['media_type']=='audio':self.live.clear('Audio · '+row['title'])
+        def draw(image):
+            for n in self.media_outputs:
+                entry=self.windows.get(n)
+                if entry and entry[0].winfo_exists():entry[1].image_slide(image)
+            self.live.image_slide(image)
+        def finished(error):
+            self.stop_media()
+            self.media_controls.pack_forget()
+            self.live_name.set(('Medienfehler' if error else 'Wiedergabe beendet')+' · '+row['title'])
+            self.parts.mark_live(None,None)
+            self.status.set('Medienfehler: '+error if error else 'Wiedergabe beendet')
+        try:
+            session=MediaPlayback(self.r,row,draw,finished,volume=self.media_volume.get(),
+                                  loop=self.media_loop.get(),factory=factory)
+            self.media_playback=session;session.start()
+        except Exception as exc:
+            self.stop_media();finished(str(exc));return
+        self.media_pause_button.configure(text='Pause');self.media_controls.pack(fill='x',pady=(4,0))
+        self.live_name.set(row['title']);self.parts.mark_live(row,index)
+        self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
+        self.status.set('Live: '+row['title']+' · '+', '.join(output_names(active,self.output_profiles)))
+
     def go(self):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
@@ -1334,6 +1485,7 @@ class App(StudioUI):
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
+        if row['kind']=='media':return self.go_media(row,active,screens,sel[0])
         if row['kind']=='combination':
             self.song_live_ids=[]
             self.live_output_id=self.monitor_output
@@ -1341,7 +1493,11 @@ class App(StudioUI):
             self.direction_monitor_layout('live',False)
             return self.go_combination(row,h,t,active,screens,bg,fg,sel[0])
         # Decode an image before changing the current live output.
-        image=None;template_page=None
+        image=None;template_page=None;timer_style=None
+        if row['kind']=='countdown':
+            try:
+                timer_style=countdown_layout(row.get('countdown_layout'));image=countdown_image(timer_style)
+            except Exception as e:self.status.set(str(e));return
         if row['kind']=='template':
             try:
                 template_page=template_pages(row)[sel[0]]
@@ -1354,33 +1510,37 @@ class App(StudioUI):
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
         try:
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            if timer_style is not None:deadline=self.countdown_deadline(row)
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.song_live_ids=[]
-        self.combo_session=None;self.stop_camera();self.stop_timer()
-        self.live_output_id=self.monitor_output
+        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        self.live_output_id=(self.monitor_output if self.monitor_output in active else active[0]) if timer_style is not None else self.monitor_output
         self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
-        self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in self.windows else None)
+        if timer_style is not None:self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
+        self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in self.windows else None)
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
-                if n==self.monitor_output and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
+                if n==self.live_output_id and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
             w,v=prepared[n];w.update_idletasks()
             payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
-            if template_page is not None:v.template_slide(template_page)
+            if timer_style is not None:v.countdown_slide(format_timer(max(0,deadline-time.monotonic())),bg,fg,self.font.get(),timer_style,image)
+            elif template_page is not None:v.template_slide(template_page)
             elif image is not None:v.image_slide(image)
             else:v.text_slide(*payload,rich_runs=row.get('rich_runs'))
-            if n==self.monitor_output:
-                if template_page is not None:self.live.template_slide(template_page)
+            if n==self.live_output_id:
+                if timer_style is not None:self.live.countdown_slide(format_timer(max(0,deadline-time.monotonic())),bg,fg,self.font.get(),timer_style,image)
+                elif template_page is not None:self.live.template_slide(template_page)
                 elif image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':
             self.live_countdown_row=row
-            self.start_timer(int(row['seconds']),active,bg,fg,deadline=self.countdown_deadline(row))
+            self.start_timer(int(row['seconds']),active,bg,fg,deadline=deadline,layout=timer_style,image=image)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         sel=self.parts.curselection()
@@ -1391,7 +1551,7 @@ class App(StudioUI):
             index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
         self.song_live_ids=[]
-        self.combo_session=None;self.stop_camera();self.stop_timer()
+        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
         self.live_output_id=self.monitor_output
@@ -1406,7 +1566,8 @@ class App(StudioUI):
     def add_camera(self):
         self.camera_dialog()
     def start_camera(self,d,active,on_frame=None,on_error=None):
-        import threading, queue
+        import threading, queue,time
+        from camera_tools import configure_camera_capture,camera_poll_delay
         stop=threading.Event();self.cam_stop=stop
         frames=queue.Queue(maxsize=1)
         def publish(value):
@@ -1424,6 +1585,7 @@ class App(StudioUI):
                 if stop.is_set():return
                 cap=cv2.VideoCapture(source,backend) if backend is not None else cv2.VideoCapture(source)
                 if not cap.isOpened():raise ValueError('Kamera nicht verfügbar (ggf. durch OBS belegt)')
+                configure_camera_capture(cap,cv2,source)
                 while not stop.is_set():
                     ok,frame=cap.read()
                     if not ok:raise ValueError('Kamera unterbrochen')
@@ -1437,6 +1599,7 @@ class App(StudioUI):
         def tick():
             self.job=None
             if stop.is_set():return
+            began=time.monotonic()
             try:kind,data=frames.get_nowait()
             except queue.Empty:kind=None;data=None
             if kind=='error':
@@ -1451,9 +1614,10 @@ class App(StudioUI):
                 for n in active:
                     if n in self.windows:
                         w,v=self.windows[n]
-                        if w.winfo_exists():v.image_slide(data)
-                if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.image_slide(data)
-            self.job=self.r.after(40,tick)
+                        if w.winfo_exists():v.camera_frame(data)
+                if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.camera_frame(data)
+            if not stop.is_set():
+                self.job=self.r.after(camera_poll_delay((time.monotonic()-began)*1000,kind=='frame'),tick)
         tick()
     def settings(self):self.display_settings()
     def design(self):
@@ -1619,6 +1783,7 @@ class App(StudioUI):
     def library(self):
         import threading,queue,tempfile
         from churchtools_client import ChurchTools
+        from download_confirmation import approval_for
         from churchtools_connection import load_connection
         w=self.dialog_window('Liedbibliothek','Lieder finden, ansehen und zum Ablauf hinzufügen.',(1060,740))
         w.minsize(760,520)
@@ -1658,37 +1823,16 @@ class App(StudioUI):
         ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
         preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
         data=[];catalog=[];cache={};client=None;busy=False
-        file_options={};preview_errors={};preview_job=None;arrangement_picker=None
+        file_options={};preview_errors={};arrangement_picker=None
         def current_key():
             row=current()
             return str(row[3]['id']) if row and row[3] else None
-        def cancel_preview():
-            nonlocal preview_job
-            if preview_job is not None:
-                w.after_cancel(preview_job);preview_job=None
-        def queue_preview():
-            nonlocal preview_job
-            cancel_preview()
-            key=current_key()
-            if key is None or key in cache or key in preview_errors:return
-            def load():
-                nonlocal preview_job
-                preview_job=None
-                if current_key()!=key or key in cache or key in preview_errors:return
-                if arrangement_picker is not None:return
-                if busy:
-                    preview_job=w.after(250,load);return
-                if client is None:
-                    show_text('Keine ChurchTools-Verbindung. Bitte aktualisieren.');return
-                get_song(lambda title,parsed:None,automatic=True)
-            preview_job=w.after(250,load)
         def current():
             sel=table.selection()
             return data[int(sel[0])] if sel and sel[0].isdigit() and int(sel[0])<len(data) else None
         def show_text(value):
             preview.configure(state='normal');preview.delete('1.0','end');preview.insert('1.0',value);preview.configure(state='disabled')
         def selected(e=None):
-            cancel_preview()
             row=current()
             if not row:
                 preview_title.set('Lied auswählen');preview_meta.set('');show_text('');return
@@ -1703,8 +1847,7 @@ class App(StudioUI):
                 key=str(item['id'])
                 if key in preview_errors:show_text(preview_errors[key]+'\n\nMit „Liedtext laden“ erneut versuchen.')
                 else:
-                    show_text('Liedtext wird aus ChurchTools geladen …')
-                    queue_preview()
+                    show_text('Liedtext noch nicht geladen.\n\n„Liedtext laden“ auswählen, um den Download zu bestätigen.')
             else:show_text('Kein Liedtext vorhanden.')
         def refresh(*args):
             data.clear();table.delete(*table.get_children())
@@ -1737,7 +1880,7 @@ class App(StudioUI):
                     from urllib.error import HTTPError,URLError
                     if isinstance(value,HTTPError):message=f'HTTP {value.code} – '+('Keine Leseberechtigung.' if value.code in (401,403) else 'ChurchTools-Anfrage fehlgeschlagen.')
                     elif isinstance(value,URLError):message='Netzwerkverbindung fehlgeschlagen.'
-                    elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer')) else 'Lieddatei konnte nicht verarbeitet werden.'
+                    elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer','Download abgebrochen','Downloadziel','Download unvollständig','Dateigröße überschreitet')) else 'Lieddatei konnte nicht verarbeitet werden.'
                     else:message='Liedimport fehlgeschlagen ('+type(value).__name__+').'
                     if on_error is not None:on_error(message)
                     else:
@@ -1752,7 +1895,7 @@ class App(StudioUI):
                 if not address or not secret:address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
-                client=ChurchTools(address,secret)
+                client=ChurchTools(address,secret,confirm_download=approval_for(self,w))
                 def loaded(items):
                     catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();refresh();info.set(f'{len(items)} ChurchTools-Lieder geladen.')
                 background(client.songs,loaded)
@@ -1775,7 +1918,7 @@ class App(StudioUI):
             for p in fd.askopenfilenames(parent=w,filetypes=[('SongBeamer','*.sng')]):
                 s=song(Path(p).read_bytes());s['metadata'].setdefault('Title',Path(p).stem);self.store(s)
             refresh()
-        def get_song(done,automatic=False,force=False):
+        def get_song(done,force=False):
             nonlocal arrangement_picker
             row=current()
             if not row:return
@@ -1788,9 +1931,8 @@ class App(StudioUI):
             if not client:
                 info.set('Bitte zuerst die ChurchTools-Verbindung aktualisieren.');return
             if busy:
-                if not automatic:info.set('Liedtext wird noch geladen. Bitte danach erneut auswählen.')
+                info.set('Liedtext wird noch geladen. Bitte danach erneut auswählen.')
                 return
-            cancel_preview()
             preview_errors.pop(key,None)
             connection=client
             def still_selected():
@@ -1799,7 +1941,7 @@ class App(StudioUI):
                 preview_errors[key]=message
                 if still_selected():
                     info.set('ChurchTools: '+message);selected()
-                    if not automatic:mb.showwarning('ChurchTools-Liedimport',message,parent=w)
+                    if message!='Download abgebrochen.':mb.showwarning('ChurchTools-Liedimport',message,parent=w)
             def got_files(files):
                 file_options[key]=files
                 if not still_selected():return
@@ -1810,7 +1952,8 @@ class App(StudioUI):
                     url=files[index][1]
                     def work():
                         with tempfile.TemporaryDirectory() as temp:
-                            dest=Path(temp)/'song.sng';connection.download_file(url,dest,limit=4*1024*1024)
+                            dest=Path(temp)/'song.sng'
+                            connection.download_file(url,dest,limit=4*1024*1024,purpose='Liedtext: '+title+' · '+files[index][0])
                             raw=dest.read_bytes();parsed=song(raw)
                             origin=getattr(connection,'song_file_origins',{}).get((int(item['id']),url))
                             if origin:
@@ -1824,7 +1967,7 @@ class App(StudioUI):
                             selected();info.set('Liedtext geladen · '+files[index][0]+(' · Weitere Arrangements über „Liedtext laden“' if len(files)>1 else ''))
                             done(title,parsed)
                     background(work,loaded,failed)
-                if automatic or len(files)==1:download(0);return
+                if len(files)==1:download(0);return
                 picker=self.dialog_window('Arrangement auswählen','Gewünschte SongBeamer-Datei auswählen.',(640,420),parent=w)
                 arrangement_picker=picker
                 def closed(e):
@@ -1946,7 +2089,9 @@ class App(StudioUI):
             except Exception as e:
                 mb.showerror('Speichern fehlgeschlagen','Worship Studio bleibt geöffnet.\n\n'+str(e),parent=self.r)
                 return False
+            self.stop_media()
             self.stop_camera()
+            self.stop_speech_bible()
             self.stop_timer()
             for name in ('display_watch_job','countdown_preview_job','reopen_job'):
                 job=getattr(self,name,None)

@@ -1,6 +1,6 @@
 """Shared dialog chrome and a local Bible passage browser."""
 import tkinter as tk
-from tkinter import ttk, messagebox as mb
+from tkinter import ttk, messagebox as mb, font as tkfont
 
 def passage_reference(book,chapter,verses,version):
     numbers=sorted(set(int(n) for n in verses))
@@ -61,9 +61,33 @@ class DialogTools:
         version=tk.StringVar(master=w,value=self.version.get() if self.version.get() in versions else (versions[0] if versions else ''))
         if initial:version.set(initial[4])
         chapter=tk.StringVar(master=w);search=tk.StringVar(master=w)
-        ttk.Label(top,text='Übersetzung').pack(side='left',padx=(0,8))
-        trans=ttk.Combobox(top,textvariable=version,values=versions,state='readonly',width=20);trans.pack(side='left')
-        if not embedded:ttk.Button(top,text='Bibelmodule verwalten',command=lambda:(w.destroy(),self.modules())).pack(side='right')
+        # Preserve the compact original row; the selector grows only as
+        # much as the chosen name needs, within a modest width range.
+        top.columnconfigure(1,weight=1)
+        ttk.Label(top,text='Übersetzung').grid(row=0,column=0,sticky='w',padx=(0,8))
+        if not embedded:
+            ttk.Button(top,text='Bibelmodule verwalten',command=lambda:(w.destroy(),self.modules())).grid(row=0,column=2,sticky='e',padx=(8,0))
+        trans=ttk.Combobox(top,textvariable=version,values=versions,state='readonly',width=28)
+        trans.grid(row=0,column=1,sticky='w')
+        # Very long imported names can still exceed a small window. Show the
+        # full name on wrapped lines only when the picker cannot fit it.
+        full_name=ttk.Label(top,textvariable=version,style='DialogMuted.TLabel',justify='left')
+        full_name.grid(row=1,column=1,sticky='w',pady=(3,0))
+        full_name.grid_remove()
+        def fit_translation_name(*args):
+            font=tkfont.Font(root=w,font=trans.cget('font') or ttk.Style(w).lookup('TCombobox','font') or 'TkDefaultFont')
+            char_width=max(1,font.measure('0'))
+            text_width=font.measure(version.get())
+            desired=max(28,min(42,(text_width+char_width-1)//char_width+2))
+            if int(trans.cget('width'))!=desired:trans.configure(width=desired)
+            width=trans.winfo_width()
+            if width<=1:return
+            if text_width+32>width:
+                full_name.configure(wraplength=max(1,width-8));full_name.grid()
+            else:full_name.grid_remove()
+        trans.bind('<Configure>',fit_translation_name,add='+')
+        version.trace_add('write',fit_translation_name)
+        fit_translation_name()
         body=ttk.Frame(w,padding=0 if embedded else (18,0,18,0));body.pack(fill='both',expand=True)
         body.columnconfigure(0,weight=1,minsize=85 if embedded else 190);body.columnconfigure(1,weight=3,minsize=120 if embedded else 340);body.rowconfigure(0,weight=1)
         left=ttk.Frame(body,padding=(0,0,12,0));left.grid(row=0,column=0,sticky='nsew')

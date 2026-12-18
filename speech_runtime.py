@@ -1,0 +1,228 @@
+"""Opt-in local microphone and Whisper runtime; no Tk or SQLite in workers."""
+from collections import deque
+from dataclasses import dataclass
+import hashlib
+import os
+from pathlib import Path
+import queue
+import shutil
+import ssl
+import tempfile
+import threading
+import urllib.parse
+import urllib.request
+
+MODEL_REPO='Systran/faster-whisper-base'
+MODEL_REVISION='ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66'
+MODEL_URL=f'https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/'
+MODEL_FILES=('config.json','tokenizer.json','vocabulary.txt','model.bin')
+MODEL_SHA256='d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9'
+MODEL_LIMIT=160*1024*1024
+TARGET_RATE=16000
+
+def model_directory(home):
+    return Path(home)/'speech-models'/('whisper-base-'+MODEL_REVISION[:7])
+
+def model_ready(path):
+    path=Path(path)
+    try:
+        return all((path/f).is_file() and (path/f).stat().st_size>0 for f in MODEL_FILES) and (path/'model.bin').stat().st_size>100_000_000
+    except OSError:return False
+
+class SpeechCancelled(Exception):pass
+
+def _approved_host(url):
+    u=urllib.parse.urlsplit(url)
+    host=u.hostname or ''
+    return u.scheme=='https' and u.username is None and u.password is None and (
+        host=='huggingface.co' or host.endswith('.huggingface.co') or host.endswith('.hf.co'))
+
+class _ModelRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        if not _approved_host(newurl):raise ValueError('Unzulässiges Downloadziel für das Sprachmodell.')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def download_model(destination,stop,progress,opener=None):
+    """Download only the fixed revision, bounded and cancelable; publish atomically.
+
+    The GUI must obtain explicit consent before calling this function.
+    No audio or credentials are sent. The model weights are SHA-256 verified.
+    """
+    destination=Path(destination)
+    if model_ready(destination):return
+    if destination.exists():raise ValueError('Modellordner unvollständig. Bitte den Ordner entfernen und erneut herunterladen: '+str(destination))
+    if stop.is_set():raise SpeechCancelled()
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    if opener is None:
+        import certifi
+        opener=urllib.request.build_opener(_ModelRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
+    staging=Path(tempfile.mkdtemp(prefix='.whisper-',dir=destination.parent))
+    total=0
+    try:
+        for filename in MODEL_FILES:
+            if stop.is_set():raise SpeechCancelled()
+            request=urllib.request.Request(MODEL_URL+filename,headers={'User-Agent':'Worship-Studio/Whisper','Accept-Encoding':'identity'})
+            digest=hashlib.sha256()
+            with opener.open(request,timeout=20) as response,(staging/filename).open('wb') as out:
+                if not _approved_host(response.geturl()):raise ValueError('Unzulässiges Downloadziel.')
+                length=response.headers.get('Content-Length')
+                if length and int(length)+total>MODEL_LIMIT:raise ValueError('Sprachmodell überschreitet das Downloadlimit.')
+                while True:
+                    if stop.is_set():raise SpeechCancelled()
+                    block=response.read(256*1024)
+                    if not block:break
+                    total+=len(block)
+                    if total>MODEL_LIMIT:raise ValueError('Sprachmodell überschreitet das Downloadlimit.')
+                    digest.update(block);out.write(block)
+                    progress(total)
+            if filename=='model.bin' and digest.hexdigest()!=MODEL_SHA256:
+                raise ValueError('Prüfsumme des Sprachmodells stimmt nicht.')
+        if stop.is_set():raise SpeechCancelled()
+        if not model_ready(staging):raise ValueError('Sprachmodell unvollständig.')
+        os.replace(staging,destination)
+    finally:
+        if staging.exists():shutil.rmtree(staging,ignore_errors=True)
+
+@dataclass(frozen=True)
+class AudioDevice:
+    index:int
+    name:str
+    hostapi:int
+    host_name:str
+    channels:int
+    samplerate:int
+
+    @property
+    def label(self):
+        return f'{self.name} · {self.host_name} ({self.index})'
+
+def audio_devices():
+    import sounddevice as sd
+    devices=sd.query_devices()
+    hosts=sd.query_hostapis()
+    result=[AudioDevice(i,str(d['name']),int(d['hostapi']),str(hosts[d['hostapi']]['name']),
+                        int(d['max_input_channels']),int(d['default_samplerate']))
+            for i,d in enumerate(devices) if d['max_input_channels']>0]
+    default=sd.default.device[0]
+    return result,int(default) if default is not None else -1
+
+class AudioWindow:
+    """Bounded rolling audio buffer; inference never queues stale windows."""
+    def __init__(self,rate,seconds=9):
+        self.rate=rate;self.limit=rate*seconds
+        self.blocks=deque();self.size=0;self.end=0
+        self.lock=threading.Lock()
+
+    def append(self,samples,discontinuity=False):
+        # Called from PortAudio; short copy and bounded queue only.
+        samples=samples.copy()
+        with self.lock:
+            if discontinuity:self.blocks.clear();self.size=0
+            self.end+=len(samples);self.blocks.append(samples);self.size+=len(samples)
+            while self.size>self.limit:
+                excess=self.size-self.limit
+                first=self.blocks[0]
+                if len(first)<=excess:self.size-=len(self.blocks.popleft())
+                else:self.blocks[0]=first[excess:];self.size-=excess
+
+    def snapshot(self,last_end,minimum=4,hop=3):
+        import numpy as np
+        with self.lock:
+            if self.size<self.rate*minimum or self.end-last_end<self.rate*hop:return None
+            end=self.end;blocks=list(self.blocks)
+        return end,np.concatenate(blocks)
+
+def resample(samples,source_rate,target_rate=TARGET_RATE):
+    import numpy as np
+    samples=np.asarray(samples,dtype=np.float32)
+    if source_rate==target_rate:return samples
+    if source_rate>target_rate:
+        # Light low-pass filtering before downsampling typical 44.1/48 kHz mics.
+        n=max(1,round(source_rate/target_rate))
+        samples=np.convolve(samples,np.ones(n,dtype=np.float32)/n,mode='same')
+    count=int(len(samples)*target_rate/source_rate)
+    return np.interp(np.arange(count)*source_rate/target_rate,np.arange(len(samples)),samples).astype(np.float32)
+
+def local_whisper(path):
+    if not model_ready(path):raise ValueError('Bitte zuerst das lokale Sprachmodell installieren.')
+    from faster_whisper import WhisperModel
+    return WhisperModel(str(path),device='cpu',compute_type='int8',cpu_threads=2,num_workers=1,local_files_only=True)
+
+class SpeechSession:
+    """Capture and decoding run independently of one another and of Tk.
+
+    Stopping closes the microphone promptly even if a decode is in progress.
+    The UI only receives canonical Bible references, not a sermon recording.
+    """
+    def __init__(self,path,device,channel,detector,model_factory=local_whisper):
+        self.path=path;self.device=device;self.channel=channel;self.detector=detector
+        self.model_factory=model_factory;self.stop_event=threading.Event()
+        self.events=queue.SimpleQueue();self.thread=None
+        self.capture_ready=threading.Event();self.rate=0;self.buffer=None
+
+    def start(self):
+        if self.thread is not None:raise RuntimeError('Spracherkennung bereits gestartet.')
+        self.thread=threading.Thread(target=self._decode,name='bible-speech-decode',daemon=True);self.thread.start()
+
+    def stop(self):self.stop_event.set()
+
+    def _emit(self,kind,value=None):
+        if not self.stop_event.is_set() or kind in ('error','done'):self.events.put((kind,value))
+
+    def _capture(self):
+        try:
+            import sounddevice as sd
+            info=sd.query_devices(self.device.index,'input')
+            if info['name']!=self.device.name or int(info['hostapi'])!=self.device.hostapi:
+                raise ValueError('Audioquelle wurde geändert. Bitte Geräteliste aktualisieren.')
+            if not 1<=self.channel<=int(info['max_input_channels']):
+                raise ValueError('Audiokanal nicht verfügbar.')
+            rate=int(info['default_samplerate'])
+            try:sd.check_input_settings(device=self.device.index,channels=self.channel,dtype='float32',samplerate=TARGET_RATE);rate=TARGET_RATE
+            except Exception:pass
+            if rate<=0:raise ValueError('Ungültige Audio-Abtastrate.')
+            self.rate=rate;self.buffer=AudioWindow(rate)
+            def callback(indata,frames,time,status):
+                if not self.stop_event.is_set():
+                    self.buffer.append(indata[:,self.channel-1],getattr(status,'input_overflow',False))
+            if self.stop_event.is_set():return
+            with sd.InputStream(device=self.device.index,channels=self.channel,samplerate=rate,dtype='float32',
+                                blocksize=max(1,rate//10),callback=callback) as stream:
+                self.capture_ready.set()
+                self._emit('status','Hört zu · lokal · keine Aufnahme gespeichert')
+                while not self.stop_event.wait(.2):
+                    if not stream.active:raise ValueError('Audioaufnahme wurde unterbrochen.')
+        except Exception as exc:
+            if not self.stop_event.is_set():self._emit('error','Audioquelle nicht verfügbar: '+str(exc))
+            self.stop_event.set()
+        finally:
+            self.capture_ready.set()
+
+    def _decode(self):
+        capture=None
+        try:
+            import numpy as np
+            self._emit('status','Lokales Sprachmodell wird geladen …')
+            model=self.model_factory(self.path)
+            if self.stop_event.is_set():return
+            capture=threading.Thread(target=self._capture,name='bible-speech-input',daemon=True);capture.start()
+            while not self.capture_ready.wait(.1):
+                if self.stop_event.is_set():return
+            end=0
+            while not self.stop_event.wait(.15):
+                result=self.buffer.snapshot(end) if self.buffer is not None else None
+                if result is None:continue
+                end,samples=result
+                if np.sqrt(np.mean(samples*samples))<.001:continue
+                audio=resample(samples,self.rate)
+                segments,_=model.transcribe(audio,language='de',beam_size=1,temperature=0,
+                                             vad_filter=True,condition_on_previous_text=False,without_timestamps=True)
+                transcript=' '.join(s.text for s in segments)
+                if self.stop_event.is_set():break
+                for ref in self.detector.detect(transcript):self._emit('reference',str(ref))
+        except Exception as exc:
+            self._emit('error','Spracherkennung nicht verfügbar: '+str(exc))
+        finally:
+            self.stop_event.set()
+            if capture is not None:capture.join()
+            self._emit('done')

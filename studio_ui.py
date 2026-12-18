@@ -13,12 +13,15 @@ from dialog_tools import DialogTools
 from display_tools import DisplayTools
 from output_profiles import selected_outputs
 from rich_notes import RichNoteTools, render_rich
-from camera_tools import CameraTools
+from camera_tools import CameraTools,fit_camera_frame
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
 from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size
+from song_settings import overlay_text_color
 from presentation_import import import_presentation, presentation_pages
 from template_tools import TEMPLATE_NAMES, template_pages, draw_template
 from template_dialogs import TemplateDialogs
+from speech_bible_dialog import SpeechBibleTools
+from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
 
@@ -51,8 +54,13 @@ def check_plan(rows, resolve_bible, key, profiles=None):
             elif kind=='combination': combination_slides(row,resolve_bible,key,format_timer)
             elif kind=='bible_reference': resolve_bible(row['reference'])
             elif kind=='image' and not Path(row.get('path','')).is_file(): raise ValueError('Bilddatei fehlt')
-            elif kind=='countdown' and not 1<=int(row.get('seconds',0))<=86400: raise ValueError('Ungültige Timerdauer')
-            elif kind=='media': raise ValueError('Medienformat noch nicht unterstützt')
+            elif kind=='countdown':
+                if not 1<=int(row.get('seconds',0))<=86400:raise ValueError('Ungültige Timerdauer')
+                countdown_image(countdown_layout(row.get('countdown_layout')))
+            elif kind=='media':
+                from media_library import validate_av
+                from media_playback import player_factory
+                validate_av(row);player_factory()
             elif kind not in KINDS: raise ValueError('Unbekannter Programmpunkt')
             from image_direction_tools import direction_active_outputs
             if not direction_active_outputs(row,selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
@@ -107,6 +115,7 @@ class SlideSurface(tk.Canvas):
         self.original=None
         self.rich_runs=None
         self.photo=None
+        self.camera_image=False;self.image_item=None
         self.output_clock=None;self.clock_job=None
         self.bind('<Configure>',lambda e:self.draw())
         # Windows can map a newly created/previously minimized window after
@@ -116,23 +125,59 @@ class SlideSurface(tk.Canvas):
         self.bind('<Destroy>',self.cancel_clock,add='+')
     def text_slide(self,head,body,bg,fg,family='Arial',size=48,kind='song',footer='',rich_runs=None):
         self.mode='text';self.payload=(head,body,bg,fg,family,size,kind,footer);self.original=None;self.rich_runs=copy.deepcopy(rich_runs);self.draw()
+    def countdown_slide(self,body,bg,fg,family,layout,image=None):
+        layout=countdown_layout(layout)
+        # Keep the decoded image and canvas background between timer ticks.
+        same_background=(self.mode=='countdown' and self.original is image and self.payload[2]==bg
+                         and all(self.countdown_style[k]==layout[k] for k in ('image','fit','dim','background')))
+        same_text=(same_background and self.countdown_style==layout and self.payload[1:5]==(body,bg,fg,family))
+        self.mode='countdown';self.countdown_style=layout;self.original=image;self.rich_runs=None
+        self.payload=('',body,bg,fg,family,layout['size'],'countdown','')
+        if not same_background:self.draw()
+        elif not same_text and self.winfo_width()>=10 and self.winfo_height()>=10:
+            self.paint_countdown_text(self.viewport_rects()[1])
+            self.tag_raise('output-clock')
+    def paint_countdown_text(self,rect):
+        self.delete('countdown-text')
+        self.countdown_font=draw_countdown_text(self,self.payload[1],rect,self.countdown_style,
+                                               self.payload[3],self.payload[4],tags=('countdown-text',))
     def clear(self,placeholder=''):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
-        self.mode='image';self.original=image;self.draw()
+        self.mode='image';self.original=image;self.camera_image=False;self.draw()
+    def camera_frame(self,image):
+        # A live frame is not a new slide: keep the canvas items (including
+        # letterboxing and the clock) and replace only their image pixels.
+        first=self.mode!='image' or not self.camera_image
+        self.mode='image';self.original=image;self.camera_image=True
+        if first:self.draw()
+        elif self.image_item is not None and self.winfo_ismapped():
+            self.update_camera_image()
+    def update_camera_image(self):
+        _,(_,_,vw,vh)=self.viewport_rects()
+        im=fit_camera_frame(self.original,(max(1,int(vw)),max(1,int(vh))))
+        self.update_frame_photo(self.image_item,im)
+    def update_frame_photo(self,item,image):
+        from PIL import ImageTk
+        # Reuse the Tk image allocation and canvas item at stable dimensions.
+        if self.photo is not None and (self.photo.width(),self.photo.height())==image.size:
+            self.photo.paste(image)
+        else:
+            self.photo=ImageTk.PhotoImage(image,master=self)
+            self.itemconfigure(item,image=self.photo)
     def template_slide(self,page):
         self.mode='template';self.template_page=copy.deepcopy(page);self.original=None;self.rich_runs=None;self.draw()
     def directed_slide(self,image,payload,rich_runs=None):
         self.mode='directed';self.original=image;self.payload=payload
         self.rich_runs=copy.deepcopy(rich_runs);self.draw()
-    def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None,transparency=0):
+    def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None,transparency=0,footer=''):
         self.mode='combination';self.original=image;self.combo_layout=(layout,ratio,reverse);self.combo_transparency=transparency_value(transparency) if layout!='split' else 0
-        self.payload=(head,body,bg,fg,family,size,kind,'');self.rich_runs=copy.deepcopy(rich_runs);self.draw()
+        self.payload=(head,body,bg,fg,family,size,kind,footer);self.rich_runs=copy.deepcopy(rich_runs);self.draw()
     def combination_frame(self,image):
         if self.mode!='combination':return
         self.original=image
         if getattr(self,'combo_image_item',None) is None:return
-        from PIL import Image,ImageTk,ImageOps
+        from PIL import Image,ImageOps
         x,y,w,h=self.combo_visual_rect
         size=(max(1,int(w)),max(1,int(h)))
         if self.combo_cover:im=ImageOps.fit(image,size,Image.Resampling.BILINEAR)
@@ -140,10 +185,8 @@ class SlideSurface(tk.Canvas):
         if self.combo_cover and 0<self.combo_transparency<100:
             tx,ty,tw,th=self.combo_text_rect
             im=blend_text_background(im,(tx-x,ty-y,tw,th),self.combo_text_bg,self.combo_transparency)
-        self.photo=ImageTk.PhotoImage(im,master=self)
-        self.itemconfigure(self.combo_image_item,image=self.photo)
+        self.update_frame_photo(self.combo_image_item,im)
         if self.combo_placeholder is not None:self.delete(self.combo_placeholder);self.combo_placeholder=None
-        self.tag_raise('output-clock')
     def cancel_clock(self,event=None):
         if self.clock_job is not None:
             self.after_cancel(self.clock_job);self.clock_job=None
@@ -175,7 +218,7 @@ class SlideSurface(tk.Canvas):
         try:self.draw_content()
         finally:self.paint_clock()
     def draw_content(self):
-        self.delete('all');self.combo_image_item=None;self.template_refs=[]
+        self.delete('all');self.combo_image_item=None;self.image_item=None;self.photo=None;self.template_refs=[]
         w,h=self.winfo_width(),self.winfo_height()
         if w<10 or h<10:return
         screen,content=self.viewport_rects()
@@ -186,6 +229,10 @@ class SlideSurface(tk.Canvas):
             self.create_rectangle(sx,sy,sx+sw,sy+sh,fill='#07070b',outline='')
         x,y,vw,vh=content
         self.slide_scale=vw/960
+        if self.mode=='countdown':
+            self.photo=draw_countdown_background(self,content,self.countdown_style,self.payload[2],self.original,tags=('countdown-background',))
+            self.paint_countdown_text(content)
+            return
         if self.mode=='template':
             self.photo=None;self.template_refs=draw_template(self,self.template_page,content);return
         if self.mode=='combination':
@@ -195,7 +242,7 @@ class SlideSurface(tk.Canvas):
             self.create_rectangle(vx,vy,vx+ww,vy+hh,fill='#101820',outline='')
             self.combo_visual_rect=visual;self.combo_cover=cover;self.combo_text_rect=content
             payload=self.payload
-            if layout=='overlay':payload=(payload[0],payload[1],'#101820','#ffffff',*payload[4:])
+            if layout=='overlay':payload=(payload[0],payload[1],'#101820',overlay_text_color(payload,'#ffffff'),*payload[4:])
             self.combo_text_bg=payload[2]
             self.combo_placeholder=self.create_text(vx+ww/2,vy+hh/2,text='Kamera / Bild',fill='#a5a5bf',font=('TkDefaultFont',max(8,int(min(ww,hh)*.045))),width=max(10,ww-8))
             self.combo_image_item=self.create_image(vx+ww/2,vy+hh/2)
@@ -204,6 +251,10 @@ class SlideSurface(tk.Canvas):
             return
         if self.mode in ('image','directed') and self.original is not None:
             from PIL import Image,ImageTk
+            if self.mode=='image' and self.camera_image:
+                self.image_item=self.create_image(x+vw/2,y+vh/2)
+                self.update_camera_image()
+                return
             im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
             if self.mode=='directed':
                 from image_direction_tools import direction_background
@@ -219,14 +270,14 @@ class SlideSurface(tk.Canvas):
         self.render_fonts=draw_text_region(self,payload,x,y,vw,vh,self.slide_scale,self.rich_runs,draw_background)
 
 
-class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools, TemplateDialogs):
+class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayTools, CombinationTools, TemplateDialogs, SpeechBibleTools):
     def build_ui(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
         self.appearance=self.cfg.get('appearance','light')
         if self.appearance not in ('light','dark'):self.appearance='light'
         self.apply_appearance_style()
         p=self.ui_palette
-        self.r.title('Worship Studio 0.17.14')
+        self.r.title('Worship Studio 0.17.16')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
         self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
         self.r.minsize(1000,620)
@@ -252,7 +303,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Worship Studio',bg=BG,fg=INK,font=('TkDefaultFont',23,'bold')).pack(anchor='w')
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
-        tk.Label(header,text='0.17.14  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
+        tk.Label(header,text='0.17.16  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
         self.appearance_button=Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p)
         self.appearance_button.pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
@@ -280,7 +331,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     menu.add_cascade(label=name,menu=submenu)
                 else:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bibel-Assistent (Sprache) …',self.speech_bible_dialog),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
@@ -343,6 +394,18 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.live_status_label=tk.Label(live_info,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.pack(anchor='w')
         self.live_format_text=tk.StringVar(master=self.r,value='')
         tk.Label(live_info,textvariable=self.live_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
+        self.media_controls=ttk.Frame(live_info)
+        self.media_controls.columnconfigure(0,weight=1)
+        media_buttons=ttk.Frame(self.media_controls);media_buttons.pack(fill='x')
+        self.media_pause_button=ttk.Button(media_buttons,text='Pause',command=self.pause_media)
+        self.media_pause_button.pack(side='left')
+        ttk.Button(media_buttons,text='Stopp',command=self.stop_media_live).pack(side='left',padx=3)
+        self.media_loop=tk.BooleanVar(master=self.r,value=False)
+        ttk.Checkbutton(media_buttons,text='Loop',variable=self.media_loop,command=self.set_media_loop).pack(side='left')
+        volume=ttk.Frame(self.media_controls);volume.pack(fill='x')
+        ttk.Label(volume,text='Lautstärke').pack(side='left')
+        self.media_volume=tk.DoubleVar(master=self.r,value=1.0)
+        ttk.Scale(volume,from_=0,to=1,variable=self.media_volume,command=self.set_media_volume).pack(side='left',fill='x',expand=True,padx=4)
         self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
         tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
         self.preview_frame=tk.Frame(monitor,bg=PANEL);self.preview_frame.grid(row=4,column=0,sticky='nsew')
@@ -445,6 +508,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         elif row.get('kind')=='note':self.note_editor(row)
         elif row.get('kind')=='countdown':self.add_countdown(row)
         elif row.get('kind')=='camera':self.camera_dialog(row)
+        elif row.get('kind')=='media':self.media_settings(row)
         elif row.get('kind')=='combination':self.combination_dialog(row)
         elif row.get('kind')=='heading':self.heading_dialog(row)
         else:self.status.set('Wähle ein Lied oder eine Überschrift zum Bearbeiten')
@@ -547,7 +611,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             im.thumbnail((280,280))
             photo=ImageTk.PhotoImage(im,master=w)
             label=tk.Label(f,image=photo,bg=PANEL);label.image=photo;label.pack()
-        ttk.Label(f,text='Worship Studio 0.17.14',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
+        ttk.Label(f,text='Worship Studio 0.17.16',font=('TkDefaultFont',16,'bold')).pack(pady=(8,4))
         ttk.Label(f,text='Interne Testversion · Windows und macOS').pack()
         ttk.Button(f,text='Schließen',command=w.destroy).pack(pady=(12,0))
 
@@ -616,7 +680,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Button(f,text='Fenster ausblenden',command=w.withdraw).pack(anchor='e',pady=8)
         result=queue.Queue(maxsize=1)
         def work():
-            try:result.put((True,import_presentation(path,self.data_home)))
+            try:
+                from media_library import import_medium,media_row
+                result.put((True,media_row(import_medium(path,self.data_home,self.import_image,import_presentation))))
             except Exception as exc:result.put((False,str(exc)))
         def poll():
             try:ok,value=result.get_nowait()
@@ -651,95 +717,27 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             dst=self.import_image(p);self.append({'title':Path(p).stem,'kind':'image','path':str(dst)})
         self.guarded(add)
     def media_library(self):
-        from PIL import Image,ImageTk,ImageOps
-        w=self.dialog_window('Medienbibliothek','Bilder suchen, importieren und dem ausgewählten Ablaufabschnitt hinzufügen.',(820,650))
-        content=ttk.Frame(w,padding=(0,12,0,0));content.pack(fill='both',expand=True)
-        content.columnconfigure(0,weight=1);content.rowconfigure(2,weight=1)
-        top=ttk.Frame(content,padding=(14,0,14,10));top.grid(row=1,column=0,sticky='ew')
-        query=tk.StringVar()
-        ttk.Label(top,text='Suchen').pack(side='left',padx=(0,8))
-        ttk.Entry(top,textvariable=query).pack(side='left',fill='x',expand=True)
-        holder=ttk.Frame(content,padding=(14,0,14,10));holder.grid(row=2,column=0,sticky='nsew')
-        canvas=tk.Canvas(holder,bg=WELL,highlightthickness=0)
-        canvas.pack(side='left',fill='both',expand=True)
-        scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y')
-        canvas.configure(yscrollcommand=scroll.set)
-        grid=ttk.Frame(canvas)
-        win=canvas.create_window(0,0,anchor='nw',window=grid)
-        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
-        grid.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
-        photos=[]
-        def add(p):
-            self.append({'title':self.media_title(p),'kind':'image','path':str(p)});w.destroy()
-        def refresh(*args):
-            for child in grid.winfo_children():child.destroy()
-            photos.clear()
-            media=self.data_home/'media';media.mkdir(exist_ok=True)
-            files=sorted((p for p in media.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES),key=lambda p:self.media_title(p).casefold())
-            files=[p for p in files if query.get().casefold() in self.media_title(p).casefold()]
-            if not files:ttk.Label(grid,text='Noch keine passenden Bilder vorhanden.').grid(row=0,column=0,padx=12,pady=18)
-            for i,p in enumerate(files):
-                try:
-                    with Image.open(p) as im:
-                        im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((200,110))
-                        photo=ImageTk.PhotoImage(im,master=w)
-                except Exception:continue
-                photos.append(photo)
-                button=ttk.Button(grid,text=self.media_title(p)[:32],image=photo,compound='top',command=lambda p=p:add(p))
-                button.grid(row=i//3,column=i%3,sticky='nsew',padx=5,pady=5)
-            for i in range(3):grid.columnconfigure(i,weight=1)
-        def imp():
-            paths=fd.askopenfilenames(parent=w,title='Bilder importieren',filetypes=[('Bilddatei','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
-            for p in paths:self.import_image(p)
-            refresh()
-        bottom=ttk.Frame(content,padding=(14,0,14,12));bottom.grid(row=3,column=0,sticky='ew')
-        ttk.Button(bottom,text='Bilder importieren',command=lambda:self.guarded(imp),style='Accent.TButton').pack(side='left')
-        ttk.Label(bottom,text='Bild anklicken, um es zum Ablauf hinzuzufügen.').pack(side='right')
-        query.trace_add('write',refresh);refresh()
+        from media_dialog import open_media_library
+        open_media_library(self)
 
-    def add_countdown(self,row=None):
-        w=self.dialog_window('Countdown bearbeiten' if row is not None else 'Countdown hinzufügen','Timerdauer oder Zieluhrzeit auswählen.',(620,450))
-        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
-        original=row or {}
-        seconds=int(original.get('seconds',300))
-        mode=tk.StringVar(master=w,value='target' if original.get('end_time') else 'duration')
-        duration=tk.StringVar(master=w,value=f'{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}')
-        target=tk.StringVar(master=w,value=original.get('end_time') or '10:00')
-        def sync():
-            if mode.get() not in ('duration','target'):mode.set('duration')
-            d.configure(state='normal' if mode.get()=='duration' else 'disabled')
-            t.configure(state='normal' if mode.get()=='target' else 'disabled')
-        ttk.Checkbutton(f,text='Timer (hh:mm:ss)',variable=mode,onvalue='duration',offvalue='target',command=sync).pack(anchor='w')
-        d=ttk.Entry(f,textvariable=duration);d.pack(fill='x',pady=(6,16))
-        ttk.Checkbutton(f,text='Zieluhrzeit (hh:mm)',variable=mode,onvalue='target',offvalue='duration',command=sync).pack(anchor='w')
-        t=ttk.Entry(f,textvariable=target);t.pack(fill='x',pady=(6,16))
-        if row is not None:
-            ttk.Label(f,text='Eine neue Dauer beginnt beim nächsten Live-Anzeigen. Bei laufender Ausgabe kannst du die neue Zeit sofort übernehmen.',style='DialogMuted.TLabel',wraplength=510).pack(anchor='w',pady=(0,8))
+    def media_settings(self,row):
+        from media_library import playback_options
+        volume,loop=playback_options(row)
+        w=self.dialog_window('Medien-Einstellungen','Die Werte gelten beim nächsten Live-Anzeigen. Die aktuelle Wiedergabe bleibt unverändert.',(560,350))
+        box=ttk.Frame(w,padding=18);box.pack(fill='both',expand=True)
+        amount=tk.DoubleVar(master=w,value=volume);repeat=tk.BooleanVar(master=w,value=loop)
+        ttk.Label(box,text='Lautstärke').pack(anchor='w')
+        ttk.Scale(box,from_=0,to=1,variable=amount).pack(fill='x',pady=(5,12))
+        ttk.Checkbutton(box,text='Endlosschleife',variable=repeat).pack(anchor='w')
         def save():
-            try:
-                value=countdown_settings(row,mode.get(),duration.get(),target.get())
-                if row is None:self.append(value)
-                else:
-                    index=next((i for i,item in enumerate(self.rows) if item is row),None)
-                    if index is None:raise ValueError('Countdown ist nicht mehr im Ablauf vorhanden.')
-                    live=getattr(self,'live_countdown_row',None) is row
-                    restart=False
-                    if live:
-                        answer=mb.askyesnocancel('Countdown ist live','Neue Zeit sofort live übernehmen?\n\nJa: Countdown mit neuer Zeit starten.\nNein: Nur Ablauf ändern; laufende Ausgabe bleibt unverändert.',parent=w,default='no')
-                        if answer is None:return
-                        restart=answer
-                    self.record_undo('Countdown bearbeitet: '+row.get('title',''))
-                    self.rows[index]=value
-                    getattr(self,'countdown_deadlines',{}).pop(id(row),None)
-                    self.refresh(index)
-                    if restart:self.go()
-                    else:self.status.set('Countdown gespeichert · Live-Ausgabe unverändert')
-                w.destroy()
-            except ValueError as exc:mb.showerror('Countdown',str(exc),parent=w)
-        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=8)
-        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right')
-        ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=save).pack(side='right',padx=8)
-        sync();(t if mode.get()=='target' else d).focus_set()
+            i=next((i for i,item in enumerate(self.rows) if item is row),None)
+            if i is None:raise ValueError('Medium nicht mehr im Ablauf vorhanden.')
+            self.record_undo('Medien-Einstellungen geändert: '+row['title'])
+            row['volume']=amount.get();row['loop']=repeat.get();self.refresh(i);w.destroy()
+        ttk.Button(box,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='bottom',anchor='e')
+    def add_countdown(self,row=None):
+        from countdown_dialog import open_countdown_dialog
+        open_countdown_dialog(self,row)
 
     def countdown_deadline(self,row):
         import datetime
@@ -759,6 +757,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
     def preflight(self):
         w=self.dialog_window('Ablaufprüfung','Prüfe fehlende Inhalte vor dem Gottesdienst.',(740,480))
         issues=check_plan(self.rows,self.resolve_bible,self.section_key,self.output_profiles)
+        from song_settings import song_line_warnings
+        issues.extend(song_line_warnings(self.rows,self.cfg,self.output_profiles))
         h=tk.Label(w,text=f'{len(issues)} Hinweise bei {len(self.rows)} Positionen',font=('TkDefaultFont',15,'bold'),bg=PANEL,fg=INK)
         h.pack(anchor='w',padx=14,pady=12)
         l=self.make_list(w,11)
@@ -772,17 +772,20 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Button(w,text='Position öffnen',command=jump,style='Accent.TButton').pack(pady=(0,10))
 
     def stop_timer(self):
-        self.live_countdown_row=None
+        self.live_countdown_row=None;self.countdown_outputs=[]
         if self.timer_job is not None:self.r.after_cancel(self.timer_job);self.timer_job=None
 
-    def start_timer(self,seconds,active,bg,fg,deadline=None):
+    def start_timer(self,seconds,active,bg,fg,deadline=None,layout=None,image=None):
         if deadline is None:deadline=time.monotonic()+seconds
+        style=countdown_layout(layout);family=self.font.get();self.countdown_outputs=list(active)
         def tick():
             self.timer_job=None;n=max(0,deadline-time.monotonic());s=format_timer(n)
             for name in active:
                 if name in self.windows and self.windows[name][0].winfo_exists():
-                    self.windows[name][1].text_slide('',s,bg,fg,self.font.get(),92,'countdown')
-            if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.text_slide('',s,bg,fg,self.font.get(),92,'countdown')
+                    self.windows[name][1].countdown_slide(s,bg,fg,family,style,image)
+            monitor=getattr(self,'live_output_id',self.monitor_output)
+            if monitor in active and monitor in self.windows and self.windows[monitor][0].winfo_exists():
+                self.live.countdown_slide(s,bg,fg,family,style,image)
             if n>0:self.timer_job=self.r.after(200,tick)
         tick()
 

@@ -17,7 +17,7 @@ class ChurchToolsWritebackTests(unittest.TestCase):
         self.assertEqual(song(self.new)['metadata']['CCLI'],'123')
     def test_replace_only_after_verified_upload(self):
         old=(10,'Test.sng','/old');new=(11,'Test.sng','/new')
-        with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',side_effect=[[old],[old,new],[new]]),patch('churchtools_writeback.download',side_effect=lambda c,u:self.old if u=='/old' else self.new),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:
+        with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',side_effect=[[old],[old,new],[new]]),patch('churchtools_writeback.download',side_effect=lambda c,u,*args:self.old if u=='/old' else self.new),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:
             result=replace_song_file(self.client,self.origin,self.original,self.edited,temp)
             self.assertEqual(result['file_id'],11)
             self.assertEqual(result['sha256'],digest(self.new))
@@ -33,6 +33,16 @@ class ChurchToolsWritebackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',return_value=[(10,'Test.sng','/old')]),patch('churchtools_writeback.download',return_value=self.old),patch('churchtools_writeback.upload',side_effect=OSError('failure')),patch('churchtools_writeback.request') as request:
             with self.assertRaises(OSError):replace_song_file(self.client,self.origin,self.original,self.edited,temp)
             request.assert_not_called()
+    def test_download_denial_never_deletes_original(self):
+        from download_confirmation import DownloadCancelled
+        old=(10,'Test.sng','/old');new=(11,'Test.sng','/new')
+        with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',return_value=[old]),patch('churchtools_writeback.download',side_effect=DownloadCancelled()),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:
+            with self.assertRaises(DownloadCancelled):replace_song_file(self.client,self.origin,self.original,self.edited,temp)
+            upload.assert_not_called();request.assert_not_called()
+        with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',side_effect=[[old],[old,new]]),patch('churchtools_writeback.download',side_effect=[self.old,DownloadCancelled()]),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:
+            with self.assertRaises(DownloadCancelled):replace_song_file(self.client,self.origin,self.original,self.edited,temp)
+            upload.assert_called_once();request.assert_not_called()
+
     def test_wrong_instance_blocks_write(self):
         with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.upload') as upload:
             with self.assertRaisesRegex(ValueError,'Instanz'):replace_song_file(self.client,dict(self.origin,base='https://other.church.tools/api'),self.original,self.edited,temp)
