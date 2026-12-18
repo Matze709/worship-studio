@@ -1,11 +1,11 @@
+# Worship Studio – interne Testversion
+
+Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
+
 ## Entwicklungsänderung: Zentrale Medienbibliothek
 - Medien: lokale Bilder, Video (MP4, MOV, WEBM, MKV, AVI, M4V), Audio (MP3, WAV, M4A, AAC, OGG, FLAC), PowerPoint und PDF; Kategorien, Suche, Mehrfachimport und Datei-Drop. Originale bleiben lokal unter media, PPT/PDF werden zusätzlich mit dem bestehenden statischen Folienimport gerendert. Konvertierung ggf. mit installiertem PowerPoint oder LibreOffice. Bilder und Videos zeigen Vorschaubilder, sofern dekodierbar; kein Ton in der Vorbereitung.
 - Audio/Video werden als Medienposition über die Ausgabewahl live gesendet. Ein gemeinsamer FFPyPlayer-Decoder spielt Ton einmal am Standard-Audioausgang und die Videobilder auf den ausgewählten Bildschirmen; Audio-Ausgaben bleiben schwarz (konfigurierte Uhr bleibt sichtbar). Live: Pause/Weiter, Stopp, Lautstärke, Loop; Bearbeiten speichert Lautstärke und Schleife je Position. Wechsel zu einer anderen Live-Folie, Ausblenden bzw. Schließen der letzten Medienausgabe beendet den Decoder. Lokale Dateien und Codec-Unterstützung erforderlich.
 - Maximal 30 Dateien bzw. 500 MB pro Medienimport; bestehender PowerPoint/PDF-Konverter hat eigene Grenzen, bestehender Ablauf-Drop maximal 200 MB pro Datei. Die Dateien werden wie bisher über lokale Pfade referenziert, nicht in eine exportierte Ablauf-JSON eingebettet. FFmpeg-/SDL-Abhängigkeiten für die manuelle Installer-Erstellung ergänzt; Installer und physische Audio-/Mehrbildschirmabnahme noch ausstehend.
-
-# Worship Studio – interne Testversion
-
-Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
 ## Entwicklungsänderung: Zentrale Lied-Einstellungen (Basis 0.17.14)
 - Einstellungen → Lieder bündelt Lieddarstellung, Vorschau der nächsten Liedfolie, Abschnittsfarben und Liedbibliothek. Die bisherige Bildschirm-Uhrkonfiguration bleibt unter Bildschirmlayout; von dort führt die Schaltfläche Lied-Einstellungen zur zentralen Seite.

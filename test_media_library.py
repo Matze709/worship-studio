@@ -90,11 +90,42 @@ class MediaLibraryTests(unittest.TestCase):
             ended.assert_called_once_with('kaputt');self.assertFalse(scheduler.pending)
             playback.close();factory.return_value.close_player.assert_called_once()
 
+    def test_media_dialog_native_filter_and_add(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from media_dialog import open_media_library
+        from workspace_style import palette
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                home=Path(temp);audio=home/'Musik.mp3';audio.write_bytes(b'audio')
+                import_medium(audio,home,Mock(),Mock())
+                app=Mock();app.r=root;app.data_home=home;app.ui_palette=palette('light');app.media_library_window=None
+                app.dialog_window.side_effect=lambda *a,**k:tk.Toplevel(root)
+                app.guarded.side_effect=lambda fn:fn()
+                root.update();open_media_library(app);w=app.media_library_window;root.update()
+                def walk(parent):
+                    for child in parent.winfo_children():
+                        yield child
+                        yield from walk(child)
+                selector=next(x for x in walk(w) if isinstance(x,ttk.Combobox))
+                selector.set('Videos');root.update()
+                self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik' for x in walk(w)))
+                selector.set('Audio');root.update()
+                button=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik')
+                button.invoke();root.update()
+                self.assertEqual(app.append.call_args.args[0]['media_type'],'audio')
+                self.assertFalse(w.winfo_exists())
+        finally:root.destroy()
+
     def test_real_decoder_silent_audio_and_video(self):
         # No physical sound device required in automated Windows CI.
         with patch.dict(os.environ,{'SDL_AUDIODRIVER':'dummy'}):
             try:from ffpyplayer.player import MediaPlayer
-            except ImportError:self.skipTest('ffpyplayer not installed')
+            except ImportError:
+                if os.environ.get('GITHUB_ACTIONS')=='true':self.fail('ffpyplayer missing from Windows test environment')
+                self.skipTest('ffpyplayer not installed')
             import cv2
             import numpy as np
             with tempfile.TemporaryDirectory() as temp:

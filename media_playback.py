@@ -5,7 +5,6 @@ run on the Tk thread; decoder callbacks are queued, never call Tk directly.
 """
 import math
 import queue
-from pathlib import Path
 from media_library import validate_av
 
 def player_factory():
@@ -29,7 +28,10 @@ class MediaPlayback:
         def callback(selector,value):
             if selector=='eof' or selector.endswith(':error'):events.put((selector,value))
         self.player=self.factory(str(self.path.resolve()),callback=callback,
-                                 ff_opts={'vn':self.audio,'out_fmt':'rgb24','volume':self.volume,'sn':True},
+                                 # Normalize channel layouts before the SDL sink (mono, stereo,
+                                 # and multichannel); avoids FFmpeg channel-layout changes.
+                                 ff_opts={'vn':self.audio,'out_fmt':'rgb24','volume':self.volume,'sn':True,
+                                          'af':'aresample=async=1:first_pts=0,aformat=sample_fmts=s16:channel_layouts=stereo'}, 
                                  lib_opts={'protocol_whitelist':'file'},loglevel='error')
         self.job=self.root.after(10,self.poll)
 
