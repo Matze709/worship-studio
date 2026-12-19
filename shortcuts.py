@@ -79,6 +79,10 @@ def install_shortcuts(app):
     root=app.r
     tag='WorshipStudioPresentationShortcuts'
     mapping={parse_shortcut(value):key for key,value in app.shortcuts.items() if parse_shortcut(value)[1]}
+    # Common USB/Bluetooth presenters emit Page Down and Page Up.
+    # Explicit user mappings always take precedence.
+    mapping.setdefault(((), 'Next'),'next')
+    mapping.setdefault(((), 'Prior'),'previous')
     def dispatch(event):
         widget=event.widget
         if widget.winfo_toplevel()!=root:return
