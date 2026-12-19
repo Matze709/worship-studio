@@ -5,7 +5,7 @@ import re
 DAYS=('Heute','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag')
 UPCOMING='Bevorstehend'
 LEGACY_WEEKLY_COLORS={'background':'#FFFFFF','sidebar':'#F6E2D6','accent':'#C58B5B','highlight':'#2F5597','foreground':'#202020'}
-WEEKLY_COLORS={'background':'#FFFFFF','sidebar':'#F8CBAD','accent':'#F3E7DE','highlight':'#2F5597','foreground':'#000000'}
+WEEKLY_COLORS={'background':'#FFFFFF','sidebar':'#F0E4D1','accent':'#FFFFFA','highlight':'#3C322D','foreground':'#BD1723'}
 RHYTHMS={'all':'Keine Einschränkung','even':'Gerade KW','odd':'Ungerade KW'}
 
 def next_service_week(today):
@@ -76,8 +76,8 @@ def weekly_chunks(data):
     """Keep the original eight columns on all pages; paginate each day separately."""
     visible=visible_weekly_entries(data)
     days={day:[e for e in visible if e['day']==day] for day in (*DAYS,UPCOMING)}
-    n=max(1,max((len(days[day])+2)//3 for day in DAYS),(len(days[UPCOMING])+1)//2)
-    return [[e for day in DAYS for e in days[day][i*3:i*3+3]]+days[UPCOMING][i*2:i*2+2] for i in range(n)]
+    n=max(1,max((len(days[day])+2)//3 for day in DAYS),(len(days[UPCOMING])+3)//4)
+    return [[e for day in DAYS for e in days[day][i*3:i*3+3]]+days[UPCOMING][i*4:i*4+4] for i in range(n)]
 
 def weekly_slots(entries):
     """Assign each day's three entries to the original morning/middle/evening rows.
@@ -96,23 +96,22 @@ def weekly_slots(entries):
     return result
 
 def sample_weekly_entries():
-    """Historical sample from the supplied 2025 schedule; never auto-insert."""
-    styles={('Montag','20:00'):{'rhythm_size':8},
-            ('Donnerstag','08:30'):{'short_hour':True},
-            ('Samstag','09:00'):{'short_hour':True,'text_size':12},
-            ('Samstag','10:00'):{'text_size':16}}
-    return [weekly_entry(day,time,title,rhythm=repeat,render_style=styles.get((day,time))) for day,time,title,repeat in (
-        ('Heute','10:00','Gottesdienst','all'),
-        ('Montag','20:00','Jüngerer Frauenkreis','odd'),
+    """Editable appointments from Wochenübersicht KW 50 (2025)."""
+    return [weekly_entry(day,time,title,rhythm=repeat) for day,time,title,repeat in (
+        ('Montag','20:00','Jüngerer Frauenkreis','even'),
         ('Dienstag','09:00','Frühgebet','all'),
-        ('Dienstag','17:30','Älterer Frauenkreis','odd'),
+        ('Dienstag','17:30','Frauenkreis','odd'),
         ('Mittwoch','19:00','Bibel- und Gebetsstunde','all'),
         ('Donnerstag','08:30','Seniorenkreis','even'),
         ('Donnerstag','18:00','Glaubenskurs Deutsch','even'),
-        ('Donnerstag','18:30','Chor','even'),
-        ('Freitag','18:00','Scout-Gruppen','all'),
-        ('Freitag','19:00','Teeny und Jugendkreis','all'),
-        ('Samstag','09:00','Männerfrühstück','all'),
-        ('Samstag','10:00','Kindermusical Probe','all'),
+        ('Donnerstag','18:30','Chorprobe','even'),
+        ('Freitag','18:00','Scout Gruppen','all'),
+        ('Freitag','19:00','Teeny- und Jugendkreis','all'),
+        ('Samstag','10:00','Probe Kindermusical','all'),
         ('Sonntag','10:00','Gottesdienst','all'),
+    )]+[weekly_entry(UPCOMING,time,title,date) for date,time,title in (
+        ('21.12.2025','16:00','Vorlesestunde'),
+        ('24.12.2025','16:00','Heilig Abend Gottesdienst'),
+        ('25.12.2025','10:00','Weihnachtsgottesdienst'),
+        ('31.12.2025','16:00','Silvestergottesdienst'),
     )]
