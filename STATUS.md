@@ -1,3 +1,9 @@
+## Version 0.17.20 (macOS-Preview, Apple Silicon)
+
+- Bibelauswahl: Kapitel, Buchsuche und Bücher wieder links untereinander; breitere Versansicht rechts mit Buch- und Kapitelüberschrift.
+- Auswahlzusammenfassung passt sich der verfügbaren Breite an.
+- Lokale Regression: 189 bestanden, 26 übersprungen (einschließlich der neuen grafischen Layoutprüfung); Mac-Runner führt die Tests erneut aus.
+
 ## Version 0.17.19 (macOS-Preview, Apple Silicon)
 
 - ChurchTools-Dateien aus dem ausgewählten Arrangement sind maßgeblich; keine automatische lokale Ersetzung beim Online-Import.

@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.19 – macOS Direktveröffentlichung"
+run-name: "Worship Studio 0.17.20 – macOS Direktveröffentlichung"
 on:
   push:
     branches: [release/0.17.16-macos]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '0b87666b44e2388433e880e4c7b49fbcdaff41e2'
+    if: github.event.before == '83cd7defe74de09b0d00a30f49fdafa389f308a5'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,11 +22,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.19-macos-preview
+          tag=v0.17.20-macos-preview
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.19 – macOS Preview" --notes "ChurchTools als maßgebliche Liedquelle, gemeinsame Download-Liste mit Bestätigung, Kapitel links und Bücher rechts, kompakte dunklere ChurchTools-Überschriften. Nur Apple Silicon (M-Serie). Native Prüfung mit realer ChurchTools-Instanz und Mikrofon steht noch aus."
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.20 – macOS Preview" --notes "Bibelauswahl verbessert: Kapitel und Bücher links untereinander, Buchsuche links, große Versansicht rechts neben der Navigation. Enthält sämtliche Korrekturen aus 0.17.19. Nur Apple Silicon (M-Serie). Native Prüfung mit realer ChurchTools-Instanz und Mikrofon steht noch aus."
           fi
   mac:
     needs: [prepare-release]
@@ -71,7 +71,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string Lokale Spracherkennung fuer Bibelstellen' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien lokal importieren' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.19' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.20' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -80,7 +80,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.19-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.20-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -95,17 +95,18 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          tag=v0.17.19-macos-preview
-          DMG="release/Worship-Studio-0.17.19-macOS-${ARCH}.dmg"
+          retry() { for attempt in 1 2 3 4; do if "$@"; then return 0; fi; if [ "$attempt" -eq 4 ]; then return 1; fi; sleep 15; done; }
+          tag=v0.17.20-macos-preview
+          DMG="release/Worship-Studio-0.17.20-macOS-${ARCH}.dmg"
           test -s "$DMG"
-          gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
+          retry gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           for attempt in 1 2 3; do
             if gh release upload "$tag" "$DMG" --clobber; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep 15
           done
           expected=$(stat -f %z "$DMG")
-          actual=$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$DMG")\") | .size")
+          actual=$(retry gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$DMG")\") | .size")
           test "$actual" = "$expected"
   publish-preview:
     needs: [prepare-release, mac]
@@ -119,7 +120,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.19-macos-preview
-          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.19-macOS-arm64.dmg"])' | grep -qx true
+          tag=v0.17.20-macos-preview
+          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.20-macOS-arm64.dmg"])' | grep -qx true
           gh release edit "$tag" --draft=false --prerelease
           gh release view "$tag" --json isDraft,url,assets
