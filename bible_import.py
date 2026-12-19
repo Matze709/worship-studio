@@ -102,3 +102,14 @@ def normalize_plan_versions(db,rows):
                 if isinstance(row.get('title'),str):row['title']=row['title'].replace(old,new)
         elif row.get('kind')=='combination':
             normalize_plan_versions(db,[child for key in ('visual','content') if isinstance((child:=row.get(key)),dict)])
+
+def delete_translation(db,name):
+    """Remove one installed module and its metadata and obsolete aliases."""
+    if name not in installed_versions(db):
+        raise ValueError('Übersetzung nicht installiert.')
+    with db:
+        db.execute('DELETE FROM verses WHERE version=?',(name,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_modules'").fetchone():
+            db.execute('DELETE FROM bible_modules WHERE version=?',(name,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_version_aliases'").fetchone():
+            db.execute('DELETE FROM bible_version_aliases WHERE version=? OR alias=?',(name,name))
