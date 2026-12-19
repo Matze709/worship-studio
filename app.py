@@ -225,7 +225,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -760,7 +760,7 @@ class App(StudioUI):
         self.selection_title.set(row.get('title',''))
         for n,v in self.targets.items():v.set(n in self.row_outputs(row))
         self.update_output_summary(row)
-        self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme','Studio'))
+        self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme',self.cfg.get('presentation_theme','Studio')))
         try:
             if row.get('song'):
                 s=row['song'];parts={section_key(x['label']):x for x in s['sections']}
@@ -1698,6 +1698,7 @@ class App(StudioUI):
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         bg=tk.StringVar(master=w,value=self.bg.get());fg=tk.StringVar(master=w,value=self.fg.get())
         family=tk.StringVar(master=w,value=self.font.get());size=tk.StringVar(master=w,value=str(self.size.get()))
+        theme=tk.StringVar(master=w,value=self.cfg.get('presentation_theme','Studio'))
         # List the fonts actually available to Tk on this computer.
         families=sorted({name for name in tkfont.families(root=w) if name and not name.startswith('@')},key=str.casefold)
         current=family.get()
@@ -1707,6 +1708,12 @@ class App(StudioUI):
         sample_font=tkfont.Font(root=w,family=family.get(),size=20)
         sample=tk.Label(f,text='Dein Präsentationstext',bg=bg.get(),fg=fg.get(),font=sample_font,pady=30,wraplength=460)
         sample.pack(fill='x',pady=(0,14))
+        line=ttk.Frame(f);line.pack(fill='x',pady=5)
+        ttk.Label(line,text='Standarddesign').pack(side='left')
+        ttk.Combobox(line,textvariable=theme,values=list(self.theme_names)+['Eigenes'],state='readonly',width=20).pack(side='right')
+        def preview_theme(*args):
+            colors=THEMES.get(theme.get(),[bg.get(),fg.get()]);sample.configure(bg=colors[0],fg=colors[1])
+        theme.trace_add('write',preview_theme);preview_theme()
         def update_sample(*args):
             try:n=int(size.get())
             except ValueError:return
@@ -1719,7 +1726,7 @@ class App(StudioUI):
             swatch=tk.Label(line,textvariable=v,bg=v.get(),fg=contrast(v.get()),width=12,pady=4);swatch.pack(side='right',padx=8)
             def choose(v=v,swatch=swatch):
                 c=colorchooser.askcolor(v.get(),parent=w)[1]
-                if c:v.set(c);swatch.configure(bg=c,fg=contrast(c));sample.configure(bg=bg.get(),fg=fg.get())
+                if c:v.set(c);swatch.configure(bg=c,fg=contrast(c));theme.set('Eigenes');preview_theme()
             ttk.Button(line,text='Farbe wählen',command=choose).pack(side='right')
         line=ttk.Frame(f);line.pack(fill='x',pady=5)
         ttk.Label(line,text='Schriftart').pack(side='left',padx=(0,12))
@@ -1733,7 +1740,8 @@ class App(StudioUI):
             n=int(size.get())
             if not 18<=n<=90 or not family.get().strip():raise ValueError('Bitte eine Schriftart und Schriftgröße von 18 bis 90 eingeben.')
             self.bg.set(bg.get());self.fg.set(fg.get());self.font.set(family.get());self.size.set(n)
-            self.theme.set('Eigenes');self.route();self.prefs();w.destroy()
+            self.cfg['presentation_theme']=theme.get()
+            self.prefs();self.select();w.destroy()
         buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(12,0))
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
         ttk.Button(buttons,text='Anwenden',style='Accent.TButton',command=lambda:self.guarded(apply)).pack(side='right')
