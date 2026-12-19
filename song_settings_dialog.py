@@ -119,6 +119,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     spin(sty,'margin','Seitenrand (%)',3,24,.5)
     spin(sty,'line_spacing','Zeilenabstand (%)',100,180,5)
     check(sty,'fit','Text automatisch verkleinern, falls nötig')
+    check(sty,'uniform_size','Einheitliche Schriftgröße pro Lied')
     hint(sty,'Schriftgrößen beziehen sich auf die gemeinsame 960 × 540-Referenzfläche; Kacheln und Ausgaben skalieren proportional.')
     check(nxt,'next.enabled','Vorschau der nächsten Folie anzeigen')
     spin(nxt,'next.size','Schriftgröße',12,90)
