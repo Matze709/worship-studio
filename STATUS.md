@@ -2,10 +2,10 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
-## Entwicklungsänderung nach 0.17.17: Liedbibliothek und Zuordnung
+## Version 0.17.18 (macOS-Preview): Liedbibliothek und Zuordnung
 - Lied-Einstellungen ausschließlich über die Einstellungen statt im Rechtsklick-Menü von Lied- und Kombinationspositionen. Liedtextbearbeitung, Bildregie und Ausgabezuordnung bleiben verfügbar.
 - Manuelle Zuordnung fehlender Songs öffnet die vertraute Liedbibliothek mit Suche, Vorschau, lokalen Quellen und ChurchTools, statt des Dateiauswahldialogs. Eine ausdrückliche Zuordnung ersetzt nur die ursprüngliche Position, behält ihren Namen und ihre Routing-Einstellungen und entfernt die Fehlermeldung. Abbruch lässt den Ablauf unverändert. ChurchTools-Herkunft der ausgewählten Lieddatei wird übernommen; ein alter abweichender Schreibziel-Verweis wird entfernt. Automatisches Suchen im verknüpften Liederordner bleibt als separate Option verfügbar.
-- Regressionstests für Kontextmenüs, Zielidentität, Quellen, unveränderte Live-Ausgabe und Abbruch. Kein neuer Installer.
+- Regressionstests für Kontextmenüs, Zielidentität, Quellen, unveränderte Live-Ausgabe und Abbruch. Der macOS-Release-Build erstellt geprüfte DMGs für Apple Silicon und Intel. Native Bedienprüfung mit realem Mikrofon steht weiterhin aus.
 
 ## Version 0.17.16 (Preview)
 - Installer-Version und Anzeige aktualisiert. Enthält alle nachfolgend beschriebenen Entwicklungsänderungen seit 0.17.15.
