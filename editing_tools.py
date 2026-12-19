@@ -304,6 +304,7 @@ class EditingTools:
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
                 if row.get('song'):
+                    items.append(('Bearbeiten','Folienaufteilung …',lambda:self.song_pagination_dialog(row)))
                     items.append(('Hintergrund','Hintergrundbild auswählen …',lambda:self.song_background_dialog(row)))
                     if row.get('song_background'):items.append(('Hintergrund','Hintergrundbild entfernen',lambda:self.guarded(lambda:self.set_song_background(row,''))))
                     items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
@@ -335,6 +336,32 @@ class EditingTools:
         if row is not None:
             items.append(('Entfernen','Kombination entfernen (Unterpunkte behalten)' if row.get('kind')=='combination' else 'Position entfernen',self.remove))
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf',output_row=row)
+
+    def song_pagination_dialog(self,row):
+        w=self.dialog_window('Folienaufteilung',row.get('title',''),(560,320))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        limit=row.get('song_max_lines',0)
+        mode=tk.StringVar(master=w,value='limit' if limit else 'whole')
+        number=tk.StringVar(master=w,value=str(limit or 6))
+        ttk.Radiobutton(f,text='Ein Liedabschnitt pro Folie (Standard)',variable=mode,value='whole').pack(anchor='w',pady=8)
+        ttk.Radiobutton(f,text='Maximale Zeilenanzahl pro Folie',variable=mode,value='limit').pack(anchor='w',pady=8)
+        ttk.Spinbox(f,from_=1,to=100,textvariable=number,width=8).pack(anchor='w',padx=24)
+        ttk.Label(f,text='Gilt nur für dieses Lied im Ablauf.').pack(anchor='w',pady=12)
+        def save():
+            try:
+                n=int(number.get()) if mode.get()=='limit' else 0
+                if mode.get()=='limit' and not 1<=n<=100:raise ValueError('Bitte 1 bis 100 Zeilen eingeben.')
+                i=next(i for i,item in enumerate(self.rows) if item is row)
+                if n!=limit:
+                    if row.get('image_direction') and not mb.askyesno('Bildregie','Die Foliennummern ändern sich. Bildregie zurücksetzen?',parent=w):return
+                    self.record_undo('Folienaufteilung geändert: '+row.get('title',''))
+                    row['song_max_lines']=n
+                    row.pop('image_direction',None)
+                    self.refresh(i)
+                w.destroy()
+            except (ValueError,StopIteration) as exc:mb.showerror('Folienaufteilung',str(exc) or 'Lied nicht mehr vorhanden.',parent=w)
+        ttk.Button(f,text='Übernehmen',command=save,style='Accent.TButton').pack(side='right')
+        ttk.Button(f,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
 
     def missing_song_dialog(self,rows):
         w=self.dialog_window('Fehlende Lieddateien','Nicht automatisch zugeordnete Lieder können manuell ergänzt werden.',(690,460))
