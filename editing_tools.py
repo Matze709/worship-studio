@@ -303,7 +303,10 @@ class EditingTools:
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
-                if row.get('song'):items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
+                if row.get('song'):
+                    items.append(('Hintergrund','Hintergrundbild auswählen …',lambda:self.song_background_dialog(row)))
+                    if row.get('song_background'):items.append(('Hintergrund','Hintergrundbild entfernen',lambda:self.guarded(lambda:self.set_song_background(row,''))))
+                    items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
                 else:
                     items.append(('Bearbeiten','Lied zuordnen / neu erstellen …',lambda:self.assign_song(row)))
             elif row.get('kind')=='bible_reference':

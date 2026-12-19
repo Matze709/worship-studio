@@ -20,7 +20,7 @@ from song_folder import init_folder_index, scan_folder, library_entries, recover
 from display_tools import list_displays, resolve_outputs, place_display
 from shortcuts import load_shortcuts, install_shortcuts
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
-from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction
+from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
@@ -814,12 +814,81 @@ class App(StudioUI):
         if mode=='none':view.clear('Keine Ausgabe' if preview else '')
         elif mode=='black':view.clear()
         elif mode=='image':view.image_slide(image)
-        elif mode=='both':
+        elif mode in ('both','background'):
             # Keep the output-specific preview and explicit lyric color.
             # Uncustomized lyrics retain the legacy white image overlay.
             from song_settings import overlay_text_color
-            view.directed_slide(image,(*payload[:3],overlay_text_color(payload),*payload[4:]),rich_runs=rich_runs)
+            args=(*payload[:3],overlay_text_color(payload),*payload[4:])
+            if mode=='background':view.directed_slide(image,args,rich_runs=rich_runs,cover=True)
+            else:view.directed_slide(image,args,rich_runs=rich_runs)
         else:view.text_slide(*payload,rich_runs=rich_runs)
+
+    def set_song_background(self,row,path,*,import_from_pc=False):
+        if not any(r is row for r in self.rows) or row.get('kind')!='song' or not row.get('song'):
+            raise ValueError('Das Lied ist nicht mehr im Ablauf vorhanden.')
+        if path:
+            self.combo_image({'path':str(path)})
+            if import_from_pc:path=str(self.import_image(path))
+            else:path=str(path)
+        if song_background_path(row)==(path or ''):return
+        self.record_undo('Lied-Hintergrund geändert: '+row.get('title',''))
+        if path:row['song_background']=path
+        else:row.pop('song_background',None)
+        self.autosave();self.list.schedule();self.parts.schedule();self.preview_slide()
+        self.status.set('Lied-Hintergrund '+('gespeichert' if path else 'entfernt')+' · Live-Ausgabe unverändert')
+
+    def song_background_dialog(self,row):
+        from PIL import Image,ImageTk,ImageOps
+        from media_library import catalog,media_title
+        from image_direction_tools import direction_background
+        w=self.dialog_window('Lied-Hintergrundbild',row.get('title',''),(760,470))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='HINTERGRUNDBILD',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
+        choices=catalog(self.data_home,'Bilder')
+        chosen={'path':song_background_path(row),'external':False};photo=[None]
+        body=ttk.Frame(f);body.pack(fill='both',expand=True)
+        left=ttk.Frame(body);left.pack(side='left',fill='both',expand=True)
+        ttk.Label(left,text='Medienbibliothek').pack(anchor='w')
+        listing=tk.Listbox(left,exportselection=False,width=24);listing.pack(side='left',fill='both',expand=True)
+        scroll=ttk.Scrollbar(left,command=listing.yview);scroll.pack(side='right',fill='y');listing.configure(yscrollcommand=scroll.set)
+        for path in choices:listing.insert('end',media_title(path))
+        right=ttk.Frame(body,padding=(12,0,0,0));right.pack(side='right',fill='y')
+        sample=tk.Canvas(right,width=320,height=180,bg='#101820',highlightthickness=0);sample.pack()
+        label=ttk.Label(right,wraplength=320,style='DialogMuted.TLabel');label.pack(anchor='w',pady=8)
+        def preview():
+            sample.delete('all');photo[0]=None;path=chosen['path']
+            if not path:
+                label.configure(text='Kein Hintergrundbild');return
+            try:
+                image=self.combo_image({'path':path})
+                image=direction_background(ImageOps.fit(image,(320,180),Image.Resampling.LANCZOS))
+                photo[0]=ImageTk.PhotoImage(image,master=sample)
+                sample.create_image(160,90,image=photo[0])
+                sample.create_text(160,90,text='Liedtext',fill='white',font=('TkDefaultFont',22,'bold'))
+                label.configure(text=Path(path).name if chosen['external'] else media_title(path))
+            except Exception:label.configure(text='Bild nicht verfügbar')
+        def select(e=None):
+            if listing.curselection():
+                chosen.update(path=str(choices[listing.curselection()[0]]),external=False);preview()
+        def local():
+            path=fd.askopenfilename(parent=w,title='Hintergrundbild auswählen',filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp *.gif')])
+            if path:
+                chosen.update(path=path,external=True);listing.selection_clear(0,'end');preview()
+        def remove():
+            chosen.update(path='',external=False);listing.selection_clear(0,'end');preview()
+        def save():
+            try:self.set_song_background(row,chosen['path'],import_from_pc=chosen['external'])
+            except Exception as exc:mb.showerror('Hintergrundbild',str(exc),parent=w);return
+            w.destroy()
+        listing.bind('<<ListboxSelect>>',select)
+        for j,path in enumerate(choices):
+            if str(path)==chosen['path']:listing.selection_set(j);listing.see(j);break
+        preview()
+        foot=ttk.Frame(f);foot.pack(fill='x',pady=(12,0))
+        ttk.Button(foot,text='Vom PC …',command=local).pack(side='left')
+        ttk.Button(foot,text='Hintergrund entfernen',command=remove).pack(side='left',padx=6)
+        ttk.Button(foot,text='Abbrechen',command=w.destroy).pack(side='right',padx=(6,0))
+        ttk.Button(foot,text='Übernehmen',style='Accent.TButton',command=save).pack(side='right')
 
     def configure_image_direction(self,row):
         from PIL import Image,ImageTk,ImageOps
@@ -1056,7 +1125,7 @@ class App(StudioUI):
         if first.mode=='image':return first.original is second.original
         if first.mode=='template':return first.template_page==second.template_page
         if first.mode=='countdown':return first.original is second.original and first.payload==second.payload and first.countdown_style==second.countdown_style
-        if first.mode=='directed':return first.original is second.original and first.payload==second.payload and first.rich_runs==second.rich_runs
+        if first.mode=='directed':return first.original is second.original and first.payload==second.payload and first.rich_runs==second.rich_runs and getattr(first,'directed_cover',False)==getattr(second,'directed_cover',False)
         return False
 
     @staticmethod
@@ -1065,7 +1134,9 @@ class App(StudioUI):
         if source.mode=='image':target.image_slide(source.original)
         elif source.mode=='template':target.template_slide(source.template_page)
         elif source.mode=='countdown':target.countdown_slide(source.payload[1],*source.payload[2:5],source.countdown_style,source.original)
-        elif source.mode=='directed':target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
+        elif source.mode=='directed':
+            if getattr(source,'directed_cover',False):target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs,cover=True)
+            else:target.directed_slide(source.original,source.payload,rich_runs=source.rich_runs)
         elif source.mode=='combination':
             target.combination_slide(source.original,*source.combo_layout,*source.payload[:7],source.rich_runs,transparency=source.combo_transparency,footer=source.payload[-1])
         else:target.text_slide(*source.payload,rich_runs=source.rich_runs)
@@ -1148,6 +1219,8 @@ class App(StudioUI):
             elif row['kind']=='countdown':
                 style=countdown_layout(row.get('countdown_layout'))
                 self.preview.countdown_slide(t,bg,fg,self.font.get(),style,countdown_image(style))
+            elif song_background_path(row):
+                self.paint_song_output(self.preview,'background',self.combo_image({'path':song_background_path(row)}),self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),row.get('rich_runs'),preview=True)
             elif row['kind']=='media':
                 from media_library import poster
                 image=poster(row['path'])
@@ -1379,7 +1452,7 @@ class App(StudioUI):
             images={}
             # Decode every required image before altering any live output.
             for mode,path in specs.values():
-                if mode in ('image','both') and path not in images:
+                if mode in ('image','both','background') and path not in images:
                     images[path]=self.combo_image({'path':path})
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:

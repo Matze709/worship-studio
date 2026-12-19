@@ -59,6 +59,36 @@ class SongRoutingTests(unittest.TestCase):
         self.assertEqual(a.windows['Stage'][1].text_slide.call_args.args[-1],'')
         self.assertNotIn('side',a.windows)
 
+    def test_background_on_every_lyrics_output_and_preview(self):
+        a=self.make_app()
+        row={'kind':'song','title':'Lied','song':{'sections':[]},'song_background':'background.png'}
+        a.rows=[row];a.idx.return_value=0;a.parts.curselection.return_value=(1,)
+        a.colors.return_value=('#101820','#FFFFFF');a.monitor_output='Beamer'
+        App.preview_slide(a)
+        a.preview.directed_slide.assert_called_once()
+        self.assertTrue(a.preview.directed_slide.call_args.kwargs['cover'])
+        App.go_song(a,row,*a.slides[1],1,['Beamer','Stage','foyer'],'#101820','#FFFFFF')
+        for n in ('Beamer','Stage','foyer'):
+            call=a.windows[n][1].directed_slide.call_args
+            self.assertEqual(call.args[0],'background.png')
+            self.assertEqual(call.args[1][1],'Zweiter Text')
+            self.assertTrue(call.kwargs['cover'])
+        self.assertEqual(a.combo_image.call_count,2) # preview + a shared live decode
+
+    def test_background_is_position_specific_and_removable_without_live_change(self):
+        a=self.make_app()
+        row={'kind':'song','title':'Lied','song':{'sections':[]},'image_direction':{'0':'verse.png'}}
+        other=dict(row);a.rows=[row,other]
+        a.import_image.return_value='/media/copied.png'
+        App.set_song_background(a,row,'/pc/selected.png',import_from_pc=True)
+        self.assertEqual(row['song_background'],'/media/copied.png')
+        self.assertNotIn('song_background',other);self.assertEqual(row['image_direction'],{'0':'verse.png'})
+        a.import_image.assert_called_once_with('/pc/selected.png')
+        App.set_song_background(a,row,'')
+        self.assertNotIn('song_background',row)
+        self.assertEqual(a.record_undo.call_count,2);self.assertEqual(a.autosave.call_count,2)
+        a.go.assert_not_called();a.window.assert_not_called()
+
     def test_no_output_and_bad_image_do_not_open_windows(self):
         a=self.make_app()
         row={'kind':'song','image_direction':{'0':'bad'},'image_direction_outputs':{'Beamer':'none','Stage':'both'}}

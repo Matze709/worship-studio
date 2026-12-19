@@ -77,3 +77,23 @@ class ImageDirectionTests(unittest.TestCase):
         self.assertEqual(direction_tile_info(row,2),('black',NO_IMAGE,True))
         self.assertEqual(direction_tile_info(row,2,'Zusatz'),('lyrics',NO_IMAGE,True))
         self.assertEqual(direction_tile_info(row,2,'Stage'),('lyrics','',False))
+
+    def test_independent_song_background_and_image_direction_precedence(self):
+        import json
+        from image_direction_tools import direction_content,direction_enabled,NO_IMAGE
+        from slide_browser import direction_tile_info
+        row={'kind':'song','song_background':'/background.jpg'}
+        for n in ('Beamer','Stage','Foyer'):
+            self.assertEqual(direction_content(row,9,n),('background','/background.jpg'))
+        self.assertFalse(direction_enabled(row))
+        self.assertEqual(direction_tile_info(row,0),('background','/background.jpg',False))
+        row['image_direction']={'1':'/verse.png','2':NO_IMAGE,'3':':black:','4':':lyrics:'}
+        row['image_direction_outputs']={'Beamer':'both','Stage':'lyrics','Foyer':'none'}
+        self.assertEqual(direction_content(row,0,'Beamer'),('background','/background.jpg'))
+        self.assertEqual(direction_content(row,1,'Beamer'),('both','/verse.png'))
+        self.assertEqual(direction_content(row,2,'Beamer'),('lyrics',''))
+        self.assertEqual(direction_content(row,3,'Beamer'),('black',''))
+        self.assertEqual(direction_content(row,4,'Beamer'),('lyrics',''))
+        self.assertEqual(direction_content(row,4,'Stage'),('background','/background.jpg'))
+        self.assertEqual(direction_content(row,1,'Foyer'),('none',''))
+        self.assertEqual(direction_content(json.loads(json.dumps(row)),0,'Stage'),('background','/background.jpg'))

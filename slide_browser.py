@@ -13,7 +13,7 @@ from slide_layout import slide_rect, draw_text_region
 from song_settings import overlay_text_color
 from template_tools import template_pages, draw_template
 from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
-from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, output_mode, NO_IMAGE, DIRECTION_LABELS
+from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, song_background_path, output_mode, NO_IMAGE, DIRECTION_LABELS
 
 def grid_metrics(width, target, directed=False):
     cols=max(1,int((max(1,width)-12)/(target+12)))
@@ -195,10 +195,10 @@ class SlideBrowser(tk.Frame):
             name={'black':'Schwarz','lyrics':'Liedtext','none':'Keine Ausgabe'}.get(mode,'')
             if value==NO_IMAGE:
                 name='Kein Bild' if mode=='black' else 'Kein Bild + Liedtext'
-            if mode in ('image','both'):
+            if mode in ('image','both','background'):
                 try:name=self.app.media_title(Path(value))
                 except Exception:name=Path(value).name
-                if mode=='both':name+=' + Liedtext'
+                if mode in ('both','background'):name+=' + Liedtext'
             caption=profile['name']+' · '+('wie zuvor · ' if inherited else '')+name
             rx,ry,rw,rh=rect
             c.create_text(rx+3,ry-10,anchor='w',text=ellipsis(caption,self.meta_font,rw-6),fill=p['ink'],font=self.meta_font,tags=tag)
@@ -207,7 +207,7 @@ class SlideBrowser(tk.Frame):
             if mode=='none':
                 c.create_text(sx+sw/2,sy+sh/2,text='Keine Ausgabe',fill=p['muted'],font=self.meta_font,tags=tag)
                 continue
-            if mode in ('image','both'):
+            if mode in ('image','both','background'):
                 try:
                     path=Path(value)
                     stat=path.stat()
@@ -216,17 +216,17 @@ class SlideBrowser(tk.Frame):
                         with Image.open(path) as source:
                             thumb=ImageOps.exif_transpose(source).convert('RGB')
                             thumb.thumbnail((max(1,round(rw)),max(1,round(rh))),Image.Resampling.LANCZOS)
-                        if mode=='both':thumb=direction_background(thumb)
+                        if mode in ('both','background'):thumb=direction_background(thumb)
                         if len(self.direction_cache)>=128:self.direction_cache.clear()
                         self.direction_cache[key]=thumb
-                    self.draw_tile_image(self.direction_cache[key],(sx,sy,sw,sh),False,tag)
+                    self.draw_tile_image(self.direction_cache[key],(sx,sy,sw,sh),mode=='background',tag)
                 except Exception:
                     c.create_text(sx+sw/2,sy+sh/2,text='Bild fehlt',fill='#FFB6C1',font=self.meta_font,tags=tag)
                     continue
-            if mode in ('lyrics','both'):
+            if mode in ('lyrics','both','background'):
                 payload=self.app.slide_payload(row,h,t,bg,fg,n,i)
-                if mode=='both':payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
-                self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode!='both',tags=(tag,)))
+                if mode in ('both','background'):payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
+                self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode not in ('both','background'),tags=(tag,)))
     def render(self):
         # A direct render also consumes any previously queued redraw.
         self.cancel_render()
@@ -267,7 +267,10 @@ class SlideBrowser(tk.Frame):
             self.deck_key=deck_key;self.deck_cache={}
         if row:
             visual=row.get('visual',{}) if row.get('kind')=='combination' else row
-            if visual.get('kind')=='image':
+            if song_background_path(row) and not directed:
+                try:image=direction_background(self.app.combo_image({'path':song_background_path(row)}))
+                except Exception:pass
+            elif visual.get('kind')=='image':
                 try:image=self.app.combo_image(visual)
                 except Exception:pass
             elif visual.get('kind')=='countdown':
@@ -316,6 +319,13 @@ class SlideBrowser(tk.Frame):
                     if font is not None:self.rich_fonts.append(font)
                 elif row.get('kind') in ('image','media') and image is not None:
                     self.draw_tile_image(image,(sx,sy,sw,sh),False,tag)
+                elif song_background_path(row):
+                    if image is None:c.create_text(sx+sw/2,sy+sh/2,text='Hintergrundbild fehlt',fill=p['red'],tags=tag)
+                    else:
+                        self.draw_tile_image(image,(sx,sy,sw,sh),True,tag)
+                        payload=self.app.slide_payload(row,h,t,bg,fg,self.app.monitor_output,i)
+                        payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
+                        self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),False,tags=(tag,)))
                 elif row.get('kind')=='combination':
                     content=row.get('content',{})
                     visual,text_rect,cover=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),sx,sy,sw,sh)

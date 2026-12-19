@@ -23,6 +23,7 @@ class StudioFeatures(unittest.TestCase):
             if row.get('song'):
                 self.assertIn('Liedtext und Reihenfolge bearbeiten …',labels)
                 self.assertIn('Bildregie konfigurieren …',labels)
+                self.assertIn('Hintergrundbild auswählen …',labels)
             if row['kind']=='song' and not row.get('song'):
                 self.assertNotIn('Fehlende .sng-Datei zuordnen …',labels)
                 self.assertNotIn('Im Liederordner suchen',labels)

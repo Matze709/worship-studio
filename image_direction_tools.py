@@ -42,24 +42,34 @@ def output_mode(row, output):
     mode = stored.get(output, default)
     return mode if mode in OUTPUT_MODES else default
 
+def song_background_path(row):
+    path=row.get('song_background')
+    return path if row.get('kind')=='song' and isinstance(path,str) and path else ''
+
 def direction_content(row, index, output):
     """Return mode and inherited path for one slide on one logical output.
 
     Per-verse reset markers apply only to image-capable outputs. Without an
     assigned image, fall back to lyrics (the behavior of older plans).
     """
+    background=song_background_path(row)
+    default=('background',background) if background else ('lyrics','')
     if not direction_enabled(row):
-        return 'lyrics', ''
+        return default
     mode = output_mode(row, output)
-    if mode in ('lyrics', 'black', 'none'):
-        return mode, ''
+    if mode in ('black','none'):
+        return mode,''
+    if mode=='lyrics':
+        return default
     value = effective_direction(row.get('image_direction', {}), index)
     if value == NO_IMAGE:
         return ('black' if mode == 'images' else 'lyrics'), ''
     if value == ':black:':
         return 'black', ''
-    if value in ('', ':lyrics:'):
-        return 'lyrics', ''
+    if value==':lyrics:':
+        return 'lyrics',''
+    if not value:
+        return default
     return ('both' if mode == 'both' else 'image'), value
 
 def direction_active_outputs(row, selected):

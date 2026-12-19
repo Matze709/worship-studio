@@ -167,8 +167,8 @@ class SlideSurface(tk.Canvas):
             self.itemconfigure(item,image=self.photo)
     def template_slide(self,page):
         self.mode='template';self.template_page=copy.deepcopy(page);self.original=None;self.rich_runs=None;self.draw()
-    def directed_slide(self,image,payload,rich_runs=None):
-        self.mode='directed';self.original=image;self.payload=payload
+    def directed_slide(self,image,payload,rich_runs=None,cover=False):
+        self.mode='directed';self.original=image;self.payload=payload;self.directed_cover=bool(cover)
         self.rich_runs=copy.deepcopy(rich_runs);self.draw()
     def combination_slide(self,image,layout,ratio,reverse,head,body,bg,fg,family,size,kind,rich_runs=None,transparency=0,footer=''):
         self.mode='combination';self.original=image;self.combo_layout=(layout,ratio,reverse);self.combo_transparency=transparency_value(transparency) if layout!='split' else 0
@@ -255,7 +255,11 @@ class SlideSurface(tk.Canvas):
                 self.image_item=self.create_image(x+vw/2,y+vh/2)
                 self.update_camera_image()
                 return
-            im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
+            if self.mode=='directed' and getattr(self,'directed_cover',False):
+                from PIL import ImageOps
+                im=ImageOps.fit(self.original,(max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
+            else:
+                im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
             if self.mode=='directed':
                 from image_direction_tools import direction_background
                 im=direction_background(im)
