@@ -227,7 +227,7 @@ class PlanBrowser(tk.Frame):
         i=int(index)
         if 0<=i<len(self.items):self.selected=i;self.schedule()
     def selection_clear(self,*a):self.selected=None;self.schedule()
-    def base_height(self,row):return self.row_height+(24 if self.app.row_output_hint(row) else 0)
+    def base_height(self,row):return (36 if row.get('kind')=='heading' and row.get('churchtools_section') is True and not row.get('project') else self.row_height)+(24 if self.app.row_output_hint(row) else 0)
     def row_offsets(self):
         offsets=[0]
         for row in self.app.rows[:len(self.items)]:
@@ -352,13 +352,15 @@ class PlanBrowser(tk.Frame):
                 rounded(c,left,y+49,right,y+70,5,fill=p['danger'],outline=p['red'],width=1)
                 c.create_text(left+7,y+59,text=label,anchor='w',fill=p['red'],font=self.meta_font)
             if row.get('kind')=='heading':
-                grouped=True
+                section=row.get('churchtools_section') is True and not row.get('project')
+                grouped=row.get('churchtools_section') is not False or grouped
                 bg,fg=heading_colors(p,row)
+                if section:bg,fg='#B99B7B','#35251C'
                 rounded(c,2,y+4,w-3,y+height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=3 if selected else 1)
-                c.create_text(13,y+20,text=ellipsis(row.get('title',''),self.title_font,max(0,w-46)),anchor='w',fill=fg,font=self.title_font)
-                c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
+                c.create_text(13,y+(18 if section else 20),text=ellipsis(row.get('title',''),self.title_font,max(0,w-46)),anchor='w',fill=fg,font=self.title_font)
+                if not section:c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Programmpunkt · nur Ablauf' if row.get('churchtools_section') is False else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
                 for dx in (0,5):
-                    for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=fg,outline='')
+                    for dy in (-5,0,5):c.create_oval(w-18+dx,y+(17 if section else 28)+dy,w-16+dx,y+(19 if section else 30)+dy,fill=fg,outline='')
                 draw_hint(13)
                 continue
             indent=22 if grouped else 0
