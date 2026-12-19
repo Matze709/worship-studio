@@ -28,7 +28,7 @@ from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, sim
 BG='#101019'; PANEL='#191925'; WELL='#12121d'; RAISED='#26263a'
 EDGE='#34344a'; INK='#f4f3fc'; MUTED='#a5a5bf'; ACCENT='#795be8'; ACTIVE='#6548ca'
 GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
-KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT','template':'VORLAGE'}
+KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT','native_presentation':'POWERPOINT LIVE','template':'VORLAGE'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
 def slide_heading(kind, override, default):
@@ -48,6 +48,10 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                 parts={key(p['label']):p['text'] for p in s['sections']}
                 if not s.get('order') or any(not parts.get(key(k),'').strip() for k in s['order']):
                     raise ValueError('Liedabschnitt oder Text fehlt')
+            elif kind=='native_presentation':
+                from native_powerpoint import native_slides,powerpoint_available
+                native_slides(row)
+                if not powerpoint_available():raise ValueError('Microsoft PowerPoint für macOS fehlt')
             elif kind=='presentation': presentation_pages(row)
             elif kind=='template':
                 if not any(page['entries'] for page in template_pages(row)):raise ValueError('Vorlage enthält keine Einträge')
@@ -659,11 +663,19 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             mb.showinfo('PowerPoint-Import','Ein Import läuft bereits.',parent=self.r);return
         path=fd.askopenfilename(parent=self.r,title='PowerPoint importieren',filetypes=[('PowerPoint / PDF','*.pptx *.ppt *.pdf'),('PowerPoint','*.pptx *.ppt'),('PDF','*.pdf')])
         if not path:return
+        from native_powerpoint import import_native,powerpoint_available
+        native=False
+        if Path(path).suffix.lower()=='.pptx' and sys.platform=='darwin':
+            choice=mb.askyesnocancel('PowerPoint-Wiedergabe','Ja: Native Wiedergabe mit Animationen, Übergängen, Audio und Videos (Microsoft PowerPoint erforderlich).\n\nNein: Statische Folienbilder ohne Effekte.\n\nAbbrechen: Kein Import.',parent=self.r)
+            if choice is None:return
+            native=choice
+            if native and not powerpoint_available():
+                mb.showerror('PowerPoint fehlt','Bitte Microsoft PowerPoint installieren oder statische Folienbilder wählen.',parent=self.r);return
         plan=self.rows
         selected=self.idx()
         anchor=plan[selected] if selected is not None else None
         self.presentation_import_busy=True
-        w=self.dialog_window('PowerPoint importieren','Die Folien werden als Bilder gespeichert. PowerPoint oder LibreOffice wird bei Bedarf zur Konvertierung verwendet.',(620,380))
+        w=self.dialog_window('PowerPoint importieren','Die Originaldatei wird für die native Wiedergabe kopiert.' if native else 'Die Folien werden als Bilder gespeichert. PowerPoint oder LibreOffice wird bei Bedarf zur Konvertierung verwendet.',(620,380))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         ttk.Label(f,text=Path(path).name,wraplength=550).pack(anchor='w',pady=(0,12))
         progress=ttk.Progressbar(f,mode='indeterminate');progress.pack(fill='x');progress.start(15)
@@ -676,7 +688,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         def work():
             try:
                 from media_library import import_medium,media_row
-                result.put((True,media_row(import_medium(path,self.data_home,self.import_image,import_presentation))))
+                result.put((True,import_native(path,self.data_home) if native else media_row(import_medium(path,self.data_home,self.import_image,import_presentation))))
             except Exception as exc:result.put((False,str(exc)))
         def poll():
             try:ok,value=result.get_nowait()
@@ -698,7 +710,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     # Preserve a different selection if the operator continued working.
                     chosen=next((i for i,r in enumerate(self.rows) if r is current_row),None)
                     self.refresh(pos if current_row is anchor or chosen is None else chosen)
-                    self.status.set(f'PowerPoint-Import · {len(value["pages"])} Folien')
+                    self.status.set(f'PowerPoint-Import · {value.get("slide_count",len(value.get("pages",[])))} Folien')
                 self.guarded(insert)
             else:mb.showerror('PowerPoint-Import',value,parent=self.r)
         threading.Thread(target=work,daemon=True,name='worship-presentation-import').start()

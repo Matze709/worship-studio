@@ -33,7 +33,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(song(raw.replace(b'---',b'--')),result)
         legacy={'metadata':{'Title':'Test'},'sections':[{'label':'Vers 1','text':'A\n--\nVers 2\nB'}],'order':['Vers 1']}
         self.assertEqual(normalize_song_sections(legacy)['order'],['Vers 1','Vers 2'])
-        self.assertEqual(section_pages('A\n--\nB\nC'),['A','B\nC'])
+        self.assertEqual(section_pages('A\n--\nB\nC'),['A\nB\nC'])
+        self.assertEqual(section_pages('A\n--\nB\nC',2),['A\nB','C'])
         self.assertEqual(section_pages('A -- B'),['A -- B'])
     def test_double_dash_explicit_order(self):
         raw=b'#Title=Test\n#VerseOrder=Vers 1,Chorus,Vers 2,Chorus\n---\nVers 1\nA\n--\nVers 2\nB\n--\nChorus\nC'

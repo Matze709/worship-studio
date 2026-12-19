@@ -39,7 +39,7 @@ class WeeklyTemplateTests(unittest.TestCase):
         pages=template_pages(json.loads(json.dumps(row)))
         self.assertEqual(len(pages),3)
         self.assertEqual([len([e for e in p['entries'] if e['day']=='Montag']) for p in pages],[3,3,1])
-        self.assertEqual([len([e for e in p['entries'] if e['day']==UPCOMING]) for p in pages],[2,2,1])
+        self.assertEqual([len([e for e in p['entries'] if e['day']==UPCOMING]) for p in pages],[4,1,0])
         self.assertEqual(sorted(e['text'] for p in pages for e in p['entries']),sorted(e['text'] for e in d['entries']))
         self.assertEqual([e['time'] for p in pages for e in p['entries'] if e['day']=='Montag'],[f'{h:02d}:00' for h in range(8,15)])
         self.assertEqual(len(template_slides(row)),3)
@@ -64,24 +64,25 @@ class WeeklyTemplateTests(unittest.TestCase):
     def test_sample_is_explicit_and_edits_preserve_routing(self):
         d=self.data();d['entries']=sample_weekly_entries()
         self.assertEqual(len(template_pages(template_row(d))),1)
-        self.assertEqual(len(d['entries']),13)
+        self.assertEqual(len(d['entries']),15)
         row=template_row(d);row['title']='Mein Wochenplan';row['outputs']=['Beamer']
         edited=copy.deepcopy(d);edited['entries'].pop()
         new=template_row(edited,row)
         self.assertEqual(new['outputs'],['Beamer']);self.assertEqual(new['title'],'Mein Wochenplan')
-        self.assertEqual(len(row['template']['entries']),13)
-        self.assertEqual(len(new['template']['entries']),12)
+        self.assertEqual(len(row['template']['entries']),15)
+        self.assertEqual(len(new['template']['entries']),14)
         self.assertEqual(default_template('weekly')['entries'],[])
 
     def test_reference_heading_slots_and_style(self):
         d=self.data();d['entries']=sample_weekly_entries()
         page=template_pages(template_row(d))[0]
         self.assertEqual(weekly_heading(page),'Wochenübersicht KW 45, 02.11. – 09.11.2025')
-        expected={'Heute':[0],'Montag':[2],'Dienstag':[0,1],'Mittwoch':[2],
-                  'Donnerstag':[0,1,2],'Freitag':[1,2],'Samstag':[0,1],'Sonntag':[0]}
+        expected={'Heute':[],'Montag':[2],'Dienstag':[0,1],'Mittwoch':[2],
+                  'Donnerstag':[0,1,2],'Freitag':[1,2],'Samstag':[0],'Sonntag':[0]}
         for day in DAYS:
             self.assertEqual([i for i,e in weekly_slots([e for e in page['entries'] if e['day']==day])],expected[day])
-        self.assertEqual([e['render_style']['text_size'] for e in page['entries'] if e['day']=='Samstag'],[12,16])
+        self.assertEqual([e['text'] for e in page['entries'] if e['day']=='Samstag'],['Probe Kindermusical'])
+        self.assertEqual(len([e for e in page['entries'] if e['day']==UPCOMING]),4)
         same_time=[weekly_entry('Montag','20:00',str(i)) for i in range(3)]
         self.assertEqual([slot for slot,e in weekly_slots(same_time)],[0,1,2])
 
@@ -103,13 +104,13 @@ class WeeklyTemplateTests(unittest.TestCase):
         im=render_weekly(page,artwork(page['logo']))
         self.assertEqual(im.size,(1920,1080))
         def pixel(x,y):return im.getpixel((px(x),px(y)))
-        # Exact source-colour fills and the original open-bottom table.
-        self.assertEqual(pixel(50,350),(248,203,173))
-        self.assertEqual(pixel(50,490),(243,231,222))
+        # KW 50 two-column card colours, gutters and upcoming area.
+        self.assertEqual(pixel(50,350),(240,228,209))
+        self.assertEqual(pixel(50,490),(240,228,209))
         self.assertEqual(pixel(5,5),(255,255,255))
         self.assertEqual(pixel(24,397),(255,255,255))  # rounded corner
-        self.assertEqual(pixel(150,166.96),(0,0,0))
-        self.assertEqual(pixel(155,350),(255,255,255))
+        self.assertEqual(pixel(490,166.96),(255,255,255))
+        self.assertEqual(pixel(700,500),(255,255,250))
         self.assertNotEqual(render_weekly(page,None).tobytes(),im.tobytes())
         for row in range(3):
             entry=weekly_entry('Montag','08:00','W'*100,rhythm='odd')
@@ -128,7 +129,7 @@ class WeeklyTemplateTests(unittest.TestCase):
             from gui_test_tools import mapped_surface
             from template_tools import draw_template
             d=self.data();d['entries']=sample_weekly_entries()+[weekly_entry(UPCOMING,'19:00','Gemeindeabend','21.11.2025')]
-            page=template_pages(template_row(d))[0]
+            page=next(p for p in template_pages(template_row(d)) if any(e['text']=='Gemeindeabend' for e in p['entries']))
             surface=mapped_surface(root);surface.template_slide(page)
             live=copy.deepcopy(surface.template_page)
             self.assertEqual(live,page)
@@ -167,14 +168,14 @@ class WeeklyTemplateTests(unittest.TestCase):
             tree=next(x for x in walk(w) if isinstance(x,ttk.Treeview))
             self.assertEqual(len(tree.get_children()),0)
             with patch('template_dialogs.mb.askyesno',return_value=True):button(w,'Termine aus Muster übernehmen …').invoke()
-            self.assertEqual(len(tree.get_children()),13)
+            self.assertEqual(len(tree.get_children()),15)
             button(w,'Hinzufügen …').invoke();child=dialogs[-1];root.update()
             day=next(x for x in walk(child) if isinstance(x,ttk.Combobox));day.set(UPCOMING)
             fields=[x for x in walk(child) if type(x) is ttk.Entry]
             for field,value in zip(fields,['18:30','30.12.2026','Gemeindeabend']):
                 field.delete(0,'end');field.insert(0,value)
             button(child,'Übernehmen').invoke()
-            self.assertEqual(len(tree.get_children()),14)
+            self.assertEqual(len(tree.get_children()),16)
             button(w,'Zum Ablauf hinzufügen').invoke()
             row=a.append.call_args.args[0]
             self.assertEqual(row['template']['type'],'weekly')

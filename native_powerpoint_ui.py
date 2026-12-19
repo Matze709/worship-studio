@@ -1,0 +1,116 @@
+"""Tk integration for native PowerPoint sessions; Office calls run off the UI thread."""
+import threading
+from queue import Queue, Empty
+from tkinter import messagebox as mb
+from native_powerpoint import PowerPointSession, powerpoint_available
+
+class NativePowerPointUI:
+    native_session = None
+    native_pending = False
+    native_poll_job = None
+
+    def start_native(self, row, active, screens):
+        if not powerpoint_available():
+            self.status.set('Microsoft PowerPoint für macOS ist nicht installiert. Bitte statischen Import verwenden.')
+            return
+        if len(active) != 1:
+            self.status.set('Native PowerPoint-Ausgabe: bitte genau einen Ausgabebildschirm für diese Position wählen.')
+            return
+        target=active[0]
+        if not mb.askokcancel('Native PowerPoint-Ausgabe',
+                'Ziel: '+self.output_name(target)+'\n\nBitte in PowerPoint unter Bildschirmpräsentation den entsprechenden Monitor einstellen und die Referentenansicht deaktivieren. Worship Studio kann diese Monitorwahl auf macOS nicht automatisch erzwingen.\n\nDie Originalpräsentation startet von Anfang an. Weiter/Zurück am Presenter oder in Worship Studio; Escape beendet die Präsentation.',
+                parent=self.r):return
+        session=PowerPointSession(row,self.data_home)
+        try:
+            self.window(target,screens.get(target),checked=True)
+        except Exception:
+            session.path.unlink(missing_ok=True)
+            raise
+        self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        for w,v in self.windows.values():
+            if w.winfo_exists():v.clear()
+        self.windows[target][0].withdraw()
+        self.native_session=session
+        self.native_queue=[]
+        self.native_error=None
+        self.native_target=target
+        self.direction_monitor_layout('live',False)
+        self.live.set_output_clock(None)
+        self.live.clear('PowerPoint startet …')
+        self.live_name.set(row['title'])
+        self.native_submit('start')
+
+    def native_submit(self, action):
+        session=self.native_session
+        if session is None:return
+        if self.native_pending:
+            if action=='stop':self.native_queue=['stop']
+            elif action in ('next','previous') and len(self.native_queue)<8 and 'stop' not in self.native_queue:self.native_queue.append(action)
+            return
+        self.native_pending=True
+        if self.native_poll_job is not None:
+            self.r.after_cancel(self.native_poll_job);self.native_poll_job=None
+        results=Queue(maxsize=1)
+        def work():
+            try:results.put((True,session.command(action)))
+            except Exception as exc:results.put((False,str(exc)))
+        def complete():
+            try:ok,value=results.get_nowait()
+            except Empty:
+                self.r.after(60,complete);return
+            self.native_pending=False
+            if self.native_session is not session:return
+            if not ok:
+                self.status.set(value)
+                if action=='start':
+                    self.native_error=value
+                    self.live.clear('PowerPoint-Start fehlgeschlagen')
+                    self.native_submit('stop')
+                elif action=='status':
+                    self.live.clear('PowerPoint-Status nicht verfügbar · Stopp / erneut versuchen')
+                    self.native_poll_job=self.r.after(3000,self.native_poll)
+                elif action=='stop':
+                    self.live.clear('PowerPoint konnte nicht beendet werden · bitte manuell beenden')
+                return
+            if value is None:
+                self.native_finished()
+                return
+            row=session.row
+            self.live.clear(f'PowerPoint · Folie {value+1} / {session.count}\nNative Ausgabe (keine Live-Vorschau)')
+            self.live_name.set(row['title'])
+            self.parts.mark_live(row,value)
+            self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Folie {value+1}/{session.count}')
+            if self.native_queue:self.native_submit(self.native_queue.pop(0))
+            else:self.native_poll_job=self.r.after(1500,self.native_poll)
+        threading.Thread(target=work,daemon=True,name='worship-native-powerpoint').start()
+        self.r.after(60,complete)
+
+    def native_poll(self):
+        self.native_poll_job=None
+        self.native_submit('status')
+
+    def native_finished(self):
+        target=self.native_target
+        self.native_session=None
+        if self.native_poll_job is not None:
+            self.r.after_cancel(self.native_poll_job);self.native_poll_job=None
+        entry=self.windows.get(target)
+        if entry and entry[0].winfo_exists():
+            entry[1].clear();entry[0].deiconify()
+        self.live.clear('PowerPoint beendet')
+        self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+        self.r.deiconify();self.r.lift()
+        self.status.set(self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv')
+
+    def stop_native(self):
+        """For switching/closing: never replace output until Office confirms stop."""
+        if self.native_session is None:return True
+        if self.native_pending:
+            self.native_queue=['stop']
+            self.status.set('PowerPoint wird beendet. Danach gewünschte Aktion erneut auswählen.')
+            return False
+        try:self.native_session.command('stop')
+        except Exception as exc:
+            self.status.set(str(exc));return False
+        self.native_finished()
+        return True

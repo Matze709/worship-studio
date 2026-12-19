@@ -19,6 +19,9 @@ from template_tools import template_pages, template_slides
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
 from display_tools import list_displays, resolve_outputs, place_display
 from shortcuts import load_shortcuts, install_shortcuts
+from presenter import GlobalPresenter
+from native_powerpoint import native_slides
+from native_powerpoint_ui import NativePowerPointUI
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
@@ -94,7 +97,7 @@ def load_json(p,default):
     except (OSError,ValueError):return default
 def atomic(p,data):
     q=p.with_suffix('.tmp'); q.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8'); q.replace(p)
-class App(StudioUI):
+class App(NativePowerPointUI, StudioUI):
     data_home=HOME
     bible_books=tuple(BOOKS)
     theme_names=tuple(THEMES)
@@ -186,6 +189,10 @@ class App(StudioUI):
         self.shortcuts=load_shortcuts(self.cfg)
         self.build_ui()
         install_shortcuts(self)
+        self.global_presenter=GlobalPresenter(self)
+        if self.cfg.get("global_presenter"):
+            try:self.global_presenter.start()
+            except Exception as exc:self.status.set(str(exc))
         r.protocol('WM_DELETE_WINDOW',self.close)
         if sys.platform=='darwin':
             r.createcommand('tk::mac::Quit',self.close)
@@ -225,7 +232,7 @@ class App(StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'global_presenter':bool(self.cfg.get('global_presenter',False)),'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -792,6 +799,7 @@ class App(StudioUI):
             elif row['kind']=='combination':self.slides=combination_slides(row,self.resolve_bible,section_key,format_timer)
             elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
             elif row['kind']=='template':self.slides=template_slides(row)
+            elif row['kind']=='native_presentation':self.slides=native_slides(row)
             elif row['kind']=='presentation':self.slides=[('',f'Folie {j+1}') for j,_ in enumerate(presentation_pages(row))]
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
             elif row['kind']=='image':
@@ -1230,6 +1238,7 @@ class App(StudioUI):
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output,index=sel[0])
             elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
+            elif row['kind']=='native_presentation':self.preview.clear('PowerPoint · native Wiedergabe\nOriginalfolie in PowerPoint')
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             elif row['kind']=='countdown':
@@ -1306,6 +1315,7 @@ class App(StudioUI):
             if not session['active']:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         if not self.windows:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
     def close_all_outputs(self,event=None):
+        if not self.stop_native():return "break"
         for n in list(self.windows):self.close_output(n)
         self.r.deiconify();self.r.lift()
         self.status.set('Alle Ausgabefenster geschlossen')
@@ -1331,6 +1341,7 @@ class App(StudioUI):
                     unsafe=assigned is not None and by_id.get(assigned['id'])!=assigned
                     unsafe=unsafe or (fullscreen and assigned is None and (signature is None or (previous is not None and signature!=previous)))
                     if unsafe:
+                        if getattr(self,"native_session",None) is not None and n==self.native_target:self.native_submit("stop")
                         self.close_output(n);closed.append(self.output_name(n))
                 self.refresh_monitor_formats()
                 if closed:
@@ -1568,11 +1579,15 @@ class App(StudioUI):
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()
+        if getattr(self,'native_session',None) is not None:
+            if self.native_session.row is row:return
+            if not self.stop_native():return
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
+        if row['kind']=='native_presentation':return self.start_native(row,active,screens)
         if row['kind']=='media':return self.go_media(row,active,screens,sel[0])
         if row['kind']=='combination':
             self.song_live_ids=[]
@@ -1631,13 +1646,16 @@ class App(StudioUI):
             self.start_timer(int(row['seconds']),active,bg,fg,deadline=deadline,layout=timer_style,image=image)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
+        if getattr(self,'native_session',None) is not None:return self.native_submit('next')
         sel=self.parts.curselection()
         if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.parts.see(sel[0]+1);self.preview_slide();self.go()
     def previous(self):
+        if getattr(self,'native_session',None) is not None:return self.native_submit('previous')
         sel=self.parts.curselection()
         if sel and sel[0]>0:
             index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
+        if not self.stop_native():return
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
@@ -2201,6 +2219,8 @@ class App(StudioUI):
             except Exception as e:
                 mb.showerror('Speichern fehlgeschlagen','Worship Studio bleibt geöffnet.\n\n'+str(e),parent=self.r)
                 return False
+            if not self.stop_native():return False
+            if hasattr(self,'global_presenter'):self.global_presenter.stop()
             self.stop_media()
             self.stop_camera()
             self.stop_speech_bible()
