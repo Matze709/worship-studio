@@ -1705,11 +1705,11 @@ class App(StudioUI):
         grid.columnconfigure(0,weight=1);grid.columnconfigure(1,weight=1)
         return variables,title_entry
 
-    def new(self):
-        w=self.dialog_window('Lied einfügen','Liedinformationen eingeben, Liedtext einfügen und Abschnitte erkennen lassen.',(960,720))
+    def new(self,assign_row=None):
+        w=self.dialog_window('Neues Lied anlegen' if assign_row is not None else 'Lied einfügen','Liedinformationen eingeben, Liedtext einfügen und Abschnitte erkennen lassen.',(960,720))
         w.minsize(720,520)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
-        variables,title_entry=self.song_metadata_fields(f)
+        variables,title_entry=self.song_metadata_fields(f,{'Title':assign_row.get('title','')} if assign_row is not None else None)
         ttk.Label(f,text='LIEDTEXT',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Label(f,text='Abschnitte z. B. mit Vers 1, Refrain oder Vers 2 kennzeichnen. Mit -- kannst du Folien trennen.',style='DialogMuted.TLabel',wraplength=680).pack(anchor='w',pady=(4,8))
         holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
@@ -1719,13 +1719,13 @@ class App(StudioUI):
         def recognize():
             metadata={k:v.get().strip() for k,v in variables.items()}
             parsed=parse_new_song(metadata,t.get('1.0','end-1c'))
-            self.edit_song(parsed,w)
+            self.edit_song(parsed,w,assign_row=assign_row)
         footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(footer,text='Erkennen und prüfen',style='Accent.TButton',command=lambda:self.guarded(recognize)).pack(side='right')
         title_entry.focus_set()
 
-    def edit_song(self,s,parent):
+    def edit_song(self,s,parent,assign_row=None):
         from editing_tools import validate_song
         w=self.dialog_window('Lied prüfen und korrigieren','Kontrolliere Text, Metadaten und Reihenfolge vor dem Speichern.',(960,740),parent=parent)
         w.minsize(720,550)
@@ -1748,6 +1748,8 @@ class App(StudioUI):
             x['metadata'].update(metadata)
             sequence=[a.strip() for a in order.get().split(',') if a.strip()]
             x=validate_song(s,x['metadata'],x['sections'],sequence,section_key)
+            if assign_row is not None:
+                self.save_assigned_choice(assign_row,x,w,lambda:(w.destroy(),parent.destroy()));return
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             title=x['metadata']['Title']
             self.store(x,overwrite=True)
@@ -1757,7 +1759,7 @@ class App(StudioUI):
             mb.showinfo('Lied erfolgreich gespeichert',f'„{title}“ wurde in der Liedbibliothek gespeichert und zum Ablaufplan hinzugefügt.',parent=self.r)
         footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
-        ttk.Button(footer,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
+        ttk.Button(footer,text='Speichern & zuordnen' if assign_row is not None else 'Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
 
     def retry_missing_song(self,row):
         import copy

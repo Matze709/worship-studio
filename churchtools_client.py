@@ -61,7 +61,10 @@ class ChurchTools:
                 if str(file.get('type','')).casefold() in ('link','url'):continue
                 url=file.get('fileUrl') or file.get('url') or file.get('downloadUrl')
                 names=[str(file.get(k) or '') for k in ('filename','fileName','name')]
-                if isinstance(url,str):names.append(urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit('/',1)[-1]))
+                if isinstance(url,str):
+                    parsed=urllib.parse.urlsplit(url)
+                    names.append(urllib.parse.unquote(parsed.path.rsplit('/',1)[-1]))
+                    names.extend(urllib.parse.parse_qs(parsed.query).get('filename',[]))
                 name=next((n for n in names if n.lower().endswith('.sng')),None)
                 if name and isinstance(url,str) and url and url not in seen:
                     origin=urllib.parse.urlsplit(self.base)
@@ -500,7 +503,7 @@ def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),
             sid=item.get('songId') or song.get('songId') or song.get('id')
             row['churchtools_song']=True
             if sid:row['churchtools_song_id']=sid
-            if sid and aid:row['churchtools_origin']={'song_id':sid,'arrangement_id':aid}
+            if sid:row['churchtools_origin']={'song_id':sid,'arrangement_id':aid}
             if not parsed:row['warning']='Lied aus ChurchTools noch nicht zugeordnet'
         elif title.casefold().startswith('bibel:'):
             row={'kind':'bible_reference','title':title,'reference':title.split(':',1)[1].strip()}

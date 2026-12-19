@@ -47,3 +47,39 @@ class ChurchToolsWritebackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.upload') as upload:
             with self.assertRaisesRegex(ValueError,'Instanz'):replace_song_file(self.client,dict(self.origin,base='https://other.church.tools/api'),self.original,self.edited,temp)
             upload.assert_not_called()
+
+    def test_create_missing_sng_and_verify_without_delete(self):
+        from churchtools_writeback import save_song_file
+        origin={'base':self.origin['base'],'song_id':7,'arrangement_id':9}
+        new=(11,'Test.sng','/new')
+        with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',side_effect=[[],[new],[new]]),patch('churchtools_writeback.download',return_value=self.new),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:
+            result=save_song_file(self.client,origin,self.edited,temp,assignment=True)
+            self.assertEqual(result['file_id'],11);self.assertEqual(result['sha256'],digest(self.new))
+            upload.assert_called_once_with(self.client,9,'Test.sng',self.new)
+            request.assert_not_called()
+
+    def test_assign_replaces_invalid_sng_after_backup(self):
+        from churchtools_writeback import save_song_file
+        from pathlib import Path
+        origin={'base':self.origin['base'],'song_id':7,'arrangement_id':9}
+        old=(10,'Test.sng','/old');new=(11,'Test.sng','/new')
+        with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',side_effect=[[old],[old,new],[new]]),patch('churchtools_writeback.download',side_effect=lambda c,u,*a:b'invalid' if u=='/old' else self.new),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:
+            result=save_song_file(self.client,origin,self.edited,temp,assignment=True)
+            self.assertEqual(result['file_id'],11)
+            self.assertEqual(next(Path(temp).glob('*.sng')).read_bytes(),b'invalid')
+            request.assert_called_once_with(self.client,'/files/10','DELETE')
+
+    def test_write_request_establishes_session_before_multipart_post(self):
+        import io
+        from churchtools_writeback import upload
+        self.client.token='test-token'
+        opener=Mock();opener.open.side_effect=[io.BytesIO(b'{}'),io.BytesIO(b'{}')]
+        with patch('urllib.request.build_opener',return_value=opener) as factory:
+            upload(self.client,9,'Test.sng',self.new)
+        requests=[c.args[0] for c in opener.open.call_args_list]
+        self.assertEqual([r.get_method() for r in requests],['GET','POST'])
+        self.assertTrue(requests[0].full_url.endswith('/whoami?with_session=true'))
+        self.assertTrue(requests[1].full_url.endswith('/files/song_arrangement/9'))
+        self.assertIn(b'name="files[]"',requests[1].data)
+        from urllib.request import HTTPCookieProcessor
+        self.assertTrue(any(isinstance(h,HTTPCookieProcessor) for h in factory.call_args.args))

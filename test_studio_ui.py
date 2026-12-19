@@ -25,19 +25,44 @@ class StudioFeatures(unittest.TestCase):
                 self.assertIn('Bildregie konfigurieren …',labels)
             if row['kind']=='song' and not row.get('song'):
                 self.assertNotIn('Fehlende .sng-Datei zuordnen …',labels)
-                next(fn for _,label,fn in items if label=='Lied aus Bibliothek zuordnen …')()
+                self.assertNotIn('Im Liederordner suchen',labels)
+                self.assertNotIn('Lied aus Bibliothek zuordnen …',labels)
+                next(fn for _,label,fn in items if label=='Lied zuordnen / neu erstellen …')()
                 a.assign_song.assert_called_once_with(row)
 
-    def test_assign_song_opens_library_for_exact_position(self):
+    def test_assignment_save_choice_local_or_cancel_preserves_original_target(self):
         from editing_tools import EditingTools
-        row={'kind':'song','song':None,'title':'Fehlt'}
-        a=Mock();a.rows=[row]
-        with patch('tkinter.filedialog.askopenfilename') as picker:
-            EditingTools.assign_song(a,row)
-            a.library.assert_called_once_with(assign_row=row);picker.assert_not_called()
-        with patch('editing_tools.mb.showwarning'):
+        row={'kind':'song','song':None,'title':'Fehlt','churchtools_origin':{'base':'https://example.church.tools/api','song_id':1,'arrangement_id':2}}
+        item={'metadata':{'Title':'Richtig'},'sections':[{'label':'Vers 1','text':'Text'}],'order':['Vers 1']}
+        a=Mock();a.rows=[row];a.db.execute.return_value.fetchone.return_value=None
+        done=Mock()
+        with patch('editing_tools.mb.askyesnocancel',return_value=None):
+            EditingTools.save_assigned_choice(a,row,item,a.r,done)
+        a.store.assert_not_called();a.replace_assigned_song.assert_not_called();done.assert_not_called()
+        with patch('editing_tools.mb.askyesnocancel',return_value=False):
+            EditingTools.save_assigned_choice(a,row,item,a.r,done)
+        saved=a.replace_assigned_song.call_args.args[2]
+        self.assertEqual(saved['churchtools_origin'],row['churchtools_origin'])
+        self.assertTrue(saved['churchtools_pending']);done.assert_called_once()
+        a.store.assert_called_once()
+        with patch('editing_tools.mb.showwarning') as warning:
             EditingTools.assign_song(a,dict(row))
-        a.library.assert_called_once()
+        warning.assert_called_once()
+    def test_native_assignment_dialog_local_or_new(self):
+        from editing_tools import EditingTools
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            row={'kind':'song','song':None,'title':'Fehlt'}
+            a=Mock();a.r=root;a.rows=[row];a.cfg={};a.dialog_window.side_effect=lambda *args,**kw:tk.Toplevel(root)
+            EditingTools.assign_song(a,row)
+            w=root.winfo_children()[-1];frame=w.winfo_children()[0]
+            buttons={x.cget('text'):x for x in frame.winfo_children() if isinstance(x,app.ttk.Button)}
+            with patch('tkinter.filedialog.askopenfilename',return_value='') as picker:
+                buttons['Lokal suchen …'].invoke();picker.assert_called_once()
+            a.save_assigned_choice.assert_not_called()
+            buttons['Neues Lied anlegen …'].invoke();a.new.assert_called_once_with(assign_row=row)
+        finally:root.destroy()
 
     def test_assignment_replaces_exact_row_keeps_routing_and_correct_origin(self):
         from editing_tools import EditingTools
