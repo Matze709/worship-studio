@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.16 – macOS Direktveröffentlichung"
+run-name: "Worship Studio 0.17.17 – macOS Direktveröffentlichung"
 on:
   push:
     branches: [release/0.17.16-macos]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '975004eac6d485a29a92db8646f7d9b2117320f4'
+    if: github.event.before == 'e8706fc505c0b840c4b08345ada4d924cd71bb98'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,11 +22,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.16-macos-preview
+          tag=v0.17.17-macos-preview
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.16 – macOS Preview" --notes "Testversion für Apple Silicon und Intel. Neuer gestaltbarer Countdown mit Hintergrundbild, Bibel-Assistent mit lokaler Spracherkennung (optionaler separater Modell-Download), überarbeitete Wochenplan- und Geburtstagsvorlagen, flüssigere Live-Kamera, kompaktere Bibelübersetzungsauswahl und einheitliche vereinfachte Liedvorschau. Physische Hardware-Abnahme noch ausstehend."
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.17 – macOS Preview" --notes "Korrektur des Bibel-Assistenten: PyInstaller-Worker-Start, Mikrofonfreigabe, Live-Pegel, erkannter Text und Fehlermeldungen. Physische Mikrofon-Abnahme noch ausstehend."
           fi
   mac:
     needs: [prepare-release]
@@ -71,7 +71,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string Lokale Spracherkennung fuer Bibelstellen' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien lokal importieren' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.16' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.17' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -80,7 +80,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.16-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.17-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -95,8 +95,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          tag=v0.17.16-macos-preview
-          DMG="release/Worship-Studio-0.17.16-macOS-${ARCH}.dmg"
+          tag=v0.17.17-macos-preview
+          DMG="release/Worship-Studio-0.17.17-macOS-${ARCH}.dmg"
           test -s "$DMG"
           gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           for attempt in 1 2 3; do
@@ -119,7 +119,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.16-macos-preview
-          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.16-macOS-arm64.dmg","Worship-Studio-0.17.16-macOS-x86_64.dmg"])' | grep -qx true
+          tag=v0.17.17-macos-preview
+          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.17-macOS-arm64.dmg","Worship-Studio-0.17.17-macOS-x86_64.dmg"])' | grep -qx true
           gh release edit "$tag" --draft=false --prerelease
           gh release view "$tag" --json isDraft,url,assets
