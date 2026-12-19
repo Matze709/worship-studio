@@ -1,5 +1,7 @@
 """Non-modal Bible assistant. Recognition never changes the live output."""
 import datetime as dt
+import re
+from difflib import SequenceMatcher
 import queue
 import threading
 import time
@@ -38,20 +40,27 @@ class SpeechBibleTools:
                 mb.showinfo('Bibel-Assistent','Die vorherige Spracherkennung wird noch beendet. Bitte kurz warten.',parent=self.r);return
         self.speech_bible_controller=SpeechBibleDialog(self)
 
+    def speech_song_dialog(self):
+        existing=getattr(self,'speech_bible_controller',None)
+        if existing is not None and (not existing.closed or existing.busy()):
+            mb.showinfo('KI-Liedassistent','Bitte zuerst den anderen Sprachassistenten schließen.',parent=self.r);return
+        self.speech_bible_controller=SpeechBibleDialog(self,lyrics=True)
+
     def stop_speech_bible(self):
         existing=getattr(self,'speech_bible_controller',None)
         if existing is not None:existing.close()
 
 
 class SpeechBibleDialog:
-    def __init__(self,app):
+    def __init__(self,app,lyrics=False):
+        self.lyrics=lyrics;self.candidate=None;self.last_context=None;self.last_change=0;self.last_text='';self.pending=None
         self.app=app;self.closed=False;self.session=None
         self.download_thread=None;self.download_stop=threading.Event()
         self.device_thread=None;self.events=queue.SimpleQueue()
         self.path=model_directory(app.data_home);self.devices=[];self.last_seen={}
         self.history={};self.counter=0;self.job=None;self.session_error=False
-        self.window=app.dialog_window('Bibel-Assistent',
-            'Erkennt gesprochene Bibelstellen auf Deutsch. Nur du entscheidest, was live angezeigt wird.',(800,810))
+        self.window=app.dialog_window('KI-Liedassistent' if lyrics else 'Bibel-Assistent',
+            'Experimentelle lokale Gesangserkennung. Nur das aktuelle Live-Lied wird gesteuert.' if lyrics else 'Erkennt gesprochene Bibelstellen auf Deutsch. Nur du entscheidest, was live angezeigt wird.',(800,810))
         w=self.window;w.minsize(660,660)
         w.protocol('WM_DELETE_WINDOW',self.close)
         w.bind('<Escape>',lambda e:(self.close(),'break')[1])
@@ -91,6 +100,19 @@ class SpeechBibleDialog:
                                 bg=app.ui_palette['raised'],fg=app.ui_palette['ink'],relief='flat',padx=8,pady=5)
         self.transcript.pack(fill='x',pady=(3,6))
         self.set_transcript('')
+        if lyrics:
+            self.mode=tk.StringVar(master=w,value='Manuell')
+            self.sensitivity=tk.DoubleVar(master=w,value=.85)
+            self.suggestion=tk.StringVar(master=w,value='Kein Vorschlag')
+            ttk.Label(f,text='Betriebsart').pack(anchor='w')
+            ttk.Combobox(f,textvariable=self.mode,values=('Manuell','KI-Assistent','Vollautomatik'),state='readonly').pack(fill='x')
+            ttk.Label(f,text='Mindestübereinstimmung (höher = vorsichtiger)').pack(anchor='w')
+            ttk.Scale(f,from_=.75,to=.98,variable=self.sensitivity).pack(fill='x')
+            ttk.Label(f,textvariable=self.suggestion,wraplength=600).pack(fill='x',pady=8)
+            ttk.Button(f,text='Vorgeschlagene Folie live senden',command=self.apply_song).pack(anchor='w')
+            ttk.Button(f,text='Pause / Manuell',command=lambda:self.mode.set('Manuell')).pack(anchor='w')
+            ttk.Button(f,text='Schließen',command=self.close).pack(anchor='e')
+            self.update_controls();self.scan_devices();self.poll();return
         # Suggestions remain in this window only, no automatic plan changes.
         ttk.Label(f,text='ERKANNTE BIBELSTELLEN',style='DialogSection.TLabel').pack(anchor='w',pady=(3,4))
         frame=ttk.Frame(f);frame.pack(fill='both',expand=True)
@@ -171,7 +193,7 @@ class SpeechBibleDialog:
         i=self.device_box.current()
         if not 0<=i<len(self.devices):return
         self.session_error=False;self.set_transcript('');self.level.configure(value=0);self.level_text.set('Warte auf Audio …')
-        self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),ReferenceDetector(self.app.bible_books))
+        self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),(type('NoReferences',(),{'detect':lambda self,text: []})() if self.lyrics else ReferenceDetector(self.app.bible_books)))
         self.status.set('Spracherkennung startet …');self.session.start();self.update_controls()
 
     def stop(self):
@@ -283,13 +305,59 @@ class SpeechBibleDialog:
                     kind,value=self.session.events.get_nowait()
                     if kind=='reference' and not self.session.stop_event.is_set():self.add_reference(value)
                     elif kind=='status' and not self.session.stop_event.is_set():self.status.set(value)
-                    elif kind=='transcript' and not self.session.stop_event.is_set():self.set_transcript(value)
+                    elif kind=='transcript' and not self.session.stop_event.is_set():
+                        self.set_transcript(value)
+                        if self.lyrics:self.match_song(value)
                     elif kind=='error':self.session_error=True;self.status.set(value)
                     elif kind=='done':
                         if not self.session_error:self.status.set('Spracherkennung aus')
                         self.set_transcript('')
             except queue.Empty:pass
         self.update_meter();self.update_controls();self.job=self.window.after(200,self.poll)
+
+    def song_context(self):
+        app=self.app;i=app.idx()
+        if i is None or not getattr(app,'song_live_ids',[]):return None
+        row=app.rows[i];index=app.parts.live_index
+        if row.get('kind')!='song' or app.parts.live_row is not row or index is None or app.parts.curselection()!=(index,):return None
+        return (id(row),index,tuple(app.slides))
+
+    def match_song(self,text):
+        context=self.song_context();now=time.monotonic()
+        if context!=self.last_context:
+            self.last_context=context;self.last_change=now;self.candidate=None;self.pending=None;self.last_text=text
+            self.suggestion.set('Warte auf eindeutigen Gesang …');return
+        if not context or self.mode.get()=='Manuell' or now-self.last_change<5:return
+        words=lambda t:re.findall(r'[^\\W_]+',t.casefold())
+        heard=words(text)
+        if len(heard)<5 or text==self.last_text:return
+        self.last_text=text
+        scores=[]
+        for i,(head,body) in enumerate(context[2]):
+            target=words(body);score=0.
+            for n in range(5,min(12,len(heard),len(target))+1):
+                tail=heard[-n:]
+                for j in range(len(target)-n+1):
+                    score=max(score,SequenceMatcher(None,tail,target[j:j+n],autojunk=False).ratio())
+            scores.append((score,i))
+        scores.sort(reverse=True)
+        if not scores:return
+        score,i=scores[0]
+        if i==context[1] or score<self.sensitivity.get() or (len(scores)>1 and score-scores[1][0]<.12):
+            self.candidate=None;self.pending=None;self.suggestion.set('Keine eindeutige andere Folie');return
+        if self.candidate!=i:
+            self.candidate=i;self.pending=None;return
+        self.pending=(context,i);self.suggestion.set(f'Folie {i+1}: {context[2][i][0]} ({score:.0%} Textübereinstimmung)')
+        if self.mode.get()=='Vollautomatik':self.apply_song()
+
+    def apply_song(self):
+        if not self.pending or self.mode.get()=='Manuell' or not self.session or self.session.stop_event.is_set():return
+        context,i=self.pending;self.pending=None
+        if context!=self.song_context():return
+        app=self.app
+        app.parts.selection_clear(0,'end');app.parts.selection_set(i);app.parts.see(i)
+        app.preview_slide();app.go()
+        self.last_change=time.monotonic();self.candidate=None
 
     def destroyed(self,event):
         if event.widget is self.window:self.shutdown()
