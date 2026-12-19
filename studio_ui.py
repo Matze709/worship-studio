@@ -389,7 +389,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.inline_note_editor=InlineNoteEditor(work,self)
 
         # Keep the actual output visually distinct from the operator workspace.
-        monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=2);monitor.grid_rowconfigure(4,weight=1)
+        monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=1,uniform='monitor');monitor.grid_rowconfigure(4,weight=1,uniform='monitor')
         self.live_monitor_title=tk.StringVar(value='Live · '+self.output_name(self.monitor_output))
         tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=0,column=0,sticky='w',pady=(0,10))
         self.live_frame=tk.Frame(monitor,bg=p['edge'],padx=3,pady=3);self.live_frame.grid(row=1,column=0,sticky='nsew')
@@ -411,8 +411,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.media_volume=tk.DoubleVar(master=self.r,value=1.0)
         ttk.Scale(volume,from_=0,to=1,variable=self.media_volume,command=self.set_media_volume).pack(side='left',fill='x',expand=True,padx=4)
         self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
-        tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).grid(row=3,column=0,sticky='w',pady=(0,5))
-        self.preview_frame=tk.Frame(monitor,bg=PANEL);self.preview_frame.grid(row=4,column=0,sticky='nsew')
+        tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',13,'bold')).grid(row=3,column=0,sticky='w',pady=(6,8))
+        self.preview_frame=tk.Frame(monitor,bg=PANEL,padx=3,pady=3);self.preview_frame.grid(row=4,column=0,sticky='nsew')
         self.preview=SlideSurface(self.preview_frame,preview=True,width=240,height=95);self.preview.pack(fill='both',expand=True);self.preview.clear('Vorschau')
         self.direction_panels={}
         self.direction_format_text={}
@@ -430,19 +430,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             surface=SlideSurface(panel,preview=True,width=120,height=75);surface.pack(fill='both',expand=True);surface.clear()
             self.direction_panels[key]=(panel,surface)
         self.direction_live=False
-        control=tk.Frame(monitor,bg=PANEL);control.grid(row=5,column=0,sticky='ew',pady=(10,0))
-        tk.Label(control,text='AUSGABEN',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
-        opts=tk.Frame(control,bg=PANEL);opts.pack(fill='x',pady=(4,3))
+        # Routing is edited in the plan context menu; keep only a quiet status.
         self.output_summary=tk.StringVar(value='Position auswählen')
-        tk.Label(opts,textvariable=self.output_summary,bg=PANEL,fg=INK,wraplength=220,justify='left').pack(anchor='w')
-        def choose_outputs():
-            i=self.idx()
-            if i is not None:self.output_picker(self.rows[i])
-        Action(opts,'Anzeige auf …',choose_outputs,p,height=30).pack(anchor='w',pady=(4,0))
-        for label,var,values in [('Überschrift',self.override,['Standard','Ein','Aus']),('Design',self.theme,list(self.theme_names)+['Eigenes'])]:
-            line=tk.Frame(control,bg=PANEL);line.pack(fill='x',pady=(5,0))
-            tk.Label(line,text=label,bg=PANEL,fg=MUTED).pack(side='left')
-            c=ttk.Combobox(line,textvariable=var,values=values,width=11,state='readonly');c.pack(side='right');c.bind('<<ComboboxSelected>>',lambda e:self.route())
+        tk.Label(monitor,textvariable=self.output_summary,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9),anchor='w',justify='left',wraplength=240).grid(row=5,column=0,sticky='ew',pady=(8,0))
 
         # Persistent transport bar: only the three important live actions.
         transport=tk.Frame(root,bg=PANEL,padx=12,pady=9);transport.grid(row=3,column=0,sticky='ew',pady=(12,0))
