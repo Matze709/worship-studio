@@ -24,7 +24,7 @@ from native_powerpoint import native_slides
 from native_powerpoint_ui import NativePowerPointUI
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
-from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
+from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
 from countdown_layout import countdown_layout, countdown_image
@@ -2177,6 +2177,27 @@ class App(NativePowerPointUI, StudioUI):
             self.prefs();self.bible_editor_row=None;self.refresh(self.idx())
             self.status.set('Bibelübersetzung umbenannt: '+new)
         ttk.Button(f,text='Ausgewählte Übersetzung umbenennen …',command=lambda:self.guarded(rename)).pack(anchor='w',pady=(0,8))
+        def remove():
+            name=choice.get()
+            if name not in installed_versions(self.db):return
+            def uses_module(rows):
+                for row in rows:
+                    if row.get('kind')=='bible_reference':
+                        for part in row.get('reference','').split(';'):
+                            initial=bible_initial(part,self.version.get())
+                            if initial and resolve_version(self.db,initial[4])==name:return True
+                    if row.get('kind')=='combination' and uses_module([row[k] for k in ('visual','content') if isinstance(row.get(k),dict)]):return True
+                return False
+            if uses_module(self.rows) or uses_module(self.undo_rows or []):
+                mb.showwarning('Übersetzung wird verwendet','Diese Übersetzung wird im aktuellen Ablauf oder dessen Rückgängig-Stand verwendet. Bitte zuerst die betroffenen Bibelstellen ändern oder einen anderen Ablauf öffnen.',parent=w)
+                return
+            if not mb.askyesno('Bibelübersetzung löschen',f'Möchtest du die Bibelübersetzung „{name}“ wirklich löschen?\\n\\nDie lokal gespeicherten Verse werden entfernt. Gespeicherte Abläufe mit dieser Übersetzung benötigen einen erneuten Import.',parent=w,default='no'):return
+            delete_translation(self.db,name)
+            self.version.set(default_version(self.db,self.version.get()))
+            c.configure(values=installed_versions(self.db));choice.set(self.version.get());details()
+            self.prefs();self.bible_editor_row=None;self.refresh(self.idx())
+            self.status.set('Bibelübersetzung gelöscht: '+name)
+        ttk.Button(f,text='Ausgewählte Übersetzung löschen …',command=lambda:self.guarded(remove)).pack(anchor='w',pady=(0,8))
         ttk.Separator(f).pack(fill='x',pady=8)
         ttk.Label(f,text='XML-IMPORT',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Label(f,text='Zefania-XML und XML mit book/chapter/verse werden unterstützt. Verwende nur Übersetzungen, für die du die erforderlichen Nutzungsrechte hast.',style='DialogMuted.TLabel',wraplength=610).pack(anchor='w',pady=(6,12))
