@@ -213,6 +213,7 @@ class SongRoutingTests(unittest.TestCase):
             sections=[{'label':f'Vers {i}','text':'Text' if i!=2 else 'Text\n--\nFortsetzung'}
                       for i in range(1,5)]
             row={'kind':'song','title':'Lied','song':{'sections':sections,'order':[part['label'] for part in sections]},
+                 'song_max_lines':1,
                  'image_direction':{'0':'/old/assignment.png','2':'/hidden/page.png','4':'/later/assignment.png'}}
             original=copy.deepcopy(row)
             a.rows=[row];a.idx.return_value=0;a.r=root
