@@ -79,6 +79,17 @@ def request(client,path,method,data=None,content_type=None):
     try:
         with opener.open(session,timeout=15) as response:
             if len(response.read(1024*1024+1))>1024*1024:raise ValueError('ChurchTools-Sitzungsantwort zu groß.')
+        if content_type and content_type.startswith('multipart/form-data'):
+            # ChurchTools form uploads may require CSRF protection even with a login token.
+            csrf_req=urllib.request.Request(client.base+'/csrf',headers=headers)
+            with opener.open(csrf_req,timeout=15) as response:
+                raw=response.read(65536+1)
+            if len(raw)>65536:raise ValueError('ChurchTools-CSRF-Antwort zu groß.')
+            token=json.loads(raw).get('data')
+            if isinstance(token,dict):token=token.get('token') or token.get('csrfToken')
+            if not isinstance(token,str) or not token.strip() or any(c in token for c in ('\r','\n')):
+                raise ValueError('ChurchTools lieferte keinen gültigen CSRF-Token.')
+            headers['CSRF-Token']=token
         if content_type:headers['Content-Type']=content_type
         req=urllib.request.Request(client.base+path,data=data,headers=headers,method=method)
         with opener.open(req,timeout=30) as response:
