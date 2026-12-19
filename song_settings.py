@@ -11,7 +11,7 @@ from output_layouts import next_slide_layout, next_slide_payload
 DEFAULT_SONG_STYLE = {
     'title': 'never', 'section': 'inherit', 'font': '', 'size': 0, 'text_color': '',
     'header_size': 16, 'weight': 'normal', 'align': 'center',
-    'margin': 8.5, 'line_spacing': 100, 'fit': True,
+    'margin': 8.5, 'line_spacing': 100, 'fit': True, 'uniform_size': True,
     'shadow': False, 'outline': False, 'credits': 'never', 'credit_size': 14,
     'line_warning': 0,
 }
@@ -20,7 +20,7 @@ CHOICES = {'title': ('never','first','always'), 'section': ('inherit','on','off'
            'credits': ('never','first','last','always')}
 RANGES = {'size': (18,120), 'header_size': (8,60), 'margin': (3,24),
           'line_spacing': (100,180), 'credit_size': (8,36), 'line_warning': (0,6)}
-BOOLS = ('fit','shadow','outline')
+BOOLS = ('fit','shadow','outline','uniform_size')
 
 def _number(value,low,high,integer=True):
     if isinstance(value,bool):return None
@@ -136,7 +136,7 @@ def song_credits(row):
         if value:fields.append(label+value)
     return ' · '.join(fields)
 
-def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legacy_override,legacy_font,legacy_size):
+def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legacy_override,legacy_font,legacy_size,_group=True):
     """Same tuple for tiles, preparation and live. Embed immutable render settings
     in the footer dictionary, so a saved draft cannot mutate an active slide.
     No new fields are added to untouched legacy payloads.
@@ -160,6 +160,10 @@ def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legac
         footer={**(footer if isinstance(footer,dict) else {}),'song_style':render}
     if style['text_color']:
         footer={**(footer if isinstance(footer,dict) else {}),'song_text_color':style['text_color']}
+    if _group and style['fit'] and style['uniform_size'] and len(slides)>1:
+        group=tuple(song_payload(cfg,row,slides,i,h,t,bg,fg,output,legacy_header,
+            legacy_override,legacy_font,legacy_size,False) for i,(h,t) in enumerate(slides))
+        footer={**(footer if isinstance(footer,dict) else {}),'song_fit_group':group}
     return (' · '.join(heading),body,bg,style['text_color'] or fg,style['font'] or legacy_font,
             style['size'] or legacy_size,'song',footer)
 
