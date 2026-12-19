@@ -323,6 +323,52 @@ class StudioFeatures(unittest.TestCase):
             self.assertIn('Erster Testvers',view.get('1.0','end'))
         finally:
             db.close();root.destroy()
+    def test_embedded_bible_browser_navigation_and_verse_layout(self):
+        import sqlite3
+        from tkinter import ttk
+        from dialog_tools import DialogTools
+        from gui_test_tools import wait_for_surface
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        db=sqlite3.connect(':memory:')
+        try:
+            root.geometry('840x540')
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[
+                ('TEST',43,3,n,f'Testvers {n}') for n in range(1,21)]+[
+                ('TEST',43,4,1,'Anderes Kapitel'),('TEST',1,1,1,'Anderes Buch')])
+            a=DialogTools();a.r=root;a.db=db;a.ui_palette=palette('light');a.version=tk.StringVar(root,value='TEST')
+            a.bible_editor_initial=lambda ref:(43,3,16,16,'TEST')
+            parent=ttk.Frame(root);parent.pack(fill='both',expand=True)
+            a.bible_browser(app.BOOKS,row={'reference':'Johannes 3,16 (TEST)'},parent=parent)
+            def walk(widget):
+                for child in widget.winfo_children():
+                    yield child
+                    yield from walk(child)
+            widgets=list(walk(parent))
+            chapters=next(x for x in widgets if isinstance(x,ttk.Combobox) and x.get()=='3')
+            books=next(x for x in widgets if isinstance(x,tk.Listbox))
+            search=next(x for x in widgets if isinstance(x,ttk.Entry) and not isinstance(x,ttk.Combobox))
+            verses=next(x for x in widgets if isinstance(x,tk.Text))
+            wait_for_surface(root,verses)
+            self.assertLess(chapters.winfo_rootx(),verses.winfo_rootx())
+            self.assertLess(books.winfo_rootx(),verses.winfo_rootx())
+            self.assertLess(chapters.winfo_rooty(),search.winfo_rooty())
+            self.assertLess(search.winfo_rooty(),books.winfo_rooty())
+            self.assertGreater(verses.winfo_width(),books.winfo_width())
+            self.assertLess(verses.winfo_rooty(),books.winfo_rooty())
+            self.assertTrue(verses.tag_ranges('chosen'))
+            self.assertEqual(books.get(books.curselection()[0]),'Johannes')
+            chapters.set('4');chapters.event_generate('<<ComboboxSelected>>');root.update()
+            self.assertIn('Anderes Kapitel',verses.get('1.0','end'))
+            search.insert(0,'Johannes');root.update()
+            self.assertIn('Johannes',books.get(0,'end'))
+            root.geometry('620x420');root.update()
+            self.assertTrue(verses.winfo_ismapped())
+            self.assertGreater(verses.winfo_width(),books.winfo_width())
+            self.assertTrue(next(x for x in widgets if isinstance(x,ttk.Button) and x.cget('text')=='Übernehmen').winfo_ismapped())
+        finally:
+            db.close();root.destroy()
     def test_close_confirmation(self):
         a=Mock()
         a.close_pending=False
