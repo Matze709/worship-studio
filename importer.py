@@ -103,19 +103,15 @@ def normalize_song_sections(item):
     result['warnings']=[f'Unbekannter Abschnitt: {v}' for v in order if section_key(v) not in keys]
     return result
 
-def section_pages(text):
-    """A standalone -- is a hard slide break, not projected lyric text."""
-    pages=[];lines=[]
-    def flush():
-        while lines and not lines[-1].strip():lines.pop()
-        while lines and not lines[0].strip():lines.pop(0)
-        pages.extend('\n'.join(lines[i:i+6]) for i in range(0,len(lines),6))
-        lines.clear()
-    for line in text.splitlines():
-        if _SEPARATOR.fullmatch(line.strip()):flush()
-        else:lines.append(line)
-    flush()
-    return pages
+def section_pages(text, max_lines=0):
+    """Keep sections whole by default; ignore SNG slide separators in display."""
+    lines=[line for line in text.splitlines() if not _SEPARATOR.fullmatch(line.strip())]
+    while lines and not lines[-1].strip():lines.pop()
+    while lines and not lines[0].strip():lines.pop(0)
+    if not lines:return []
+    limit=max_lines if isinstance(max_lines,int) and max_lines>0 else len(lines)
+    return ['\n'.join(lines[i:i+limit]) for i in range(0,len(lines),limit)]
+
 
 def normalize_plan_songs(rows):
     for row in rows:
