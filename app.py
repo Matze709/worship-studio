@@ -491,9 +491,25 @@ class App(StudioUI):
                     attachments,warnings=result
                     if self.rows!=baseline and not mb.askyesno('Ablauf wurde geändert','Während des Imports wurde der Ablauf geändert. Trotzdem durch den ChurchTools-Ablauf ersetzen?',parent=w):
                         info.set('Import abgebrochen');return
+                    count=sum(bool(item.get('churchtools_attachment')) for item in attachments)
+                    from datetime import datetime
+                    try:
+                        event_date=datetime.fromisoformat(str(event.get('startDate','')).replace('Z','+00:00')).astimezone().date()
+                    except (ValueError,TypeError):
+                        event_date=None
+                    if event_date is not None and event_date.weekday()==6:
+                        from template_tools import default_template, template_row
+                        try:
+                            weekly=template_row(default_template('weekly',today=event_date,saved=self.cfg.get('templates',{}).get('weekly')))
+                            weekly['churchtools_attachment']=True
+                            if not attachments:
+                                attachments.append({'kind':'heading','title':'Event-Anhänge','project':False,'churchtools_attachment_group':True,
+                                                    'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
+                            attachments.append(weekly)
+                        except Exception as exc:
+                            warnings.append('Wochenplan konnte nicht hinzugefügt werden: '+str(exc))
                     rows.extend(attachments)
                     self.record_undo('ChurchTools-Ablauf importiert');self.rows=rows;self.refresh(0)
-                    count=max(0,len(attachments)-1)
                     self.status.set(f'ChurchTools-Ablauf lokal gespeichert · {count} Event-Anhänge')
                     if warnings:mb.showwarning('ChurchTools-Import','Nicht alle Dateien konnten übernommen werden:\n\n'+'\n'.join(warnings),parent=w)
                     w.destroy()
