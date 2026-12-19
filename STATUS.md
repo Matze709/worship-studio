@@ -1,3 +1,11 @@
+## Version 0.17.19 (macOS-Preview, Apple Silicon)
+
+- ChurchTools-Dateien aus dem ausgewählten Arrangement sind maßgeblich; keine automatische lokale Ersetzung beim Online-Import.
+- Gemeinsame, vorab bestätigte Download-Liste für Lieddateien und Event-Anhänge.
+- Bibelauswahl: Kapitel links, Bücher und Suche rechts.
+- Echte ChurchTools-Überschriften kompakt und farblich abgesetzt.
+- Lokale Regression: 189 bestanden, 25 übersprungen; macOS-Build führt die Tests erneut aus.
+
 # Worship Studio – interne Testversion
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
