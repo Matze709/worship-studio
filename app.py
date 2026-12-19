@@ -783,7 +783,7 @@ class App(StudioUI):
                 for key in s['order']:
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
-                    self.slides.extend((x['label'],page) for page in section_pages(x['text']))
+                    self.slides.extend((x['label'],page) for page in section_pages(x['text'],row.get('song_max_lines',0)))
             elif row['kind']=='song':raise ValueError(row.get('warning','Keine .sng-Lieddatei hinterlegt'))
             elif row['kind']=='heading':
                 if not row.get('project',False):
@@ -1018,7 +1018,7 @@ class App(StudioUI):
         for occurrence,key in enumerate(song['order'],1):
             part=parts.get(section_key(key))
             if not part:continue
-            count=len(section_pages(part['text']))
+            count=len(section_pages(part['text'],row.get('song_max_lines',0)))
             if not count:continue
             slot=str(index);index+=count;verse_ends[slot]=index
             v=tk.StringVar(master=w,value=row.get('image_direction',{}).get(slot,''))
