@@ -204,7 +204,9 @@ class StudioFeatures(unittest.TestCase):
                 self.assertNotEqual(active[0],colors[0])
                 self.assertEqual(active[1:3],colors[1:3])
                 self.assertEqual(active[3],p['accent'])
-            self.assertEqual(plan_row_colors(p,'song',error=True)[:3],(p['danger'],p['red'],p['red']))
+            for selected in (False,True):
+                self.assertEqual(plan_row_colors(p,'song',selected=selected,error=True),(p['danger'],p['red'],p['red'],p['red']))
+            self.assertEqual(plan_row_colors(p,'song',selected=False,error=False)[3],'')
             self.assertEqual(plan_row_colors(p,'combination')[0],p['combo'])
             self.assertIsNotNone(plan_row_colors(p,'bible_reference')[0])
             self.assertIsNotNone(plan_row_colors(p,'countdown')[0])
