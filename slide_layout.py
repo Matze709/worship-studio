@@ -148,6 +148,10 @@ def text_geometry(canvas,payload,width,height):
     weight=style.get('weight','normal')
     lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top),weight,
         style.get('line_spacing',100)/100,style.get('fit',True))
+    if kind=='song' and isinstance(footer,dict) and footer.get('song_fit_group'):
+        px=min(px,*(text_geometry(canvas,p,width,height)['px'] for p in footer['song_fit_group']))
+        lines,px,lineheight=fit_body(canvas,body,family,px,tw,max(1,bottom-top),weight,
+            style.get('line_spacing',100)/100,False)
     return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
                 foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
 
