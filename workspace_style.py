@@ -72,6 +72,15 @@ def ellipsis(text,font,width):
     while text and font.measure(text+'…')>width:text=text[:-1]
     return text+'…'
 
+def draw_song_error_label(canvas,x,y,max_width,font):
+    """Emphasize the missing/invalid SNG message, without coloring the title."""
+    pad=6
+    label=ellipsis('Lied · .sng fehlt / ungültig',font,max_width-2*pad)
+    if not label:return
+    right=x+font.measure(label)+2*pad
+    rounded(canvas,x,y-9,right,y+9,5,fill='#AE344B',outline='',tags=('song-error-label',))
+    canvas.create_text(x+pad,y,text=label,anchor='w',fill='#FFFFFF',font=font,tags=('song-error-label-text',))
+
 # Small, resolution-independent line icons for operator controls.
 def draw_toolbar_icon(canvas,name,x,y,color,size=18):
     scale=size/24
@@ -379,7 +388,9 @@ class PlanBrowser(tk.Frame):
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
-            if row.get('kind')=='song' and (row.get('image_direction') or row.get('image_direction_outputs')) and not error and not row.get('warning'):
+            if error:
+                draw_song_error_label(c,40+indent,y+37,max(0,w-68-indent),self.meta_font)
+            elif row.get('kind')=='song' and (row.get('image_direction') or row.get('image_direction_outputs')) and not row.get('warning'):
                 left=40+indent
                 c.create_text(left,y+37,text='Lied',anchor='w',fill=fg,font=self.meta_font)
                 left+=self.meta_font.measure('Lied')+12
@@ -402,7 +413,10 @@ class PlanBrowser(tk.Frame):
                         child_bg,child_fg,child_edge,child_outline=plan_row_colors(p,child.get('kind'),error=child_error)
                         rounded(c,left+10,cy+2,w-9,cy+self.child_height-3,6,fill=child_bg or p['panel'],outline=child_outline if child_error else '',width=2 if child_error else 1)
                         c.create_text(left+18,cy+14,text=ellipsis(position_label(self.app.rows,child,row),self.title_font,max(0,w-left-35)),anchor='w',fill=child_fg,font=self.title_font)
-                        c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=child_fg if child_bg else p['muted'],font=self.meta_font)
+                        if child_error:
+                            draw_song_error_label(c,left+18,cy+31,max(0,w-left-35),self.meta_font)
+                        else:
+                            c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=child_fg if child_bg else p['muted'],font=self.meta_font)
             for dx in (0,5):
                 for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
         external=getattr(self,'external_drop_slot',None)

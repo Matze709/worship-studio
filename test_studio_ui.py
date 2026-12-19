@@ -211,6 +211,21 @@ class StudioFeatures(unittest.TestCase):
             self.assertIsNotNone(plan_row_colors(p,'bible_reference')[0])
             self.assertIsNotNone(plan_row_colors(p,'countdown')[0])
             self.assertEqual(plan_row_colors(p,'note',selected=True)[0],p['raised'])
+    def test_missing_song_error_label_has_red_background_and_white_text(self):
+        from workspace_style import draw_song_error_label
+        canvas=Mock()
+        font=Mock();font.measure.side_effect=lambda text:len(text)*7
+        draw_song_error_label(canvas,40,37,240,font)
+        self.assertEqual(canvas.create_polygon.call_args.kwargs['fill'],'#AE344B')
+        self.assertEqual(canvas.create_text.call_args.kwargs['fill'],'#FFFFFF')
+        self.assertEqual(canvas.create_text.call_args.kwargs['text'],'Lied · .sng fehlt / ungültig')
+        canvas.reset_mock()
+        draw_song_error_label(canvas,40,37,75,font)
+        self.assertLessEqual(max(canvas.create_polygon.call_args.args[::2]),115)
+        self.assertTrue(canvas.create_text.call_args.kwargs['text'].endswith('…'))
+        canvas.reset_mock()
+        draw_song_error_label(canvas,40,37,5,font)
+        canvas.create_polygon.assert_not_called();canvas.create_text.assert_not_called()
     def test_event_attachment_heading_colors(self):
         from workspace_style import heading_colors
         for mode in ('light','dark'):
