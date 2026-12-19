@@ -407,6 +407,8 @@ def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),
             row={'kind':'bible_reference','title':title,'reference':title.split(':',1)[1].strip()}
         else:
             row={'kind':'heading','title':title,'project':False,'outputs':['Beamer'],'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56}
+        if row.get('kind') == 'heading':
+            row['churchtools_section'] = kind == 'header'
         rows.append(row)
         if book_aliases is None:continue
         seen={row['reference'].casefold()} if row.get('kind')=='bible_reference' else set()
