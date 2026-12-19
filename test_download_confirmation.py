@@ -165,4 +165,31 @@ class ConfirmationTests(unittest.TestCase):
             self.assertFalse(confirm.available())
         finally:root.destroy()
 
+
+    def test_batch_preflight_consent_and_no_get_on_cancel(self):
+        from download_confirmation import DownloadBatch
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            for approved in (False,True):
+                opener=Mock()
+                responses=[Response(**{'Content-Length':'1'}),Response(**{'Content-Length':'1'})]
+                if approved:responses.extend([Response(b'A',**{'Content-Length':'1'}),Response(b'B',**{'Content-Length':'1'})])
+                opener.open.side_effect=responses
+                def confirm(info):
+                    self.assertIsInstance(info,DownloadBatch)
+                    self.assertEqual([x.name for x in info.files],['A.sng','B.pdf'])
+                    self.assertEqual(methods(opener),['HEAD','HEAD'])
+                    return approved
+                client=ChurchTools(BASE,'token',confirm_download=Mock(side_effect=confirm))
+                a,b=Path(temp)/'a',Path(temp)/'b'
+                requests={'a':('/a',a,{'name':'A.sng'}),'b':('/b',b,{'name':'B.pdf'})}
+                with patch('urllib.request.build_opener',return_value=opener):
+                    if approved:
+                        self.assertEqual(client.download_batch(requests),{})
+                        self.assertEqual((a.read_bytes(),b.read_bytes()),(b'A',b'B'))
+                    else:
+                        with self.assertRaises(DownloadCancelled):client.download_batch(requests)
+                        self.assertFalse(a.exists());self.assertFalse(b.exists())
+                client.confirm_download.assert_called_once()
+
 if __name__=='__main__':unittest.main()

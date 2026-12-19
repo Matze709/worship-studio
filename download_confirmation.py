@@ -63,6 +63,16 @@ class DownloadInfo:
         if self.size is None:text+='\nMaximale Downloadgröße: '+human_size(self.limit)
         return text+'\n\nJetzt herunterladen?\nNein bricht ab, ohne die Datei zu laden.'
 
+@dataclass(frozen=True)
+class DownloadBatch:
+    files:tuple
+
+    def message(self):
+        lines=[f'{len(self.files)} Dateien aus ChurchTools herunterladen?']
+        for info in self.files:
+            lines.append(f'{clean(info.name)} – {human_size(info.size)} (max. {human_size(info.limit)})\n{clean(info.purpose)}\n{source_label(info.source)}'+(' → '+source_label(info.resolved_source) if info.resolved_source!=info.source else ''))
+        return '\n\n'.join(lines)
+
 class DownloadApprovalBroker:
     def __init__(self,root,ask=None):
         self.root=root;self.owner=threading.get_ident();self.ask=ask or self._ask
@@ -81,6 +91,29 @@ class DownloadApprovalBroker:
     @staticmethod
     def _ask(parent,info):
         from tkinter import messagebox as mb
+        if isinstance(info,DownloadBatch):
+            import tkinter as tk
+            from tkinter import ttk
+            previous_grab=parent.grab_current()
+            dialog=tk.Toplevel(parent);dialog.title('ChurchTools-Downloads bestätigen')
+            dialog.transient(parent);dialog.geometry('720x480')
+            frame=ttk.Frame(dialog,padding=12);frame.pack(fill='both',expand=True)
+            ttk.Label(frame,text=f'{len(info.files)} Dateien herunterladen?').pack(anchor='w')
+            body=ttk.Frame(frame);body.pack(fill='both',expand=True,pady=8)
+            listing=tk.Text(body,wrap='word',height=12)
+            scroll=ttk.Scrollbar(body,command=listing.yview)
+            listing.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y')
+            listing.pack(side='left',fill='both',expand=True)
+            listing.insert('1.0',info.message());listing.configure(state='disabled')
+            answer=[]
+            def accept():
+                answer.append(True);dialog.destroy()
+            ttk.Button(frame,text='Alle herunterladen',command=accept).pack(side='right')
+            cancel=ttk.Button(frame,text='Abbrechen',command=dialog.destroy);cancel.pack(side='right',padx=8)
+            dialog.bind('<Escape>',lambda e:dialog.destroy());dialog.grab_set();cancel.focus_set()
+            parent.wait_window(dialog)
+            if previous_grab is not None and previous_grab.winfo_exists():previous_grab.grab_set()
+            return bool(answer)
         return mb.askyesno('Download bestätigen',info.message(),parent=parent,default=mb.NO,icon=mb.QUESTION)
 
     def for_parent(self,parent):

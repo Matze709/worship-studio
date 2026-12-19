@@ -4,7 +4,7 @@ import ssl
 import urllib.request
 import urllib.parse
 import certifi
-from download_confirmation import DownloadInfo, DownloadCancelled, byte_count, metadata_size
+from download_confirmation import DownloadInfo, DownloadBatch, DownloadCancelled, byte_count, metadata_size
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -48,7 +48,7 @@ class ChurchTools:
             if last is not None and page>=int(last):return result
         raise ValueError('ChurchTools-Liederliste überschreitet das Seitenlimit.')
 
-    def song_files(self,item):
+    def song_files(self,item,arrangement_id=None):
         from urllib.error import HTTPError
         song_id=int(item['id'])
         files=[];seen=set();errors=[]
@@ -57,6 +57,7 @@ class ChurchTools:
             if not isinstance(entries,list):return
             for file in entries:
                 if not isinstance(file,dict):continue
+                if isinstance(file.get('file'),dict):file={**file,**file['file']}
                 if str(file.get('type','')).casefold() in ('link','url'):continue
                 url=file.get('fileUrl') or file.get('url') or file.get('downloadUrl')
                 names=[str(file.get(k) or '') for k in ('filename','fileName','name')]
@@ -80,7 +81,7 @@ class ChurchTools:
                     collect(obj.get(field),label,arrangement_id)
         # The catalog does not necessarily include arrangements. Fetch them
         # explicitly rather than relying on the optional generic song domain.
-        embedded(item,'Lied')
+        if arrangement_id is None:embedded(item,'Lied')
         arrangements={}
         def merge(items):
             if isinstance(items,dict):items=items.get('arrangements') or []
@@ -90,11 +91,15 @@ class ChurchTools:
                 identifier=int(entry['id'])
                 arrangements[identifier]={**arrangements.get(identifier,{}),**entry}
         merge(item.get('arrangements'))
+        if isinstance(item.get('arrangement'),dict):merge([item['arrangement']])
         merge(get_optional('/songs/'+str(song_id)+'/arrangements','Arrangements'))
         if not arrangements:
             detail=get_optional('/songs/'+str(song_id),'Lieddetails')
-            embedded(detail,'Lied')
+            if arrangement_id is None:embedded(detail,'Lied')
             if isinstance(detail,dict):merge(detail.get('arrangements'))
+        if arrangement_id is not None:
+            identifier=int(arrangement_id)
+            arrangements={identifier:arrangements.get(identifier,{})}
         for identifier,arrangement in arrangements.items():
             label=str(arrangement.get('name') or 'Arrangement')
             before=len(files)
@@ -106,7 +111,7 @@ class ChurchTools:
             # Generic file API is a compatibility fallback, not a prerequisite.
             if len(files)==before:
                 collect(get_optional('/files/song_arrangement/'+str(identifier),label+' Dateien'),label,identifier)
-        if not files:
+        if not files and arrangement_id is None:
             collect(get_optional('/files/song/'+str(song_id),'Lieddateien'),'Lied')
         if not files and errors:
             details=', '.join(dict.fromkeys(label+': HTTP '+str(code) for label,code in errors))
@@ -129,8 +134,8 @@ class ChurchTools:
                                purpose='ChurchTools-Ablauf importieren',allow_json=True)
             return json.loads(path.read_bytes())['data']
 
-    def agenda_with_sermon(self,event_id,event_name=None):
-        agenda=self.agenda(event_id,event_name)
+    def agenda_with_sermon(self,event_id,event_name=None,*,preview=False):
+        agenda=self.agenda_preview(event_id) if preview else self.agenda(event_id,event_name)
         try:
             groups=self.get('/servicegroups')
             if not isinstance(groups,list):raise ValueError('Ungültige Dienstgruppenliste.')
@@ -141,12 +146,40 @@ class ChurchTools:
             agenda['_sermon_warning']='Dienstgruppe „Predigt“ konnte nicht gelesen werden.'
         return agenda
 
+    def agenda_preview(self,event_id):
+        # Reading the selected event metadata discovers the attachment list.
+        return self.get('/events/'+str(int(event_id))+'/agenda')
+
     def event_files(self,event_id):
         files=self.get('/files/service/'+str(int(event_id)))
         if not isinstance(files,list):raise ValueError('Unerwartete Antwort für Event-Anhänge.')
         return files
 
     def download_file(self,url,destination,limit=50*1024*1024,*,name=None,purpose=None,size_hint=None,allow_json=False):
+        info,transfer=self._prepare_download(url,destination,limit,name=name,purpose=purpose,size_hint=size_hint,allow_json=allow_json)
+        if self.confirm_download(info) is not True:raise DownloadCancelled()
+        return transfer()
+
+    def download_batch(self,requests):
+        """Prepare every candidate before displaying one exclusive approval."""
+        prepared={};errors={};remaining=200*1024*1024
+        for key,(url,dest,options) in requests.items():
+            try:
+                info,transfer=self._prepare_download(url,dest,**options)
+                budget=info.size if info.size is not None else info.limit
+                if budget>remaining:raise ValueError('Gesamtlimit für Downloads erreicht.')
+                remaining-=budget;prepared[key]=(info,transfer)
+            except DownloadCancelled:raise
+            except Exception as exc:errors[key]=exc
+        if prepared:
+            if self.confirm_download(DownloadBatch(tuple(info for info,_ in prepared.values()))) is not True:raise DownloadCancelled()
+            for key,(_,transfer) in prepared.items():
+                try:transfer()
+                except DownloadCancelled:raise
+                except Exception as exc:errors[key]=exc
+        return errors
+
+    def _prepare_download(self,url,destination,limit=50*1024*1024,*,name=None,purpose=None,size_hint=None,allow_json=False):
         """Inspect headers only, obtain explicit user consent, then stream a local file.
         No caller (including automatic verification) can bypass this gate.
         """
@@ -222,8 +255,6 @@ class ChurchTools:
         if size is None:size=fallback
         if size is not None and size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
         info=DownloadInfo(name,purpose,target,resolved,size,limit,size_origin)
-        if confirm(info) is not True:raise DownloadCancelled()
-        if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
         allowed=min(limit,size) if size is not None else limit
         def transfer():
             if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
@@ -253,16 +284,18 @@ class ChurchTools:
                 return total
             finally:
                 if temporary is not None:temporary.unlink(missing_ok=True)
-        try:return transfer()
-        except HTTPError as exc:
-            if exc.code not in (401,403) or session:raise
-            exc.close()
-        except ValueError as exc:
-            if session or 'Anmelde- oder Fehlerseite' not in str(exc):raise
-        # Legacy authorization retry belongs to the same explicitly approved file.
-        if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
-        establish_session()
-        return transfer()
+        def approved_transfer():
+            try:return transfer()
+            except HTTPError as exc:
+                if exc.code not in (401,403) or session:raise
+                exc.close()
+            except ValueError as exc:
+                if session or 'Anmelde- oder Fehlerseite' not in str(exc):raise
+            # Legacy authorization retry belongs to the same explicitly approved file.
+            if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
+            establish_session()
+            return transfer()
+        return info,approved_transfer
 
 
 IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
@@ -280,16 +313,16 @@ def attachment_metadata(item):
     suffix=PurePosixPath(name).suffix.lower()
     if suffix not in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
         suffix=PurePosixPath(display).suffix.lower()
-    url=item.get('fileUrl') or item.get('url')
+    url=item.get('fileUrl') or item.get('downloadUrl') or item.get('url')
     if not isinstance(url,str) or not url:return None
     return display,suffix,url
 
-def import_event_attachments(client,event_id,data_home,import_image,import_presentation):
+def import_event_attachments(client,event_id,data_home,import_image,import_presentation,*,files=None,download=None):
     """Fetch supported uploads into local media; isolate per-file failures."""
     import tempfile
     from pathlib import Path
     rows=[];warnings=[];remaining=200*1024*1024
-    try:files=client.event_files(event_id)
+    try:files=client.event_files(event_id) if files is None else files
     except Exception:
         return rows,['Event-Anhänge konnten nicht abgerufen werden (Verbindung oder Berechtigung prüfen).']
     if len(files)>30:warnings.append('Nur die ersten 30 Anhänge werden geprüft.')
@@ -309,7 +342,7 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
             with tempfile.TemporaryDirectory(prefix='worship-ct-') as temp:
                 # The actual temporary name is independent of untrusted metadata.
                 source=Path(temp)/('Anhang'+suffix)
-                remaining-=client.download_file(url,source,limit=min(50*1024*1024,remaining),name=str(item.get('filename') or item.get('fileName') or name),purpose='Veranstaltungsanhang: '+name,size_hint=metadata_size(item))
+                remaining-=(download or client.download_file)(url,source,limit=min(50*1024*1024,remaining),name=str(item.get('filename') or item.get('fileName') or name),purpose='Veranstaltungsanhang: '+name,size_hint=metadata_size(item))
                 title=Path(name.replace(chr(92),'/')).stem or 'Event-Anhang'
                 if suffix in IMAGE_EXTENSIONS:
                     dest=import_image(source)
@@ -339,6 +372,70 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
         rows.insert(0,{'kind':'heading','title':'Event-Anhänge','project':False,'churchtools_attachment_group':True,
                        'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
     return rows,warnings
+
+
+def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,import_presentation):
+    """Use only the current ChurchTools files, never a local title match."""
+    import tempfile, shutil
+    from pathlib import Path
+    from importer import song
+    from churchtools_writeback import digest
+    warnings=[];requests={};song_rows={};attachments=[]
+    with tempfile.TemporaryDirectory(prefix='worship-ct-import-') as tmp:
+        def add(url,name,purpose,limit,size=None):
+            # One transfer even if the same song occurs twice.
+            if url not in requests:
+                requests[url]=(url,Path(tmp)/str(len(requests)),dict(name=name,purpose=purpose,limit=limit,size_hint=size))
+            return url
+        for row in rows:
+            if row.get('kind')!='song':continue
+            row['song']=None
+            origin=row.get('churchtools_origin') or {}
+            try:
+                sid=origin.get('song_id') or row.get('churchtools_song_id')
+                if not sid:raise ValueError('Lied-ID fehlt in ChurchTools.')
+                files=client.song_files({'id':sid},origin.get('arrangement_id'))
+                if not files:raise ValueError('Keine .sng-Datei im ChurchTools-Arrangement gefunden.')
+                if len(files)!=1:raise ValueError('Mehrere .sng-Dateien vorhanden – bitte in ChurchTools eindeutig zuordnen.')
+                label,url=files[0];meta=client.file_download_metadata.get(url,{})
+                key=add(url,meta.get('name') or label,'Lied: '+row['title'],4*1024*1024,meta.get('size'))
+                song_rows.setdefault(key,[]).append(row)
+            except Exception as exc:
+                row['warning']='ChurchTools: '+str(exc) if isinstance(exc,ValueError) else 'ChurchTools-Lieddatei nicht abrufbar.'
+                warnings.append(row['title']+': '+row['warning'])
+        if with_files:
+            try:attachments=client.event_files(event_id)
+            except Exception:warnings.append('Event-Anhänge konnten nicht abgerufen werden.')
+            for item in attachments[:30]:
+                try:meta=attachment_metadata(item)
+                except (TypeError,ValueError):continue
+                if not meta:continue
+                name,suffix,url=meta
+                if suffix in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
+                    add(url,str(item.get('filename') or item.get('fileName') or name),'Veranstaltungsanhang: '+name,50*1024*1024,metadata_size(item))
+        errors=client.download_batch(requests)
+        for key,linked_rows in song_rows.items():
+            for row in linked_rows:
+                try:
+                    if key in errors:raise errors[key]
+                    raw=requests[key][1].read_bytes();parsed=song(raw)
+                    if not any(sec.get('text','').strip() for sec in parsed.get('sections',[])):raise ValueError('Kein Liedtext in der .sng-Datei.')
+                    parsed['metadata'].setdefault('Title',row['title'])
+                    origin=getattr(client,'song_file_origins',{}).get((int(row.get('churchtools_song_id') or row['churchtools_origin']['song_id']),key))
+                    if origin:
+                        parsed['churchtools_origin']=dict(origin,sha256=digest(raw))
+                        row['churchtools_origin']=dict(parsed['churchtools_origin'])
+                    row['song']=parsed;row['resolved_source']='churchtools';row.pop('warning',None)
+                except Exception as exc:
+                    row['warning']='ChurchTools-Lieddatei konnte nicht geladen werden: '+(str(exc) if isinstance(exc,ValueError) else type(exc).__name__)
+                    warnings.append(row['title']+': '+row['warning'])
+        def downloaded(url,dest,limit,**kwargs):
+            if url in errors:raise errors[url]
+            source=requests[url][1];size=source.stat().st_size
+            if size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
+            shutil.copyfile(source,dest);return size
+        extra,attachment_warnings=import_event_attachments(client,event_id,data_home,import_image,import_presentation,files=attachments,download=downloaded)
+        return extra,warnings+attachment_warnings
 
 
 def sermon_references(note,book_aliases,versions):
@@ -399,8 +496,10 @@ def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),
             parsed=lookup(title)
             row={'kind':'song','title':title,'song':parsed}
             arrangement=item.get('arrangement') or song.get('arrangement') or {}
-            aid=item.get('arrangementId') or (arrangement.get('id') if isinstance(arrangement,dict) else None)
-            sid=song.get('id') or item.get('songId')
+            aid=item.get('arrangementId') or song.get('arrangementId') or (arrangement.get('id') if isinstance(arrangement,dict) else arrangement or None)
+            sid=item.get('songId') or song.get('songId') or song.get('id')
+            row['churchtools_song']=True
+            if sid:row['churchtools_song_id']=sid
             if sid and aid:row['churchtools_origin']={'song_id':sid,'arrangement_id':aid}
             if not parsed:row['warning']='Lied aus ChurchTools noch nicht zugeordnet'
         elif title.casefold().startswith('bibel:'):

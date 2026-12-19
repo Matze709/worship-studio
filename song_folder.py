@@ -74,7 +74,7 @@ def recover_missing_songs(db,folder,rows):
             add(titles,key,entry)
     count=0
     for row in rows:
-        if row.get('kind')!='song' or row.get('song'):continue
+        if row.get('kind')!='song' or row.get('song') or row.get('churchtools_song') or row.get('churchtools_origin'):continue
         filename=path_key(str(row.get('properties',{}).get('FileName','')))
         candidates=[]
         if filename.endswith('.sng'):

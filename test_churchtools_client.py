@@ -145,3 +145,36 @@ class ChurchToolsTests(unittest.TestCase):
         with patch.object(client,'agenda',return_value={'items':[]}),patch.object(client,'get',return_value=[{'id':7,'name':'Predigt'},{'id':8,'name':'Technik'}]) as get:
             self.assertEqual(client.agenda_with_sermon(42)['_sermon_group_ids'],['7'])
             get.assert_called_once_with('/servicegroups')
+
+    def test_import_uses_selected_arrangement_and_one_batch(self):
+        from unittest.mock import Mock,patch
+        from churchtools_client import import_agenda_files
+        from pathlib import Path
+        import tempfile
+        client=ChurchTools('https://example.church.tools','token')
+        rows=agenda_rows({'items':[
+            {'type':'song','song':{'songId':7,'name':'Lokaler Titel','arrangementId':9}},
+            {'type':'song','song':{'songId':7,'name':'Lokaler Titel','arrangementId':9}},
+            {'type':'song','song':{'songId':8,'name':'Fehlt','arrangementId':11}}]})
+        rows[0]['song']={'metadata':{'Title':'Veraltete lokale Kopie'}}
+        def get(path):
+            if path=='/songs/7/arrangements':
+                return [{'id':8,'files':[{'filename':'Alt.sng','fileUrl':'/alt'}]},
+                        {'id':9,'files':[{'filename':'Abweichender Dateiname.SNG','fileUrl':'/neu'}]}]
+            return []
+        def batch(requests):
+            self.assertEqual(set(requests),{'/neu','/bild'})
+            requests['/neu'][1].write_bytes(b'#Title=CT\n---\nVers 1\nAktueller Text')
+            requests['/bild'][1].write_bytes(b'image')
+            return {}
+        with tempfile.TemporaryDirectory() as tmp,patch.object(client,'get',side_effect=get),patch.object(client,'event_files',return_value=[{'filename':'Bild.png','fileUrl':'/bild'}]),patch.object(client,'download_batch',side_effect=batch) as download:
+            def image(src):
+                target=Path(tmp)/'bild.png';target.write_bytes(src.read_bytes());return target
+            extra,warnings=import_agenda_files(client,rows,1,True,tmp,image,None)
+            download.assert_called_once()
+            self.assertEqual(rows[0]['song']['sections'][0]['text'],'Aktueller Text')
+            self.assertEqual(rows[1]['song'],rows[0]['song'])
+            self.assertEqual(rows[0]['churchtools_origin']['arrangement_id'],9)
+            self.assertIsNone(rows[2]['song'])
+            self.assertTrue(warnings)
+            self.assertEqual(extra[1]['title'],'Bild')
