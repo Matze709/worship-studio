@@ -2,6 +2,9 @@
 from collections import deque
 from dataclasses import dataclass
 import hashlib
+import math
+import sys
+import time
 import os
 from pathlib import Path
 import queue
@@ -106,17 +109,49 @@ def audio_devices():
     default=sd.default.device[0]
     return result,int(default) if default is not None else -1
 
+MICROPHONE_HELP = ('Bitte unter macOS in Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon '
+                   'den Zugriff für Worship Studio erlauben und die App ggf. neu starten.')
+
+def check_microphone_permission(stop, status):
+    """Explicitly request macOS audio authorization only after Start was clicked."""
+    if sys.platform != 'darwin':return
+    from AVFoundation import (AVCaptureDevice, AVMediaTypeAudio,
+                              AVAuthorizationStatusAuthorized, AVAuthorizationStatusNotDetermined)
+    permission=AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)
+    if permission==AVAuthorizationStatusAuthorized:return
+    if permission!=AVAuthorizationStatusNotDetermined:raise PermissionError(MICROPHONE_HELP)
+    status('Warte auf Mikrofonfreigabe von macOS …')
+    finished=threading.Event();granted=[]
+    def completed(allowed):
+        granted.append(bool(allowed));finished.set()
+    AVCaptureDevice.requestAccessForMediaType_completionHandler_(AVMediaTypeAudio,completed)
+    while not finished.wait(.1):
+        if stop.is_set():raise SpeechCancelled()
+    if stop.is_set():raise SpeechCancelled()
+    if not granted[0]:raise PermissionError(MICROPHONE_HELP)
+
+
+def microphone_error(exc):
+    if isinstance(exc,PermissionError):return 'Audioquelle nicht verfügbar: '+str(exc)
+    help_text=MICROPHONE_HELP if sys.platform=='darwin' else 'Bitte Audioquelle, Eingangskanal und Mikrofonberechtigung prüfen.'
+    return 'Audioquelle nicht verfügbar: '+str(exc)+'\n'+help_text
+
+
 class AudioWindow:
     """Bounded rolling audio buffer; inference never queues stale windows."""
     def __init__(self,rate,seconds=9):
         self.rate=rate;self.limit=rate*seconds
         self.blocks=deque();self.size=0;self.end=0
-        self.lock=threading.Lock()
+        self.lock=threading.Lock();self.level=0.;self.updated_at=None
 
     def append(self,samples,discontinuity=False):
         # Called from PortAudio; short copy and bounded queue only.
+        import numpy as np
         samples=samples.copy()
+        rms=float(np.sqrt(np.mean(samples*samples))) if len(samples) else 0.
         with self.lock:
+            self.level=rms if math.isfinite(rms) else 0.
+            self.updated_at=time.monotonic()
             if discontinuity:self.blocks.clear();self.size=0
             self.end+=len(samples);self.blocks.append(samples);self.size+=len(samples)
             while self.size>self.limit:
@@ -124,6 +159,11 @@ class AudioWindow:
                 first=self.blocks[0]
                 if len(first)<=excess:self.size-=len(self.blocks.popleft())
                 else:self.blocks[0]=first[excess:];self.size-=excess
+
+    def meter(self):
+        with self.lock:
+            if self.updated_at is None or time.monotonic()-self.updated_at>1:return None
+            return max(-60.,min(0.,20*math.log10(max(self.level,.001))))
 
     def snapshot(self,last_end,minimum=4,hop=3):
         import numpy as np
@@ -152,7 +192,7 @@ class SpeechSession:
     """Capture and decoding run independently of one another and of Tk.
 
     Stopping closes the microphone promptly even if a decode is in progress.
-    The UI only receives canonical Bible references, not a sermon recording.
+    The UI receives only the current transcript and canonical references; no audio is persisted.
     """
     def __init__(self,path,device,channel,detector,model_factory=local_whisper):
         self.path=path;self.device=device;self.channel=channel;self.detector=detector
@@ -169,8 +209,14 @@ class SpeechSession:
     def _emit(self,kind,value=None):
         if not self.stop_event.is_set() or kind in ('error','done'):self.events.put((kind,value))
 
+    def meter(self):
+        return self.buffer.meter() if self.buffer is not None and not self.stop_event.is_set() else None
+
     def _capture(self):
         try:
+            check_microphone_permission(self.stop_event,lambda message:self._emit('status',message))
+            if self.stop_event.is_set():return
+            self._emit('status','Mikrofon wird geöffnet …')
             import sounddevice as sd
             info=sd.query_devices(self.device.index,'input')
             if info['name']!=self.device.name or int(info['hostapi'])!=self.device.hostapi:
@@ -189,11 +235,11 @@ class SpeechSession:
             with sd.InputStream(device=self.device.index,channels=self.channel,samplerate=rate,dtype='float32',
                                 blocksize=max(1,rate//10),callback=callback) as stream:
                 self.capture_ready.set()
-                self._emit('status','Hört zu · lokal · keine Aufnahme gespeichert')
                 while not self.stop_event.wait(.2):
                     if not stream.active:raise ValueError('Audioaufnahme wurde unterbrochen.')
+        except SpeechCancelled:pass
         except Exception as exc:
-            if not self.stop_event.is_set():self._emit('error','Audioquelle nicht verfügbar: '+str(exc))
+            if not self.stop_event.is_set():self._emit('error',microphone_error(exc))
             self.stop_event.set()
         finally:
             self.capture_ready.set()
@@ -202,12 +248,16 @@ class SpeechSession:
         capture=None
         try:
             import numpy as np
-            self._emit('status','Lokales Sprachmodell wird geladen …')
-            model=self.model_factory(self.path)
-            if self.stop_event.is_set():return
             capture=threading.Thread(target=self._capture,name='bible-speech-input',daemon=True);capture.start()
             while not self.capture_ready.wait(.1):
                 if self.stop_event.is_set():return
+            if self.stop_event.is_set():return
+            self._emit('status','Mikrofon aktiv · lokales Sprachmodell wird geladen …')
+            try:model=self.model_factory(self.path)
+            except Exception as exc:
+                raise RuntimeError('Whisper-Sprachmodell konnte nicht geladen werden. Modell und Installation prüfen: '+str(exc)) from exc
+            if self.stop_event.is_set():return
+            self._emit('status','Hört zu · lokal · keine Aufnahme gespeichert')
             end=0
             while not self.stop_event.wait(.15):
                 result=self.buffer.snapshot(end) if self.buffer is not None else None
@@ -215,14 +265,19 @@ class SpeechSession:
                 end,samples=result
                 if np.sqrt(np.mean(samples*samples))<.001:continue
                 audio=resample(samples,self.rate)
+                self._emit('status','Sprache wird ausgewertet …')
                 segments,_=model.transcribe(audio,language='de',beam_size=1,temperature=0,
                                              vad_filter=True,condition_on_previous_text=False,without_timestamps=True)
-                transcript=' '.join(s.text for s in segments)
+                transcript=' '.join(' '.join(s.text.split()) for s in segments).strip()
                 if self.stop_event.is_set():break
-                for ref in self.detector.detect(transcript):self._emit('reference',str(ref))
+                references=self.detector.detect(transcript)
+                self._emit('transcript',transcript[-1000:])
+                self._emit('status','Hört zu · '+('Bibelstelle erkannt' if references else 'keine Bibelstelle erkannt' if transcript else 'keine Sprache erkannt'))
+                for ref in references:self._emit('reference',str(ref))
         except Exception as exc:
-            self._emit('error','Spracherkennung nicht verfügbar: '+str(exc))
+            if not self.stop_event.is_set():self._emit('error','Spracherkennung nicht verfügbar: '+str(exc))
         finally:
             self.stop_event.set()
             if capture is not None:capture.join()
+            self.buffer=None  # discard the rolling audio as soon as the session ends
             self._emit('done')

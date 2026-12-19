@@ -1,4 +1,11 @@
 """Worship Studio 0.17.16 preview. Independent offline desktop implementation."""
+# PyInstaller reuses the app executable for multiprocessing workers and the
+# resource tracker. Divert those invocations before importing Tk or any
+# dependency that could start another process (including Whisper).
+if __name__ == '__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
+
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, time, xml.etree.ElementTree as ET

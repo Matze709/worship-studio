@@ -2,6 +2,7 @@ import hashlib
 import io
 from pathlib import Path
 import queue
+import runpy
 import sqlite3
 import sys
 import tempfile
@@ -13,7 +14,7 @@ from unittest.mock import Mock,patch
 
 from app import BOOKS,bible
 from bible_speech import ReferenceDetector,confirmed_reference
-from speech_runtime import AudioDevice,AudioWindow,SpeechSession,SpeechCancelled,download_model,resample,MODEL_FILES
+from speech_runtime import AudioDevice,AudioWindow,SpeechSession,SpeechCancelled,download_model,resample,MODEL_FILES,check_microphone_permission
 from speech_bible_dialog import use_suggestion
 
 
@@ -66,7 +67,55 @@ class ReferenceTests(unittest.TestCase):
         finally:db.close()
 
 
+class BootstrapTests(unittest.TestCase):
+    def test_worker_freeze_support_runs_before_gui(self):
+        # Simulate the PyInstaller runtime hook diverting a spawned worker.
+        # Its SystemExit must be reached before any Tk initialization/import.
+        import builtins
+        real_import=builtins.__import__
+        def guard(name,*args,**kwargs):
+            if name=='tkinter':self.fail('Tk was imported before worker dispatch')
+            return real_import(name,*args,**kwargs)
+        with patch('multiprocessing.freeze_support',side_effect=SystemExit(0)) as freeze,patch('builtins.__import__',side_effect=guard):
+            with self.assertRaises(SystemExit) as result:
+                runpy.run_path(str(Path(__file__).with_name('app.py')),run_name='__main__')
+            self.assertEqual(result.exception.code,0);freeze.assert_called_once()
+
+
+class PermissionTests(unittest.TestCase):
+    def test_macos_authorized_denied_and_request(self):
+        camera=Mock();framework=SimpleNamespace(AVCaptureDevice=camera,AVMediaTypeAudio='audio',
+                                              AVAuthorizationStatusAuthorized=3,AVAuthorizationStatusNotDetermined=0)
+        with patch('speech_runtime.sys.platform','darwin'),patch.dict(sys.modules,{'AVFoundation':framework}):
+            stop=threading.Event();status=Mock()
+            camera.authorizationStatusForMediaType_.return_value=3
+            check_microphone_permission(stop,status)
+            camera.requestAccessForMediaType_completionHandler_.assert_not_called()
+            camera.authorizationStatusForMediaType_.return_value=2
+            with self.assertRaisesRegex(PermissionError,'Datenschutz'):check_microphone_permission(stop,status)
+            camera.authorizationStatusForMediaType_.return_value=0
+            camera.requestAccessForMediaType_completionHandler_.side_effect=lambda media,cb:cb(True)
+            check_microphone_permission(stop,status);status.assert_called_once()
+            camera.requestAccessForMediaType_completionHandler_.side_effect=lambda media,cb:cb(False)
+            with self.assertRaises(PermissionError):check_microphone_permission(stop,status)
+            camera.requestAccessForMediaType_completionHandler_.side_effect=lambda media,cb:stop.set()
+            with self.assertRaises(SpeechCancelled):check_microphone_permission(stop,status)
+
+
 class AudioTests(unittest.TestCase):
+    def setUp(self):
+        # Hardware and OS permissions are simulated, including on CI macOS.
+        permission=patch('speech_runtime.check_microphone_permission')
+        self.permission=permission.start();self.addCleanup(permission.stop)
+
+    def test_meter_for_selected_input_and_stale_audio(self):
+        import numpy as np
+        ring=AudioWindow(10)
+        self.assertIsNone(ring.meter())
+        ring.append(np.zeros(10,dtype=np.float32));self.assertEqual(ring.meter(),-60)
+        ring.append(np.ones(10,dtype=np.float32)*.1);self.assertAlmostEqual(ring.meter(),-20,places=4)
+        with patch('speech_runtime.time.monotonic',return_value=ring.updated_at+2):self.assertIsNone(ring.meter())
+
     def test_window_is_bounded_and_resampling_is_mono(self):
         import numpy as np
         ring=AudioWindow(10,seconds=9)
@@ -96,7 +145,7 @@ class AudioTests(unittest.TestCase):
             def __exit__(self,*args):closed.set()
         return SimpleNamespace(query_devices=lambda *args:info,check_input_settings=lambda **kw:None,InputStream=Stream)
 
-    def test_mock_audio_and_model_emit_only_references(self):
+    def test_mock_audio_and_model_emit_transcript_and_references(self):
         closed=threading.Event();device=AudioDevice(0,'Test mic',0,'Test',2,48000)
         model=Mock();model.transcribe.return_value=([SimpleNamespace(text='Johannes Kapitel drei Vers sechzehn')],None)
         session=SpeechSession('test',device,2,ReferenceDetector(BOOKS),model_factory=lambda path:model)
@@ -108,6 +157,9 @@ class AudioTests(unittest.TestCase):
                     kind,value=session.events.get(timeout=1);emitted.append((kind,value))
                     if kind=='reference':break
                 self.assertIn(('reference','Johannes 3,16'),emitted)
+                self.assertIn(('transcript','Johannes Kapitel drei Vers sechzehn'),emitted)
+                self.assertTrue(any(k=='status' and 'geladen' in v for k,v in emitted))
+                self.assertAlmostEqual(session.meter(),-26.02,places=1)
                 self.assertEqual(model.transcribe.call_args.kwargs['language'],'de')
                 self.assertTrue(model.transcribe.call_args.kwargs['vad_filter'])
             finally:session.stop();session.thread.join(3)
@@ -132,7 +184,52 @@ class AudioTests(unittest.TestCase):
         while True:
             try:events.append(session.events.get_nowait())
             except queue.Empty:break
-        self.assertFalse(any(k=='reference' for k,v in events))
+        self.assertFalse(any(k in ('reference','transcript') for k,v in events))
+        self.assertIsNone(session.meter())
+
+    def test_stop_during_model_load_and_restart(self):
+        closed=threading.Event();loading=threading.Event();release=threading.Event()
+        device=AudioDevice(0,'Test mic',0,'Test',2,48000);model=Mock()
+        def load(path):loading.set();release.wait(3);return model
+        with patch.dict(sys.modules,{'sounddevice':self.make_audio_backend(closed)}):
+            session=SpeechSession('test',device,1,ReferenceDetector(BOOKS),model_factory=load)
+            session.start()
+            try:
+                self.assertTrue(loading.wait(2));self.assertIsNotNone(session.meter())
+                session.stop();self.assertTrue(closed.wait(1.5))
+            finally:session.stop();release.set();session.thread.join(3)
+            model.transcribe.assert_not_called();self.assertFalse(session.thread.is_alive())
+            new=SpeechSession('test',device,1,ReferenceDetector(BOOKS),model_factory=lambda path:model)
+            model.transcribe.return_value=([SimpleNamespace(text='Psalm 23')],None)
+            new.start()
+            try:
+                while True:
+                    kind,value=new.events.get(timeout=2)
+                    if kind=='reference':break
+                self.assertEqual(value,'Psalm 23')
+            finally:new.stop();new.thread.join(3)
+
+    def test_permission_error_does_not_load_model(self):
+        self.permission.side_effect=PermissionError('Mikrofonzugriff verweigert')
+        factory=Mock();device=AudioDevice(0,'Test mic',0,'Test',2,48000)
+        session=SpeechSession('test',device,1,ReferenceDetector(BOOKS),model_factory=factory)
+        session.start();session.thread.join(3)
+        self.assertFalse(session.thread.is_alive());factory.assert_not_called()
+        events=[]
+        while not session.events.empty():events.append(session.events.get_nowait())
+        self.assertIn(('error','Audioquelle nicht verfügbar: Mikrofonzugriff verweigert'),events)
+        self.assertIn(('done',None),events)
+
+    def test_model_error_closes_microphone(self):
+        closed=threading.Event();device=AudioDevice(0,'Test mic',0,'Test',2,48000)
+        factory=Mock(side_effect=RuntimeError('test error'))
+        session=SpeechSession('test',device,1,ReferenceDetector(BOOKS),model_factory=factory)
+        with patch.dict(sys.modules,{'sounddevice':self.make_audio_backend(closed)}):
+            session.start();session.thread.join(3)
+        self.assertTrue(closed.is_set());self.assertFalse(session.thread.is_alive())
+        events=[]
+        while not session.events.empty():events.append(session.events.get_nowait())
+        self.assertTrue(any(k=='error' and 'Whisper-Sprachmodell' in v and 'test error' in v for k,v in events))
 
 
 class ModelTests(unittest.TestCase):
@@ -171,6 +268,29 @@ class ModelTests(unittest.TestCase):
 
 
 class DialogTests(unittest.TestCase):
+    def test_poll_updates_text_and_suggestion_without_live_actions(self):
+        from speech_bible_dialog import SpeechBibleDialog
+        dialog=SpeechBibleDialog.__new__(SpeechBibleDialog)
+        dialog.closed=False;dialog.events=queue.SimpleQueue();dialog.session_error=False
+        dialog.session=SimpleNamespace(events=queue.SimpleQueue(),stop_event=threading.Event())
+        dialog.status=Mock();dialog.set_transcript=Mock();dialog.add_reference=Mock()
+        dialog.update_meter=Mock();dialog.update_controls=Mock();dialog.window=Mock();dialog.app=Mock()
+        dialog.session.events.put(('transcript','Johannes Kapitel drei Vers sechzehn'))
+        dialog.session.events.put(('reference','Johannes 3,16'))
+        dialog.poll()
+        dialog.set_transcript.assert_called_once_with('Johannes Kapitel drei Vers sechzehn')
+        dialog.add_reference.assert_called_once_with('Johannes 3,16')
+        dialog.app.append.assert_not_called();dialog.app.go.assert_not_called()
+        dialog.session.stop_event.set()
+        dialog.session.events.put(('transcript','Stale text'))
+        dialog.session.events.put(('reference','Psalm 23'))
+        dialog.session.events.put(('error','Test microphone error'))
+        dialog.session.events.put(('done',None))
+        dialog.poll()
+        dialog.status.set.assert_called_once_with('Test microphone error')
+        dialog.set_transcript.assert_called_with('');dialog.add_reference.assert_called_once()
+
+
     def test_native_suggestions_do_not_change_live_without_click(self):
         import tkinter as tk
         from workspace_style import palette
@@ -186,6 +306,8 @@ class DialogTests(unittest.TestCase):
                 a.version.get.return_value='TEST';a.dialog_window.side_effect=lambda *args:tk.Toplevel(root)
                 a.resolve_bible.side_effect=lambda ref:bible(db,ref,'TEST')
                 dialog=SpeechBibleDialog(a)
+                dialog.set_transcript('Johannes Kapitel drei Vers sechzehn')
+                self.assertIn('Johannes Kapitel drei',dialog.transcript.get('1.0','end'))
                 dialog.add_reference('Johannes 3,16')
                 self.assertEqual(dialog.reference.get(),'Johannes 3,16')
                 self.assertIn('Testvers',dialog.preview.get('1.0','end'))

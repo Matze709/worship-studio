@@ -49,10 +49,10 @@ class SpeechBibleDialog:
         self.download_thread=None;self.download_stop=threading.Event()
         self.device_thread=None;self.events=queue.SimpleQueue()
         self.path=model_directory(app.data_home);self.devices=[];self.last_seen={}
-        self.history={};self.counter=0;self.job=None
+        self.history={};self.counter=0;self.job=None;self.session_error=False
         self.window=app.dialog_window('Bibel-Assistent',
-            'Erkennt gesprochene Bibelstellen auf Deutsch. Nur du entscheidest, was live angezeigt wird.',(780,690))
-        w=self.window;w.minsize(630,550)
+            'Erkennt gesprochene Bibelstellen auf Deutsch. Nur du entscheidest, was live angezeigt wird.',(800,810))
+        w=self.window;w.minsize(660,660)
         w.protocol('WM_DELETE_WINDOW',self.close)
         w.bind('<Escape>',lambda e:(self.close(),'break')[1])
         w.bind('<Destroy>',self.destroyed,add='+')
@@ -80,7 +80,17 @@ class SpeechBibleDialog:
         self.start_button=ttk.Button(bar,text='Spracherkennung starten',style='Accent.TButton',command=self.start)
         self.start_button.pack(side='left')
         self.stop_button=ttk.Button(bar,text='Stopp',command=self.stop,state='disabled');self.stop_button.pack(side='left',padx=6)
-        ttk.Label(bar,textvariable=self.status,style='DialogMuted.TLabel',wraplength=300).pack(side='left',fill='x',expand=True)
+        ttk.Label(f,textvariable=self.status,style='DialogMuted.TLabel',wraplength=610).pack(anchor='w',fill='x',pady=(0,5))
+        meter=ttk.Frame(f);meter.pack(fill='x',pady=(0,5))
+        ttk.Label(meter,text='Mikrofonpegel').pack(side='left',padx=(0,8))
+        self.level=ttk.Progressbar(meter,maximum=60,mode='determinate');self.level.pack(side='left',fill='x',expand=True)
+        self.level_text=tk.StringVar(master=w,value='Aus')
+        ttk.Label(meter,textvariable=self.level_text,width=24,anchor='w').pack(side='left',padx=(8,0))
+        ttk.Label(f,text='ZULETZT ERKANNTER TEXT (nur lokal)',style='DialogSection.TLabel').pack(anchor='w')
+        self.transcript=tk.Text(f,height=3,wrap='word',state='disabled',font=('TkDefaultFont',11),
+                                bg=app.ui_palette['raised'],fg=app.ui_palette['ink'],relief='flat',padx=8,pady=5)
+        self.transcript.pack(fill='x',pady=(3,6))
+        self.set_transcript('')
         # Suggestions remain in this window only, no automatic plan changes.
         ttk.Label(f,text='ERKANNTE BIBELSTELLEN',style='DialogSection.TLabel').pack(anchor='w',pady=(3,4))
         frame=ttk.Frame(f);frame.pack(fill='both',expand=True)
@@ -160,12 +170,26 @@ class SpeechBibleDialog:
         if self.closed or self.busy() or not model_ready(self.path):return
         i=self.device_box.current()
         if not 0<=i<len(self.devices):return
+        self.session_error=False;self.set_transcript('');self.level.configure(value=0);self.level_text.set('Warte auf Audio …')
         self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),ReferenceDetector(self.app.bible_books))
         self.status.set('Spracherkennung startet …');self.session.start();self.update_controls()
 
     def stop(self):
-        if self.session:self.session.stop();self.status.set('Spracherkennung wird beendet …')
+        if self.session and not self.session.stop_event.is_set():
+            self.session.stop();self.status.set('Spracherkennung wird beendet …')
+            self.set_transcript('');self.level.configure(value=0);self.level_text.set('Aus')
         self.update_controls()
+
+    def set_transcript(self,value):
+        self.transcript.configure(state='normal');self.transcript.delete('1.0','end')
+        self.transcript.insert('1.0',value or 'Noch kein Text erkannt.');self.transcript.configure(state='disabled')
+
+    def update_meter(self):
+        active=self.session and not self.session.stop_event.is_set()
+        level=self.session.meter() if active else None
+        self.level.configure(value=0 if level is None else level+60)
+        self.level_text.set(('Warte auf Audio …' if active else 'Aus') if level is None else
+                            ('Kein / sehr leises Signal' if level<=-55 else f'{level:.0f} dBFS'))
 
     def update_controls(self):
         if self.closed:return
@@ -245,7 +269,9 @@ class SpeechBibleDialog:
                     else:self.device_box.set('')
                     self.status.set('Spracherkennung aus' if self.devices else 'Keine Audioquelle gefunden')
                     self.update_channels()
-                elif kind=='device-error':self.status.set('Audioquellen nicht verfügbar: '+value)
+                elif kind=='device-error':
+                    self.devices=[];self.device_box.configure(values=[]);self.device_box.set('')
+                    self.status.set('Audioquellen nicht verfügbar: '+value+' · Mikrofon und Installation prüfen.')
                 elif kind=='download-progress':self.model_status.set(f'Download: {value/1024**2:.1f} MiB von ca. 141 MiB')
                 elif kind=='download-error':self.status.set('Download fehlgeschlagen: '+value)
                 elif kind=='download-cancelled':self.status.set('Download abgebrochen')
@@ -257,11 +283,13 @@ class SpeechBibleDialog:
                     kind,value=self.session.events.get_nowait()
                     if kind=='reference' and not self.session.stop_event.is_set():self.add_reference(value)
                     elif kind=='status' and not self.session.stop_event.is_set():self.status.set(value)
-                    elif kind=='error':self.status.set(value)
+                    elif kind=='transcript' and not self.session.stop_event.is_set():self.set_transcript(value)
+                    elif kind=='error':self.session_error=True;self.status.set(value)
                     elif kind=='done':
-                        if not self.status.get().startswith(('Audioquelle nicht','Spracherkennung nicht')):self.status.set('Spracherkennung aus')
+                        if not self.session_error:self.status.set('Spracherkennung aus')
+                        self.set_transcript('')
             except queue.Empty:pass
-        self.update_controls();self.job=self.window.after(200,self.poll)
+        self.update_meter();self.update_controls();self.job=self.window.after(200,self.poll)
 
     def destroyed(self,event):
         if event.widget is self.window:self.shutdown()
