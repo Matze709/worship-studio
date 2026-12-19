@@ -2,6 +2,11 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Entwicklungsänderung nach 0.17.17: Liedbibliothek und Zuordnung
+- Lied-Einstellungen ausschließlich über die Einstellungen statt im Rechtsklick-Menü von Lied- und Kombinationspositionen. Liedtextbearbeitung, Bildregie und Ausgabezuordnung bleiben verfügbar.
+- Manuelle Zuordnung fehlender Songs öffnet die vertraute Liedbibliothek mit Suche, Vorschau, lokalen Quellen und ChurchTools, statt des Dateiauswahldialogs. Eine ausdrückliche Zuordnung ersetzt nur die ursprüngliche Position, behält ihren Namen und ihre Routing-Einstellungen und entfernt die Fehlermeldung. Abbruch lässt den Ablauf unverändert. ChurchTools-Herkunft der ausgewählten Lieddatei wird übernommen; ein alter abweichender Schreibziel-Verweis wird entfernt. Automatisches Suchen im verknüpften Liederordner bleibt als separate Option verfügbar.
+- Regressionstests für Kontextmenüs, Zielidentität, Quellen, unveränderte Live-Ausgabe und Abbruch. Kein neuer Installer.
+
 ## Version 0.17.16 (Preview)
 - Installer-Version und Anzeige aktualisiert. Enthält alle nachfolgend beschriebenen Entwicklungsänderungen seit 0.17.15.
 - Die macOS-Vorschau für Apple Silicon und Intel wird separat auf dem Release-Zweig gebaut. Die kompatiblen Whisper-Abhängigkeiten sind fest vorgegeben. Sprachmodell ist nicht im Installer enthalten; es wird bei Bedarf und nur nach Bestätigung heruntergeladen. Die Veröffentlichung erfolgt erst nach erfolgreichen Plattform-Builds. Native Abnahme mit Mikrofon und Ausgabebildschirmen steht noch aus.

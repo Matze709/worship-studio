@@ -1787,12 +1787,16 @@ class App(StudioUI):
             message=f'{count} Ordnerlieder eingelesen'+(f' · {len(errors)} Dateien nicht lesbar' if errors else '')
         except (OSError,ValueError) as e:message=str(e)
         self.status.set(message);return message
-    def library(self):
+    def library(self,assign_row=None):
         import threading,queue,tempfile
         from churchtools_client import ChurchTools
         from download_confirmation import approval_for
         from churchtools_connection import load_connection
-        w=self.dialog_window('Liedbibliothek','Lieder finden, ansehen und zum Ablauf hinzufügen.',(1060,740))
+        assigning=assign_row is not None
+        action='Lied zuordnen' if assigning else 'Zum Ablauf hinzufügen'
+        w=self.dialog_window('Liedbibliothek · Lied zuordnen' if assigning else 'Liedbibliothek',
+            ('Fehlende Position: '+assign_row.get('title','')+' · Wähle das passende Lied aus der Bibliothek.') if assigning else
+            'Lieder finden, ansehen und zum Ablauf hinzufügen.',(1060,740))
         w.minsize(760,520)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         q=tk.StringVar(master=w);folder=tk.StringVar(master=w,value=self.cfg.get('song_folder',''))
@@ -1995,8 +1999,17 @@ class App(StudioUI):
             if key in file_options and file_options[key]:got_files(file_options[key])
             else:background(lambda:connection.song_files(item),got_files,failed)
         def add():
+            chosen=current()
+            if chosen is None:return
+            # Capture the exact chosen source; a later selection or folder
+            # change must not change the file identity of this assignment.
+            chosen_origin=chosen[2];chosen_folder=folder.get()
             def done(title,parsed):
-                self.append({'title':title,'kind':'song','song':parsed});w.destroy()
+                def commit():
+                    if assigning:self.replace_assigned_song(assign_row,title,parsed,chosen_origin,chosen_folder)
+                    else:self.append({'title':title,'kind':'song','song':parsed})
+                    w.destroy()
+                self.guarded(commit)
             get_song(done)
         def edit():
             def opened(title,parsed):
@@ -2012,13 +2025,14 @@ class App(StudioUI):
                 if item:table.selection_set(item)
             row=current()
             if not row:return 'break'
-            return self.modern_menu(e,table,[('Bearbeiten','Lied bearbeiten …',edit),('Hinzufügen','Zum Ablauf hinzufügen',add)],title=row[0])
+            return self.modern_menu(e,table,[('Bearbeiten','Lied bearbeiten …',edit),('Zuordnen' if assigning else 'Hinzufügen',action,add)],title=row[0])
         bind_context(table,context)
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
         ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left')
         ttk.Button(buttons,text='Liedtext laden',command=lambda:get_song(lambda title,parsed:selected(),force=True)).pack(side='left',padx=6)
-        ttk.Button(buttons,text='Zum Ablauf hinzufügen',style='Accent.TButton',command=add).pack(side='right')
+        ttk.Button(buttons,text=action,style='Accent.TButton',command=add).pack(side='right')
         ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
+        if assigning:ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
         table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
         q.trace_add('write',refresh)
         refresh();search.focus_set()

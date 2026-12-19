@@ -4,9 +4,9 @@ import re
 import sys
 import tkinter as tk
 from combination_tools import VISUAL, TEXT
-from tkinter import ttk, colorchooser, messagebox as mb, filedialog as fd
+from tkinter import ttk, colorchooser, messagebox as mb
 from pathlib import Path
-from importer import song, normalize_song_sections
+from importer import normalize_song_sections, section_key, section_pages
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
 SECTION_NAMES={'verse':'Vers / Strophe','chorus':'Refrain / Chorus','bridge':'Bridge','prechorus':'Pre-Chorus','intro':'Intro','outro':'Outro / Schluss','other':'Sonstige'}
@@ -301,14 +301,12 @@ class EditingTools:
             elif row.get('kind')=='combination':
                 items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
-                if row.get('content',{}).get('kind')=='song':items.append(('Bearbeiten','Lied-Einstellungen …',lambda:self.song_settings_dialog(row['content'])))
             if row.get('kind')=='song':
                 if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
-                if row.get('song'):items.append(('Bearbeiten','Lied-Einstellungen …',lambda:self.song_settings_dialog(row)))
                 if row.get('song'):items.append(('Bildregie','Bildregie konfigurieren …',lambda:self.configure_image_direction(row)))
                 else:
                     items.append(('Bearbeiten','Im Liederordner suchen',lambda:self.retry_missing_song(row)))
-                    items.append(('Bearbeiten','Fehlende .sng-Datei zuordnen …',lambda:self.assign_song(row)))
+                    items.append(('Bearbeiten','Lied aus Bibliothek zuordnen …',lambda:self.assign_song(row)))
             elif row.get('kind')=='bible_reference':
                 items.append(('Bearbeiten','Übersetzung wechseln …',lambda:self.bible_version_menu(row)))
                 items.append(('Bearbeiten','Bibelstelle bearbeiten …',self.edit_selected))
@@ -318,7 +316,7 @@ class EditingTools:
             elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
             elif row.get('kind')=='heading':
                 items.append(('Bearbeiten','Überschrift bearbeiten …',lambda:self.heading_dialog(row)))
-                if 'imported_kind' in row:items.append(('Bearbeiten','Als Lied (.sng) zuordnen …',lambda:self.assign_song(row)))
+                if 'imported_kind' in row:items.append(('Bearbeiten','Als Lied aus Bibliothek zuordnen …',lambda:self.assign_song(row)))
             items.append(('Hinzufügen','Überschrift davor …',lambda:self.heading_dialog(before=row)))
         else:items.append(('Hinzufügen','Überschrift hinzufügen …',self.heading_dialog))
         items.extend([('Hinzufügen','Bild hinzufügen …',self.add_image),
@@ -340,7 +338,7 @@ class EditingTools:
         w=self.dialog_window('Fehlende Lieddateien','Nicht automatisch zugeordnete Lieder können manuell ergänzt werden.',(690,460))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text=f'{len(rows)} fehlende oder ungültige Lieddatei(en)',font=('TkDefaultFont',16,'bold'),foreground=self.ui_palette['red']).pack(anchor='w')
-        ttk.Label(f,text='Die Lieder bleiben als Liedpositionen im Ablauf. Im verknüpften Liederordner wurde keine eindeutige passende Datei gefunden, oder es ist kein Ordner verknüpft.',wraplength=530).pack(anchor='w',pady=8)
+        ttk.Label(f,text='Die fehlenden Lieder bleiben im Ablauf. Wähle die passende Position und ordne ihr ein Lied aus der Liedbibliothek (lokal oder ChurchTools) zu.',wraplength=530).pack(anchor='w',pady=8)
         l=tk.Listbox(f,exportselection=False);l.pack(fill='both',expand=True)
         for row in rows:l.insert('end',row.get('title','')+' — '+row.get('warning','Lieddatei fehlt'))
         if rows:l.selection_set(0)
@@ -349,27 +347,42 @@ class EditingTools:
             row=rows[l.curselection()[0]]
             if any(x is row for x in self.rows):
                 w.destroy();self.assign_song(row)
-        ttk.Button(f,text='.sng-Datei zuordnen',command=assign,style='Accent.TButton').pack(side='left',pady=(10,0))
+        ttk.Button(f,text='Lied aus Bibliothek zuordnen',command=assign,style='Accent.TButton').pack(side='left',pady=(10,0))
         ttk.Button(f,text='Schließen',command=w.destroy).pack(side='right',pady=(10,0))
 
     def assign_song(self,row):
-        p=fd.askopenfilename(parent=self.r,title='Fehlende Lieddatei zuordnen',filetypes=[('SongBeamer-Lied','*.sng')])
-        if not p:return
-        def save():
-            if Path(p).suffix.casefold()!='.sng':raise ValueError('Bitte eine .sng-Datei wählen.')
-            s=song(Path(p).read_bytes())
-            if not s['sections'] or not any(x['text'].strip() for x in s['sections']):raise ValueError('Die Lieddatei enthält keinen gültigen Liedtext.')
-            s['metadata'].setdefault('Title',Path(p).stem)
-            if not any(x is row for x in self.rows):raise ValueError('Die Position existiert nicht mehr.')
-            self.store(s)
-            self.record_undo('Lieddatei zugeordnet: '+row.get('title',''))
-            i=next(i for i,x in enumerate(self.rows) if x is row)
-            replacement=dict(row,kind='song',song=s);replacement.pop('warning',None)
-            if row.get('kind')=='heading':
-                for key in ('heading_bg','heading_fg','heading_size','project','imported_kind'):replacement.pop(key,None)
-            replacement['resolved_file']=str(Path(p))
-            self.rows[i]=replacement;self.refresh(i);self.status.set('Lieddatei zugeordnet · Live-Ausgabe unverändert')
-        self.guarded(save)
+        """Use the regular song library, never the operating-system file picker."""
+        if not any(x is row for x in self.rows):
+            mb.showwarning('Lied zuordnen','Die Ablaufposition ist nicht mehr vorhanden.',parent=self.r);return
+        self.library(assign_row=row)
+
+    def replace_assigned_song(self,row,title,parsed,origin,folder=''):
+        """Replace only the original missing position after explicit selection."""
+        i=next((i for i,x in enumerate(self.rows) if x is row),None)
+        if i is None:raise ValueError('Die Ablaufposition ist nicht mehr vorhanden.')
+        if not (row.get('kind')=='song' and not row.get('song') or
+                row.get('kind')=='heading' and 'imported_kind' in row):
+            raise ValueError('Die Position kann nicht mehr als fehlendes Lied zugeordnet werden.')
+        item=normalize_song_sections(copy.deepcopy(parsed))
+        metadata=item.setdefault('metadata',{})
+        metadata['Title']=metadata.get('Title','').strip() or str(title).strip()
+        parts={section_key(p['label']):p.get('text','') for p in item.get('sections',[])}
+        order=item.get('order',[])
+        if not metadata['Title'] or not order or any(not section_pages(parts.get(section_key(k),'')) for k in order):
+            raise ValueError('Das ausgewählte Lied enthält keine gültige Abspielreihenfolge oder keinen Liedtext.')
+        replacement=dict(row,kind='song',song=item)
+        # Keep the plan label, original import metadata, output routing and
+        # position. Never retain a previous song's writable ChurchTools target.
+        for key in ('warning','resolved_file','resolved_source','churchtools_origin'):replacement.pop(key,None)
+        if row.get('kind')=='heading':
+            for key in ('heading_bg','heading_fg','heading_size','project','imported_kind'):replacement.pop(key,None)
+        if origin not in ('Intern','ChurchTools') and folder:
+            replacement['resolved_file']=str(Path(folder)/origin)
+            replacement['resolved_source']='song_folder'
+        if item.get('churchtools_origin'):replacement['churchtools_origin']=copy.deepcopy(item['churchtools_origin'])
+        self.record_undo('Lied zugeordnet: '+row.get('title','')+' → '+metadata['Title'])
+        self.rows[i]=replacement;self.refresh(i)
+        self.status.set('Lied zugeordnet: '+metadata['Title']+' · Live-Ausgabe unverändert')
 
     def edit_existing(self,row=None,library_song=None,on_saved=None,on_result=None):
         """Edit an independent draft; commit only after validation."""

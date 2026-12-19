@@ -10,6 +10,97 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_song_context_menu_only_contains_text_and_image_direction(self):
+        from editing_tools import EditingTools
+        a=Mock();a.idx.return_value=0;event=Mock();widget=Mock()
+        for row in ({'kind':'song','title':'Lied','song':{'metadata':{}}},
+                    {'kind':'combination','title':'Kombination','content':{'kind':'song','song':{}}},
+                    {'kind':'song','title':'Fehlt','song':None}):
+            a.rows=[row]
+            EditingTools.context_selected(a,event,widget)
+            items=a.modern_menu.call_args.args[2];labels=[label for _,label,_ in items]
+            self.assertNotIn('Lied-Einstellungen …',labels)
+            if row.get('song'):
+                self.assertIn('Liedtext und Reihenfolge bearbeiten …',labels)
+                self.assertIn('Bildregie konfigurieren …',labels)
+            if row['kind']=='song' and not row.get('song'):
+                self.assertNotIn('Fehlende .sng-Datei zuordnen …',labels)
+                next(fn for _,label,fn in items if label=='Lied aus Bibliothek zuordnen …')()
+                a.assign_song.assert_called_once_with(row)
+
+    def test_assign_song_opens_library_for_exact_position(self):
+        from editing_tools import EditingTools
+        row={'kind':'song','song':None,'title':'Fehlt'}
+        a=Mock();a.rows=[row]
+        with patch('tkinter.filedialog.askopenfilename') as picker:
+            EditingTools.assign_song(a,row)
+            a.library.assert_called_once_with(assign_row=row);picker.assert_not_called()
+        with patch('editing_tools.mb.showwarning'):
+            EditingTools.assign_song(a,dict(row))
+        a.library.assert_called_once()
+
+    def test_assignment_replaces_exact_row_keeps_routing_and_correct_origin(self):
+        from editing_tools import EditingTools
+        original={'kind':'song','title':'Import-Titel','song':None,'warning':'Fehlt',
+                  'outputs':['Stage'],'properties':{'FileName':'old.sng'},'resolved_file':'old.sng',
+                  'churchtools_origin':{'song_id':1,'arrangement_id':2}}
+        parsed={'metadata':{'Title':'Richtig'},'sections':[{'label':'Vers 1','text':'Testtext'}],'order':['Vers 1']}
+        prior=dict(original);a=Mock();a.rows=[prior,original,{'kind':'note','title':'Weiter'}]
+        EditingTools.replace_assigned_song(a,original,'Richtig',parsed,'Intern')
+        self.assertIs(a.rows[0],prior);self.assertEqual(len(a.rows),3)
+        assigned=a.rows[1];self.assertEqual(assigned['title'],'Import-Titel')
+        self.assertEqual(assigned['outputs'],['Stage']);self.assertEqual(assigned['properties'],original['properties'])
+        self.assertNotIn('warning',assigned);self.assertNotIn('resolved_file',assigned);self.assertNotIn('churchtools_origin',assigned)
+        self.assertEqual(assigned['song'],parsed);self.assertIsNot(assigned['song'],parsed)
+        a.append.assert_not_called();a.go.assert_not_called();a.refresh.assert_called_once_with(1)
+        a.record_undo.assert_called_once();a.store.assert_not_called()
+        a.rows=[original];ct=dict(parsed,churchtools_origin={'base':'https://example.church.tools','song_id':3,'arrangement_id':4})
+        EditingTools.replace_assigned_song(a,original,'Richtig',ct,'ChurchTools')
+        self.assertEqual(a.rows[0]['churchtools_origin'],ct['churchtools_origin'])
+        self.assertNotEqual(a.rows[0]['churchtools_origin'],original['churchtools_origin'])
+        a.rows=[original]
+        EditingTools.replace_assigned_song(a,original,'Richtig',parsed,'Unterordner/Lied.sng','/Lieder')
+        self.assertEqual(a.rows[0]['resolved_source'],'song_folder')
+        self.assertEqual(a.rows[0]['resolved_file'],str(Path('/Lieder')/'Unterordner/Lied.sng'))
+
+    def test_assignment_rejects_stale_or_invalid_selection(self):
+        from editing_tools import EditingTools
+        row={'kind':'song','song':None,'title':'Fehlt','warning':'Fehlt'}
+        a=Mock();a.rows=[row]
+        with self.assertRaises(ValueError):EditingTools.replace_assigned_song(a,row,'Ungültig',{'metadata':{},'sections':[],'order':[]},'Intern')
+        a.record_undo.assert_not_called();a.refresh.assert_not_called();self.assertIs(a.rows[0],row)
+        a.rows=[dict(row)]
+        with self.assertRaises(ValueError):EditingTools.replace_assigned_song(a,row,'Ungültig',{},'Intern')
+        a.record_undo.assert_not_called()
+
+    def test_native_library_assignment_and_cancel(self):
+        import json,sqlite3
+        from editing_tools import EditingTools
+        from song_folder import init_folder_index
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        db=sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE songs(title TEXT PRIMARY KEY,data TEXT)');init_folder_index(db)
+        item={'metadata':{'Title':'Richtig'},'sections':[{'label':'Vers 1','text':'Testtext'}],'order':['Vers 1']}
+        db.execute('INSERT INTO songs VALUES(?,?)',('Richtig',json.dumps(item)))
+        row={'kind':'song','title':'Fehlt','song':None,'warning':'Fehlt'}
+        a=Mock();a.r=root;a.db=db;a.cfg={};a.ui_palette=palette('light');a.rows=[row]
+        a.dialog_window.side_effect=lambda *args,**kwargs:tk.Toplevel(root)
+        a.guarded.side_effect=lambda fn:fn();a.replace_assigned_song.side_effect=lambda *args:EditingTools.replace_assigned_song(a,*args)
+        def widgets(w):
+            for child in w.winfo_children():
+                yield child;yield from widgets(child)
+        try:
+            app.App.library(a,assign_row=row);w=root.winfo_children()[-1];root.update()
+            buttons={x.cget('text'):x for x in widgets(w) if isinstance(x,app.ttk.Button)}
+            self.assertIn('Lied zuordnen',buttons);self.assertNotIn('Zum Ablauf hinzufügen',buttons)
+            buttons['Abbrechen'].invoke();self.assertIs(a.rows[0],row);a.replace_assigned_song.assert_not_called()
+            app.App.library(a,assign_row=row);w=root.winfo_children()[-1];root.update()
+            table=next(x for x in widgets(w) if isinstance(x,app.ttk.Treeview));table.selection_set(table.get_children()[0]);root.update()
+            next(x for x in widgets(w) if isinstance(x,app.ttk.Button) and x.cget('text')=='Lied zuordnen').invoke()
+            self.assertEqual(a.rows[0]['song'],item);self.assertEqual(len(a.rows),1);a.append.assert_not_called();a.go.assert_not_called()
+        finally:db.close();root.destroy()
+
     def test_rename_plan_title_preserves_content(self):
         from types import SimpleNamespace
         from editing_tools import EditingTools
