@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, resolve_version, normalize_plan_versions
+from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 
 class BibleImportTests(unittest.TestCase):
     def test_import_and_reopen(self):
@@ -58,4 +58,23 @@ class BibleImportTests(unittest.TestCase):
         rename_translation(db,'Kurz','Alt')
         self.assertEqual(resolve_version(db,'Neu'),'Alt')
         self.assertEqual(resolve_version(db,'Alt'),'Alt')
+        db.close()
+
+    def test_delete_translation(self):
+        db=sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse))')
+        metadata={'title':'Original','copyright':'Rights','source':'Source'}
+        save_translation(db,'Alt',metadata,[(43,3,16,'Test')])
+        save_translation(db,'Andere',metadata,[(43,3,16,'Other')])
+        rename_translation(db,'Alt','Neu')
+        delete_translation(db,'Neu')
+        self.assertEqual(installed_versions(db),['Andere'])
+        self.assertEqual(default_version(db,'Neu'),'Andere')
+        self.assertEqual(resolve_version(db,'Alt'),'Alt')
+        self.assertIsNone(db.execute('SELECT 1 FROM bible_modules WHERE version=?',('Neu',)).fetchone())
+        with self.assertRaises(ValueError):delete_translation(db,'Neu')
+        delete_translation(db,'Andere')
+        self.assertEqual(default_version(db,'Andere'),'')
+        save_translation(db,'Alt',metadata,[(43,3,16,'Test')])
+        self.assertEqual(installed_versions(db),['Alt'])
         db.close()
