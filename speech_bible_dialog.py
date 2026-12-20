@@ -307,7 +307,7 @@ class SpeechBibleDialog:
                     elif kind=='status' and not self.session.stop_event.is_set():self.status.set(value)
                     elif kind=='transcript' and not self.session.stop_event.is_set():
                         self.set_transcript(value)
-                        if self.lyrics:self.match_song(value)
+                        if getattr(self,'lyrics',False):self.match_song(value)
                     elif kind=='error':self.session_error=True;self.status.set(value)
                     elif kind=='done':
                         if not self.session_error:self.status.set('Spracherkennung aus')
