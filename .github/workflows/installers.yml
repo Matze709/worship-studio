@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '5b392b87f98f851cfef742b9e63ca1519894b965'
+    if: github.event.before == '40c379c3ea9a79d03ce8e6a9361952808b3b5e01'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -24,7 +24,8 @@ jobs:
           set -euo pipefail
           tag=v0.17.23-macos-preview
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
+            gh release view "$tag" --json isDraft,assets --jq '.isDraft and (.assets | length == 0)' | grep -qx true
+            gh release edit "$tag" --target "$GITHUB_SHA"
           else
             for attempt in 1 2 3; do
               if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.23 – macOS Preview" --notes "Experimenteller KI-Liedassistent, einheitliche Liedschriftgröße und ChurchTools-SNG-Upload-Korrektur. Nur Apple Silicon. Native Bedienprüfung steht noch aus."; then break; fi
