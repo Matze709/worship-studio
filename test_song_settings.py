@@ -25,7 +25,8 @@ class SongSettingsTests(unittest.TestCase):
         self.assertEqual(payload(cfg,n='Stage')[5],48)
         self.assertEqual(payload(cfg,n='Stage')[-1]['layout']['size'],32)
         self.assertNotIn('song_style',payload(cfg)[-1])
-        self.assertEqual(payload(cfg,i=2)[-1],'')
+        self.assertEqual(next_slide_text(payload(cfg,i=2)[-1]),'')
+        self.assertEqual(len(payload(cfg,i=2)[-1]['song_fit_group']),len(SLIDES))
 
     def test_sparse_scope_validation_and_roundtrip(self):
         raw={'global':{'size':999,'align':'left','fit':False,'header_size':'bad','font':'',
