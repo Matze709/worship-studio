@@ -73,13 +73,15 @@ class ChurchToolsWritebackTests(unittest.TestCase):
         import io
         from churchtools_writeback import upload
         self.client.token='test-token'
-        opener=Mock();opener.open.side_effect=[io.BytesIO(b'{}'),io.BytesIO(b'{}')]
+        opener=Mock();opener.open.side_effect=[io.BytesIO(b'{}'),io.BytesIO(b'{"data":"test-csrf"}'),io.BytesIO(b'{}')]
         with patch('urllib.request.build_opener',return_value=opener) as factory:
             upload(self.client,9,'Test.sng',self.new)
         requests=[c.args[0] for c in opener.open.call_args_list]
-        self.assertEqual([r.get_method() for r in requests],['GET','POST'])
+        self.assertEqual([r.get_method() for r in requests],['GET','GET','POST'])
         self.assertTrue(requests[0].full_url.endswith('/whoami?with_session=true'))
-        self.assertTrue(requests[1].full_url.endswith('/files/song_arrangement/9'))
-        self.assertIn(b'name="files[]"',requests[1].data)
+        self.assertTrue(requests[1].full_url.endswith('/csrf'))
+        self.assertTrue(requests[2].full_url.endswith('/files/song_arrangement/9'))
+        self.assertEqual(requests[2].get_header('Csrf-token'),'test-csrf')
+        self.assertIn(b'name="files[]"',requests[2].data)
         from urllib.request import HTTPCookieProcessor
         self.assertTrue(any(isinstance(h,HTTPCookieProcessor) for h in factory.call_args.args))
