@@ -56,7 +56,7 @@ class SongRoutingTests(unittest.TestCase):
         App.go_song(a,row,*a.slides[2],2,selected,'#101820','#FFFFFF')
         a.windows['Beamer'][1].clear.assert_called()
         a.windows['Zusatz'][1].clear.assert_called()
-        self.assertEqual(a.windows['Stage'][1].text_slide.call_args.args[-1],'')
+        self.assertEqual(next_slide_text(a.windows['Stage'][1].text_slide.call_args.args[-1]),'')
         self.assertNotIn('side',a.windows)
 
     def test_background_on_every_lyrics_output_and_preview(self):
