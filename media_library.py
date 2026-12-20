@@ -71,7 +71,7 @@ def video_thumbnail(path):
     return None
 
 def import_medium(source,home,import_image,import_presentation):
-    """Copy originals; reuse the existing image and static-presentation importers."""
+    """Copy originals; store the selected native or static presentation mode."""
     source=Path(source).resolve()
     kind=category(source)
     if kind is None:raise ValueError('Dateiformat nicht unterstützt.')
@@ -96,6 +96,8 @@ def import_medium(source,home,import_image,import_presentation):
     except Exception:
         for path in (incoming,dst,sidecar(dst),thumbnail_path(dst)):path.unlink(missing_ok=True)
         if deck and deck.get('pages'):shutil.rmtree(Path(deck['pages'][0]).parent,ignore_errors=True)
+        if deck and deck.get('kind')=='native_presentation':Path(deck['path']).unlink(missing_ok=True)
+        if deck and deck.get('preview_pages'):shutil.rmtree(Path(deck['preview_pages'][0]).parent,ignore_errors=True)
         raise
     return dst
 
@@ -120,7 +122,10 @@ def media_row(path):
         from presentation_import import presentation_pages
         deck=metadata(path).get('presentation')
         if not isinstance(deck,dict):raise ValueError('Präsentation bitte erneut importieren.')
-        presentation_pages(deck)
+        if deck.get('kind')=='native_presentation':
+            from native_powerpoint import native_slides
+            native_slides(deck)
+        else:presentation_pages(deck)
         return copy.deepcopy(deck)
     if kind in ('Videos','Audio'):
         return {'kind':'media','media_type':'video' if kind=='Videos' else 'audio','title':title,'path':str(path)}
@@ -134,7 +139,8 @@ def poster(path):
         thumb=thumbnail_path(path)
         return thumb if thumb.is_file() else None
     if kind in ('PowerPoint','PDF'):
-        pages=metadata(path).get('presentation',{}).get('pages',[])
+        deck=metadata(path).get('presentation',{})
+        pages=deck.get('preview_pages',[]) if deck.get('kind')=='native_presentation' else deck.get('pages',[])
         if pages and Path(pages[0]).is_file():return Path(pages[0])
     return None
 

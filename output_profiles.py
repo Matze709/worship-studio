@@ -26,7 +26,12 @@ def new_output(name):
 
 def selected_outputs(row,profiles):
     if 'outputs' not in row:
-        return [p['id'] for p in profiles if p['default']]
+        defaults=[p['id'] for p in profiles if p['default']]
+        # Native Office has one physical slideshow output. Make the imported
+        # row usable immediately without silently choosing several screens.
+        if row.get('kind')=='native_presentation':
+            return ['Beamer'] if 'Beamer' in defaults else defaults[:1]
+        return defaults
     stored=row.get('outputs') or []
     return [p['id'] for p in profiles if p['id'] in stored]
 

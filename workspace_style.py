@@ -348,7 +348,7 @@ class PlanBrowser(tk.Frame):
             if getattr(self,'external_drop_slot',None) is not None:
                 c.create_rectangle(5,5,w-5,max(60,c.winfo_height()-5),outline=p['accent'],width=3,dash=(5,3))
             return
-        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination','presentation':'PowerPoint','native_presentation':'PowerPoint live','template':'Vorlage'}
+        names={'song':'Lied','bible_reference':'Bibel','camera':'Kamera','note':'Text','image':'Bild','countdown':'Timer','media':'Medium','combination':'Kombination','presentation':'Folienbilder','native_presentation':'PowerPoint · Original','template':'Vorlage'}
         grouped=False
         for i,row in enumerate(self.app.rows[:len(self.items)]):
             y=offsets[i];height=offsets[i+1]-y;selected=self.selected==i;hint=self.app.row_output_hint(row)

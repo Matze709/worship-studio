@@ -53,6 +53,26 @@ def import_native(path, home):
 def native_slides(row):
     return [('', f'Folie {i+1}') for i in range(slide_count(row.get('path', '')))]
 
+def native_preview_pages(row):
+    """Optional stills, separate from the original playback package."""
+    pages=row.get('preview_pages')
+    if not isinstance(pages,list) or len(pages)!=row.get('slide_count') or not all(isinstance(p,str) and Path(p).is_file() for p in pages):
+        return []
+    return pages
+
+def build_native_previews(row,home):
+    from presentation_import import import_presentation,presentation_pages
+    try:
+        deck=import_presentation(row['path'],home)
+        paths=presentation_pages(deck)
+        if len(paths)!=slide_count(row['path']):
+            shutil.rmtree(Path(paths[0]).parent,ignore_errors=True)
+            raise ValueError('Die PDF-Vorschau enthält nicht alle Folien (z. B. ausgeblendete Folien).')
+        return {'preview_pages':paths,'preview_error':''}
+    except Exception as exc:
+        # A preview error must not discard an otherwise valid native deck.
+        return {'preview_pages':[],'preview_error':str(exc)[:400]}
+
 # Locate only the uniquely named session copy; never close another Office document.
 SCRIPT = r'''
 on run argv
@@ -77,9 +97,17 @@ on run argv
             error "Worship Studio-Präsentation nicht gefunden"
         end if
         if actionName is "start" then
-            set opts to slide show settings of ownedDoc
-            set show type of opts to slide show type speaker
-            run slide show opts
+            run slide show slide show settings of ownedDoc
+            -- Opening and starting Office can be asynchronous.
+            repeat 30 times
+                try
+                    set showView to slide show view of slide show window of ownedDoc
+                    set positionBefore to current show position of showView
+                    exit repeat
+                on error
+                    delay 0.2
+                end try
+            end repeat
         else if actionName is "stop" then
             try
                 exit slide show slide show view of slide show window of ownedDoc

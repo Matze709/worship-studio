@@ -5,7 +5,7 @@ import queue
 import threading
 from PIL import Image,ImageTk,ImageOps
 from media_library import CATEGORIES,FILETYPES,LABELS,category,catalog,media_title,media_row,poster,import_batch
-from presentation_import import import_presentation
+from presentation_import import choose_file_modes,selected_presentation_importer
 
 def open_media_library(app):
     previous=getattr(app,'media_library_window',None)
@@ -49,16 +49,23 @@ def open_media_library(app):
             except Exception:pass
             text=media_title(path)
             label=f'{LABELS[kind]} · {text[:32]}'
+            if kind=='PowerPoint':
+                from media_library import metadata
+                mode=metadata(path).get('presentation',{}).get('kind')
+                label+='\n'+('Original · live' if mode=='native_presentation' else 'Folienbilder')
             options={'image':photo,'compound':'top'} if photo is not None else {}
             ttk.Button(grid,text=label,command=lambda p=path:add(p),**options).grid(
                 row=i//3,column=i%3,sticky='nsew',padx=5,pady=5,ipady=12 if photo is None else 0)
         for i in range(3):grid.columnconfigure(i,weight=1)
     def start_import(paths):
         if not paths or busy[0]:return
+        modes=choose_file_modes(w,paths)
+        if modes is None:return
+        importer=selected_presentation_importer(modes)
         busy[0]=True;import_button.configure(state='disabled');status.set('Medien werden importiert …')
         results=queue.Queue(maxsize=1)
         def work():
-            try:results.put(import_batch(list(paths),app.data_home,app.import_image,import_presentation))
+            try:results.put(import_batch(list(paths),app.data_home,app.import_image,importer))
             except Exception as exc:results.put(([],[str(exc)]))
         def poll():
             try:copied,warnings=results.get_nowait()

@@ -262,7 +262,10 @@ class SlideBrowser(tk.Frame):
             try:templates=template_pages(row)
             except Exception:pass
         deck=row.get('pages',[]) if row and row.get('kind')=='presentation' else []
-        deck_key=(id(row),tile,rh) if deck else None
+        if row and row.get('kind')=='native_presentation':
+            from native_powerpoint import native_preview_pages
+            deck=native_preview_pages(row)
+        deck_key=(id(row),tuple(deck),tile,rh) if deck else None
         if getattr(self,'deck_key',None)!=deck_key:
             self.deck_key=deck_key;self.deck_cache={}
         if row:
@@ -300,7 +303,7 @@ class SlideBrowser(tk.Frame):
             if row and not directed:
                 if row.get('kind')=='template':
                     if i<len(templates):self.rich_fonts.extend(draw_template(c,templates[i],(sx,sy,sw,sh),tags=(tag,)))
-                elif row.get('kind')=='presentation':
+                elif row.get('kind')=='presentation' or row.get('kind')=='native_presentation' and deck:
                     try:
                         if i not in self.deck_cache:
                             from PIL import Image,ImageTk
@@ -311,6 +314,8 @@ class SlideBrowser(tk.Frame):
                         c.create_image(sx+sw/2,sy+sh/2,image=photo,tags=tag)
                     except Exception:
                         c.create_text(sx+sw/2,sy+sh/2,text='Folie fehlt',fill=p['red'],tags=tag)
+                elif row.get('kind')=='native_presentation':
+                    c.create_text(sx+sw/2,sy+sh/2,text=f'Folie {i+1}\nVorschau nicht verfügbar' if row.get('preview_error') else f'Folie {i+1}\nVorschau wird vorbereitet',fill='#FFFFFF',justify='center',tags=tag)
                 elif row.get('kind')=='countdown':
                     style=countdown_layout(row.get('countdown_layout'))
                     photo=draw_countdown_background(c,(sx,sy,sw,sh),style,bg,image,tags=(tag,))

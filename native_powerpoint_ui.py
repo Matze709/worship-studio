@@ -2,19 +2,51 @@
 import threading
 from queue import Queue, Empty
 from tkinter import messagebox as mb
-from native_powerpoint import PowerPointSession, powerpoint_available
+from native_powerpoint import PowerPointSession, powerpoint_available,native_preview_pages,build_native_previews
 
 class NativePowerPointUI:
     native_session = None
     native_pending = False
     native_poll_job = None
 
+    def request_native_previews(self,row,force=False):
+        if native_preview_pages(row) and not force:return
+        if self.native_session is not None:
+            if force:mb.showinfo('PowerPoint-Vorschau','Bitte zuerst die laufende PowerPoint-Präsentation beenden.',parent=self.r)
+            return
+        jobs=getattr(self,'native_preview_jobs',None)
+        if jobs is None:self.native_preview_jobs=jobs=set()
+        key=id(row)
+        if key in jobs:return
+        jobs.add(key)
+        snapshot=dict(row);results=Queue()
+        if force:row.pop('preview_error',None)
+        def work():results.put(build_native_previews(snapshot,self.data_home))
+        def poll():
+            try:result=results.get_nowait()
+            except Empty:self.r.after(100,poll);return
+            jobs.discard(key)
+            if not any(r is row for r in self.rows):return
+            row.update(result);self.autosave()
+            if self.idx() is not None and self.rows[self.idx()] is row:
+                self.parts.schedule();self.preview_slide()
+                if result.get('preview_error'):
+                    self.status.set('PowerPoint-Vorschau nicht verfügbar: '+result['preview_error'])
+                    if force:mb.showwarning('PowerPoint-Vorschau',result['preview_error'],parent=self.r)
+        threading.Thread(target=work,daemon=True,name='worship-pp-preview').start();self.r.after(100,poll)
+
     def start_native(self, row, active, screens):
         if not powerpoint_available():
-            self.status.set('Microsoft PowerPoint für macOS ist nicht installiert. Bitte statischen Import verwenden.')
+            message='Microsoft PowerPoint für macOS ist nicht installiert. Die Originaldatei bleibt gespeichert.'
+            self.status.set(message);mb.showerror('PowerPoint nicht verfügbar',message,parent=self.r)
             return
         if len(active) != 1:
-            self.status.set('Native PowerPoint-Ausgabe: bitte genau einen Ausgabebildschirm für diese Position wählen.')
+            message='Native PowerPoint-Ausgabe: bitte genau einen Ausgabebildschirm für diese Position wählen.'
+            self.status.set(message);mb.showwarning('PowerPoint-Ausgabe',message,parent=self.r)
+            return
+        if getattr(self,'native_preview_jobs',set()):
+            message='PowerPoint-Vorschaubilder werden noch erzeugt. Bitte kurz warten und erneut „Live anzeigen“ wählen.'
+            self.status.set(message);mb.showinfo('PowerPoint wird vorbereitet',message,parent=self.r)
             return
         target=active[0]
         if not mb.askokcancel('Native PowerPoint-Ausgabe',
@@ -65,18 +97,27 @@ class NativePowerPointUI:
                 if action=='start':
                     self.native_error=value
                     self.live.clear('PowerPoint-Start fehlgeschlagen')
+                    mb.showerror('PowerPoint-Start fehlgeschlagen',value,parent=self.r)
                     self.native_submit('stop')
                 elif action=='status':
                     self.live.clear('PowerPoint-Status nicht verfügbar · Stopp / erneut versuchen')
                     self.native_poll_job=self.r.after(3000,self.native_poll)
                 elif action=='stop':
                     self.live.clear('PowerPoint konnte nicht beendet werden · bitte manuell beenden')
+                    mb.showwarning('PowerPoint beenden',value,parent=self.r)
+                elif self.native_queue:self.native_submit(self.native_queue.pop(0))
+                else:self.native_poll_job=self.r.after(1500,self.native_poll)
                 return
             if value is None:
                 self.native_finished()
                 return
             row=session.row
-            self.live.clear(f'PowerPoint · Folie {value+1} / {session.count}\nNative Ausgabe (keine Live-Vorschau)')
+            previews=native_preview_pages(row)
+            self.live_monitor_title.set('Live · PowerPoint (Standbild-Vorschau)')
+            if previews:
+                try:self.draw_image(self.live,previews[value])
+                except Exception:self.live.clear(f'PowerPoint · Folie {value+1} / {session.count}')
+            else:self.live.clear(f'PowerPoint · Folie {value+1} / {session.count}\nOriginalausgabe in PowerPoint')
             self.live_name.set(row['title'])
             self.parts.mark_live(row,value)
             self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Folie {value+1}/{session.count}')
@@ -98,6 +139,7 @@ class NativePowerPointUI:
         if entry and entry[0].winfo_exists():
             entry[1].clear();entry[0].deiconify()
         self.live.clear('PowerPoint beendet')
+        self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
         self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
         self.r.deiconify();self.r.lift()
         self.status.set(self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv')

@@ -663,14 +663,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             mb.showinfo('PowerPoint-Import','Ein Import läuft bereits.',parent=self.r);return
         path=fd.askopenfilename(parent=self.r,title='PowerPoint importieren',filetypes=[('PowerPoint / PDF','*.pptx *.ppt *.pdf'),('PowerPoint','*.pptx *.ppt'),('PDF','*.pdf')])
         if not path:return
-        from native_powerpoint import import_native,powerpoint_available
-        native=False
-        if Path(path).suffix.lower()=='.pptx' and sys.platform=='darwin':
-            choice=mb.askyesnocancel('PowerPoint-Wiedergabe','Ja: Native Wiedergabe mit Animationen, Übergängen, Audio und Videos (Microsoft PowerPoint erforderlich).\n\nNein: Statische Folienbilder ohne Effekte.\n\nAbbrechen: Kein Import.',parent=self.r)
-            if choice is None:return
-            native=choice
-            if native and not powerpoint_available():
-                mb.showerror('PowerPoint fehlt','Bitte Microsoft PowerPoint installieren oder statische Folienbilder wählen.',parent=self.r);return
+        from presentation_import import choose_presentation_mode,import_with_mode
+        mode=choose_presentation_mode(self.r,path)
+        if mode is None:return
+        native=mode=='native'
         plan=self.rows
         selected=self.idx()
         anchor=plan[selected] if selected is not None else None
@@ -688,7 +684,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         def work():
             try:
                 from media_library import import_medium,media_row
-                result.put((True,import_native(path,self.data_home) if native else media_row(import_medium(path,self.data_home,self.import_image,import_presentation))))
+                result.put((True,media_row(import_medium(path,self.data_home,self.import_image,
+                    lambda source,home:import_with_mode(source,home,mode)))))
             except Exception as exc:result.put((False,str(exc)))
         def poll():
             try:ok,value=result.get_nowait()

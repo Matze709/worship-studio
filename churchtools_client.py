@@ -320,7 +320,7 @@ def attachment_metadata(item):
     if not isinstance(url,str) or not url:return None
     return display,suffix,url
 
-def import_event_attachments(client,event_id,data_home,import_image,import_presentation,*,files=None,download=None):
+def import_event_attachments(client,event_id,data_home,import_image,import_presentation,*,files=None,download=None,presentation_modes=None):
     """Fetch supported uploads into local media; isolate per-file failures."""
     import tempfile
     from pathlib import Path
@@ -359,7 +359,10 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
                         with zipfile.ZipFile(source) as archive:
                             if any('vbaproject' in member.casefold() for member in archive.namelist()):
                                 raise ValueError('Makros werden nicht importiert.')
-                    row=import_presentation(source,data_home)
+                    if presentation_modes is not None and suffix in ('.ppt','.pptx'):
+                        from presentation_import import import_with_mode
+                        row=import_with_mode(source,data_home,presentation_modes.get(url),import_presentation)
+                    else:row=import_presentation(source,data_home)
                     row.update(title=title,source_name=name)
                 row['churchtools_attachment']=True
                 rows.append(row)
@@ -377,7 +380,7 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
     return rows,warnings
 
 
-def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,import_presentation):
+def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,import_presentation,*,attachment_files=None,presentation_modes=None):
     """Use only the current ChurchTools files, never a local title match."""
     import tempfile, shutil
     from pathlib import Path
@@ -407,7 +410,7 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
                 row['warning']='ChurchTools: '+str(exc) if isinstance(exc,ValueError) else 'ChurchTools-Lieddatei nicht abrufbar.'
                 warnings.append(row['title']+': '+row['warning'])
         if with_files:
-            try:attachments=client.event_files(event_id)
+            try:attachments=client.event_files(event_id) if attachment_files is None else attachment_files
             except Exception:warnings.append('Event-Anhänge konnten nicht abgerufen werden.')
             for item in attachments[:30]:
                 try:meta=attachment_metadata(item)
@@ -437,7 +440,7 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
             source=requests[url][1];size=source.stat().st_size
             if size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
             shutil.copyfile(source,dest);return size
-        extra,attachment_warnings=import_event_attachments(client,event_id,data_home,import_image,import_presentation,files=attachments,download=downloaded)
+        extra,attachment_warnings=import_event_attachments(client,event_id,data_home,import_image,import_presentation,files=attachments,download=downloaded,presentation_modes=presentation_modes)
         return extra,warnings+attachment_warnings
 
 

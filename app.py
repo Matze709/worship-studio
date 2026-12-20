@@ -251,11 +251,14 @@ class App(NativePowerPointUI, StudioUI):
     def import_dropped_files(self,paths,slot):
         import threading,queue
         from file_drop import prepare_dropped_files
-        from presentation_import import import_presentation
+        from presentation_import import choose_file_modes,selected_presentation_importer
         from media_library import import_medium,media_row
+        if getattr(self,'file_drop_busy',False):return
+        modes=choose_file_modes(self.r,paths)
+        if modes is None:return
+        import_presentation=selected_presentation_importer(modes)
         def catalog_presentation(path,home):
             return media_row(import_medium(path,home,self.import_image,import_presentation))
-        if getattr(self,'file_drop_busy',False):return
         plan=self.rows
         before=plan[slot-1] if slot>0 else None
         after=plan[slot] if slot<len(plan) else None
@@ -345,9 +348,9 @@ class App(NativePowerPointUI, StudioUI):
         ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e')
 
     def churchtools_dialog(self):
-        from churchtools_client import ChurchTools, agenda_rows, import_agenda_files
-        from download_confirmation import approval_for
-        from presentation_import import import_presentation
+        from churchtools_client import ChurchTools, agenda_rows, import_agenda_files, attachment_metadata
+        from download_confirmation import approval_for,clean
+        from presentation_import import import_presentation,choose_presentation_mode
         import threading, queue, copy
         from urllib.error import HTTPError
         w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,780))
@@ -520,8 +523,32 @@ class App(NativePowerPointUI, StudioUI):
                     self.status.set(f'ChurchTools-Ablauf lokal gespeichert · {count} Event-Anhänge')
                     if warnings:mb.showwarning('ChurchTools-Import','Nicht alle Dateien konnten übernommen werden:\n\n'+'\n'.join(warnings),parent=w)
                     w.destroy()
-                background(lambda:import_agenda_files(client,rows,event['id'],with_files,self.data_home,self.import_image,import_presentation),finish)
-                info.set('ChurchTools-Lieddateien und Anhänge werden geprüft …')
+                def start_files(loaded_files):
+                    files,listing_warnings=loaded_files
+                    modes={}
+                    # The attachment list is fetched before the download
+                    # confirmation. All mode choices happen on the UI thread.
+                    for item in files[:30]:
+                        try:meta=attachment_metadata(item)
+                        except (TypeError,ValueError):continue
+                        if not meta:continue
+                        name,suffix,url=meta
+                        if suffix not in ('.ppt','.pptx') or url in modes:continue
+                        mode=choose_presentation_mode(w,clean(name),suffix)
+                        if mode is None:
+                            info.set('Import abgebrochen');return
+                        modes[url]=mode
+                    def complete(result):
+                        attachments,warnings=result
+                        finish((attachments,listing_warnings+warnings))
+                    background(lambda:import_agenda_files(client,rows,event['id'],with_files,self.data_home,self.import_image,import_presentation,
+                        attachment_files=files,presentation_modes=modes),complete)
+                    info.set('ChurchTools-Lieddateien und Anhänge werden geprüft …')
+                def list_attachments():
+                    try:return client.event_files(event['id']),[]
+                    except Exception:return [],['Event-Anhänge konnten nicht abgerufen werden.']
+                if with_files:background(list_attachments,start_files)
+                else:start_files(([],[]))
             background(lambda:client.agenda_with_sermon(event['id'],event.get('name'),preview=True) if with_sermon else client.agenda_preview(event['id']),loaded,missing_agenda=True)
         include_sermon=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,0))
@@ -799,7 +826,9 @@ class App(NativePowerPointUI, StudioUI):
             elif row['kind']=='combination':self.slides=combination_slides(row,self.resolve_bible,section_key,format_timer)
             elif row['kind']=='bible_reference':self.slides=self.resolve_bible(row['reference'])
             elif row['kind']=='template':self.slides=template_slides(row)
-            elif row['kind']=='native_presentation':self.slides=native_slides(row)
+            elif row['kind']=='native_presentation':
+                self.slides=native_slides(row)
+                if not row.get('preview_error'):self.request_native_previews(row)
             elif row['kind']=='presentation':self.slides=[('',f'Folie {j+1}') for j,_ in enumerate(presentation_pages(row))]
             elif row['kind']=='camera':self.slides=[('','Live-Kamera')]
             elif row['kind']=='image':
@@ -1238,7 +1267,11 @@ class App(NativePowerPointUI, StudioUI):
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
                 self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output,index=sel[0])
             elif row['kind']=='template':self.preview.template_slide(template_pages(row)[sel[0]])
-            elif row['kind']=='native_presentation':self.preview.clear('PowerPoint · native Wiedergabe\nOriginalfolie in PowerPoint')
+            elif row['kind']=='native_presentation':
+                from native_powerpoint import native_preview_pages
+                pages=native_preview_pages(row)
+                if pages:self.draw_image(self.preview,pages[sel[0]])
+                else:self.preview.clear('PowerPoint · Original\nVorschau fehlt – Rechtsklick: Vorschau erzeugen' if row.get('preview_error') else 'PowerPoint · Vorschau wird vorbereitet …')
             elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
             elif row['kind']=='image':self.draw_image(self.preview,row['path'])
             elif row['kind']=='countdown':
@@ -1585,6 +1618,11 @@ class App(NativePowerPointUI, StudioUI):
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
+        if row['kind']=='native_presentation' and len(active)>1:
+            target=self.monitor_output if self.monitor_output in active else active[0]
+            if not mb.askyesno('PowerPoint-Ausgabe',
+                'PowerPoint benötigt eine einzelne Ausgabe. Soll „'+self.output_name(target)+'“ für diese Präsentation verwendet werden?\n\nNein: Ausgabe im Ablauf auswählen.',parent=self.r):return
+            self.set_row_outputs(row,[target]);active=[target]
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
         if row['kind']=='native_presentation':return self.start_native(row,active,screens)

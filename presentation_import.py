@@ -11,6 +11,71 @@ MAX_SLIDES=300
 MAX_SOURCE=200*1024**2
 MAX_CACHE=600*1024**2
 
+def choose_presentation_mode(parent,name,suffix=None):
+    """Ask before any conversion; only the main GUI thread calls this."""
+    suffix=(suffix or Path(name).suffix).lower()
+    if suffix not in ('.pptx','.ppt'):return 'images'
+    import tkinter as tk
+    from tkinter import ttk
+    from native_powerpoint import powerpoint_available
+    dialog=tk.Toplevel(parent)
+    dialog.title('PowerPoint importieren');dialog.transient(parent)
+    frame=ttk.Frame(dialog,padding=20);frame.pack(fill='both',expand=True)
+    ttk.Label(frame,text='Wie soll die Präsentation gespeichert werden?',font=('TkDefaultFont',14,'bold'),wraplength=550).pack(anchor='w')
+    ttk.Label(frame,text=Path(name).name,wraplength=550).pack(anchor='w',pady=(4,16))
+    result=[None]
+    def select(mode):
+        result[0]=mode;dialog.destroy()
+    ttk.Button(frame,text='Als echte PowerPoint importieren',command=lambda:select('native'),
+               state='normal' if suffix=='.pptx' else 'disabled',style='Accent.TButton').pack(fill='x')
+    if suffix=='.ppt':
+        explanation='Altes .ppt-Format: Bitte zuerst in PowerPoint als makrofreie .pptx speichern, um die Originalwiedergabe zu verwenden.'
+    else:
+        explanation='Die Originaldatei bleibt unverändert. PowerPoint selbst spielt Animationen, Übergänge, eingebettete Videos und Audio ab.'
+        if not powerpoint_available():
+            explanation+=' Für die Wiedergabe muss Microsoft PowerPoint für macOS installiert sein.'
+    ttk.Label(frame,text=explanation,wraplength=550).pack(anchor='w',pady=(4,16))
+    ttk.Button(frame,text='Als Folienbilder importieren',command=lambda:select('images')).pack(fill='x')
+    ttk.Label(frame,text='Statische Bilder pro Folie, ohne Animationen, Übergänge oder Videos.',wraplength=550).pack(anchor='w',pady=(4,16))
+    cancel=ttk.Button(frame,text='Abbrechen',command=dialog.destroy);cancel.pack(anchor='e')
+    dialog.protocol('WM_DELETE_WINDOW',dialog.destroy);dialog.bind('<Escape>',lambda e:dialog.destroy())
+    old_grab=parent.grab_current()
+    dialog.update_idletasks();dialog.grab_set();cancel.focus_set()
+    parent.wait_window(dialog)
+    if old_grab is not None and old_grab.winfo_exists():old_grab.grab_set()
+    return result[0]
+
+def choose_file_modes(parent,paths):
+    """Collect all decisions before launching any background import."""
+    modes={}
+    for path in paths[:30]:
+        key=str(Path(path).resolve())
+        if key in modes or Path(path).suffix.lower() not in ('.ppt','.pptx'):continue
+        mode=choose_presentation_mode(parent,str(path))
+        if mode is None:return None
+        modes[key]=mode
+    return modes
+
+def import_with_mode(source,home,mode,static_import=None):
+    """Native means the unmodified package, never a fallback to images."""
+    if mode=='native':
+        from native_powerpoint import import_native,build_native_previews
+        row=import_native(source,home)
+        row.update(build_native_previews(row,home))
+    elif mode=='images':
+        row=(static_import or import_presentation)(source,home)
+    else:raise ValueError('Kein PowerPoint-Importmodus ausgewählt.')
+    row['presentation_mode']=mode
+    return row
+
+def selected_presentation_importer(modes):
+    def load(source,home):
+        key=str(Path(source).resolve())
+        if Path(source).suffix.lower() in ('.ppt','.pptx') and key not in modes:
+            raise ValueError('PowerPoint-Importmodus wurde nicht bestätigt.')
+        return import_with_mode(source,home,modes.get(key,'images'))
+    return load
+
 def libreoffice_path():
     for candidate in (shutil.which('soffice'),shutil.which('libreoffice'),
             '/Applications/LibreOffice.app/Contents/MacOS/soffice',
@@ -82,7 +147,8 @@ on run argv
     tell application "Microsoft PowerPoint"
         open sourceFile
         set importedDocument to active presentation
-        if name of importedDocument is not (item 3 of argv) then error "Importdatei nicht aktiv"
+        set expectedName to item 3 of argv
+        if name of importedDocument is not expectedName and (name of importedDocument & ".pptx") is not expectedName then error "Importdatei nicht aktiv"
         try
             save importedDocument in targetFile as save as PDF
         on error errMsg number errNum

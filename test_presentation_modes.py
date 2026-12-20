@@ -1,0 +1,162 @@
+"""Regression coverage for every presentation import route and mode."""
+import json
+import os
+import sys
+import shutil
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import Mock,patch
+from PIL import Image
+from presentation_import import choose_file_modes,import_with_mode,selected_presentation_importer,presentation_pages
+from native_powerpoint import native_slides,PowerPointSession
+from media_library import import_medium,media_row,poster
+from file_drop import prepare_dropped_files
+from churchtools_client import import_agenda_files
+from output_profiles import selected_outputs,load_outputs
+
+FIXTURE=Path(__file__).parent/'test_assets'/'animated-presentation.pptx'
+
+class PresentationModeTests(unittest.TestCase):
+    def test_native_preserves_animation_transition_embedded_video_and_session_copy(self):
+        with tempfile.TemporaryDirectory() as folder,patch('native_powerpoint.build_native_previews',return_value={'preview_pages':[],'preview_error':'Kein Konverter'}):
+            row=import_with_mode(FIXTURE,folder,'native',Mock(side_effect=AssertionError('No rasterization')))
+            self.assertEqual(row['kind'],'native_presentation')
+            self.assertEqual(row['slide_count'],2)
+            self.assertEqual(row['presentation_mode'],'native')
+            self.assertNotIn('pages',row)
+            stored=Path(row['path'])
+            self.assertEqual(stored.read_bytes(),FIXTURE.read_bytes())
+            session=PowerPointSession(json.loads(json.dumps(row)),folder)
+            self.assertEqual(session.path.read_bytes(),FIXTURE.read_bytes())
+            with zipfile.ZipFile(stored) as z:
+                slide=z.read('ppt/slides/slide1.xml')
+                self.assertIn(b'<p:transition',slide);self.assertIn(b'clickEffect',slide)
+                self.assertTrue(any(x.endswith('.mp4') for x in z.namelist()))
+                self.assertIn(b'<p:timing',z.read('ppt/slides/slide2.xml'))
+            self.assertEqual(native_slides(row),[('','Folie 1'),('','Folie 2')])
+
+    def test_choice_cancel_and_missing_confirmation(self):
+        paths=['Beispiel.pptx','Beispiel.pdf','Weitere.ppt']
+        with patch('presentation_import.choose_presentation_mode',side_effect=['native',None]) as choose:
+            self.assertIsNone(choose_file_modes(Mock(),paths))
+            self.assertEqual(choose.call_count,2)
+        with patch('presentation_import.choose_presentation_mode',side_effect=['native','images']):
+            modes=choose_file_modes(Mock(),paths)
+        self.assertEqual(modes[str(Path(paths[0]).resolve())],'native')
+        self.assertEqual(modes[str(Path(paths[2]).resolve())],'images')
+        with self.assertRaisesRegex(ValueError,'nicht bestätigt'):
+            selected_presentation_importer({})(FIXTURE,'unused')
+        with self.assertRaises(ValueError):import_with_mode(FIXTURE,'unused',None)
+        with self.assertRaises(ValueError):import_with_mode('legacy.ppt','unused','native')
+
+    def test_catalog_and_drop_keep_native_original(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder);source=home/'Test.pptx';shutil.copyfile(FIXTURE,source)
+            importer=selected_presentation_importer({str(source.resolve()):'native'})
+            previews=[]
+            for i in range(2):
+                page=home/f'preview{i}.png';Image.new('RGB',(16,9)).save(page);previews.append(str(page))
+            with patch('native_powerpoint.build_native_previews',return_value={'preview_pages':previews,'preview_error':''}):
+                stored=import_medium(source,home,Mock(),importer)
+                row=media_row(stored)
+                self.assertEqual(row['kind'],'native_presentation')
+                self.assertEqual(source.read_bytes(),Path(row['path']).read_bytes())
+                self.assertEqual(poster(stored),Path(previews[0]))
+                def catalog_import(path,home):
+                    return media_row(import_medium(path,home,Mock(),importer))
+                rows,warnings=prepare_dropped_files([source],Mock(),catalog_import,Mock(),home)
+                self.assertEqual(warnings,[])
+                self.assertEqual(rows[0]['kind'],'native_presentation')
+                self.assertEqual(Path(rows[0]['path']).read_bytes(),FIXTURE.read_bytes())
+                source.unlink()
+                self.assertEqual(len(native_slides(media_row(stored))),2)
+
+    def test_images_choice_uses_converter_and_marks_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page=Path(folder)/'01.png';Image.new('RGB',(16,9)).save(page)
+            static=Mock(return_value={'kind':'presentation','title':'Test','pages':[str(page)]})
+            row=import_with_mode(FIXTURE,folder,'images',static)
+            static.assert_called_once_with(FIXTURE,folder)
+            self.assertEqual(row['presentation_mode'],'images')
+            self.assertEqual(presentation_pages(row),[str(page)])
+
+    def test_churchtools_attachment_modes_and_single_download_batch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            client=Mock()
+            files=[{'filename':'Original.pptx','fileUrl':'/native'},
+                   {'filename':'Bilder.pptx','fileUrl':'/images'}]
+            def batch(requests):
+                self.assertEqual(set(requests),{'/native','/images'})
+                for url in requests:requests[url][1].write_bytes(FIXTURE.read_bytes())
+                return {}
+            client.download_batch.side_effect=batch
+            page=Path(folder)/'page.png';Image.new('RGB',(20,10)).save(page)
+            static=Mock(return_value={'kind':'presentation','pages':[str(page)]})
+            with patch('native_powerpoint.build_native_previews',return_value={'preview_pages':[],'preview_error':'Kein Konverter'}):
+                rows,warnings=import_agenda_files(client,[],1,True,folder,Mock(),static,
+                    attachment_files=files,presentation_modes={'/native':'native','/images':'images'})
+            self.assertEqual(warnings,[])
+            self.assertEqual([x['kind'] for x in rows],['heading','native_presentation','presentation'])
+            self.assertEqual(rows[1]['title'],'Original')
+            self.assertEqual(Path(rows[1]['path']).read_bytes(),FIXTURE.read_bytes())
+            self.assertEqual(rows[2]['presentation_mode'],'images')
+            self.assertTrue(rows[1]['churchtools_attachment'])
+            client.download_batch.assert_called_once();client.event_files.assert_not_called();static.assert_called_once()
+
+    def test_native_default_one_output_but_explicit_choice_preserved(self):
+        profiles=load_outputs({})
+        row={'kind':'native_presentation'}
+        self.assertEqual(selected_outputs(row,profiles),['Beamer'])
+        self.assertEqual(selected_outputs(dict(row,outputs=['Stage']),profiles),['Stage'])
+        self.assertEqual(selected_outputs({'kind':'presentation'},profiles),['Beamer','Stage','Zusatz'])
+
+    def test_native_preview_failure_does_not_change_playback_kind(self):
+        from native_powerpoint import build_native_previews,native_preview_pages,import_native
+        with tempfile.TemporaryDirectory() as folder:
+            row=import_native(FIXTURE,folder)
+            with patch('presentation_import.import_presentation',side_effect=ValueError('Keine Vorschau möglich')):
+                row.update(build_native_previews(row,folder))
+            self.assertEqual(row['kind'],'native_presentation')
+            self.assertEqual(native_preview_pages(row),[])
+            self.assertIn('Keine Vorschau',row['preview_error'])
+            self.assertEqual(Path(row['path']).read_bytes(),FIXTURE.read_bytes())
+
+    def test_dialog_buttons_native_images_and_cancel(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from presentation_import import choose_presentation_mode
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            def button(label):
+                def click():
+                    def walk(w):
+                        for child in w.winfo_children():
+                            yield child
+                            yield from walk(child)
+                    for child in walk(root):
+                        if isinstance(child,ttk.Button) and child.cget('text')==label:
+                            child.invoke();return
+                    for child in root.winfo_children():
+                        if isinstance(child,tk.Toplevel):child.destroy()
+                root.after(100,click)
+            for label,expected in [('Als echte PowerPoint importieren','native'),
+                                   ('Als Folienbilder importieren','images'),('Abbrechen',None)]:
+                button(label)
+                self.assertEqual(choose_presentation_mode(root,'Test.pptx'),expected)
+        finally:root.destroy()
+
+    @unittest.skipUnless(sys.platform=='darwin' and os.environ.get('WORSHIP_TEST_POWERPOINT')=='1',
+                         'Optionaler echter Office-Test auf einem Mac mit installiertem PowerPoint')
+    def test_real_powerpoint_start_and_stop_opt_in(self):
+        from native_powerpoint import import_native,powerpoint_available
+        self.assertTrue(powerpoint_available(),'Microsoft PowerPoint muss installiert sein.')
+        with tempfile.TemporaryDirectory() as folder:
+            row=import_native(FIXTURE,folder)
+            session=PowerPointSession(row,folder)
+            try:
+                self.assertEqual(session.command('start'),0)
+                self.assertEqual(session.command('status'),0)
+            finally:session.command('stop')
