@@ -79,9 +79,83 @@ class ChurchToolsWritebackTests(unittest.TestCase):
         requests=[c.args[0] for c in opener.open.call_args_list]
         self.assertEqual([r.get_method() for r in requests],['GET','GET','POST'])
         self.assertTrue(requests[0].full_url.endswith('/whoami?with_session=true'))
-        self.assertTrue(requests[1].full_url.endswith('/csrf'))
+        self.assertTrue(requests[1].full_url.endswith('/csrftoken'))
         self.assertTrue(requests[2].full_url.endswith('/files/song_arrangement/9'))
         self.assertEqual(requests[2].get_header('Csrf-token'),'test-csrf')
         self.assertIn(b'name="files[]"',requests[2].data)
         from urllib.request import HTTPCookieProcessor
         self.assertTrue(any(isinstance(h,HTTPCookieProcessor) for h in factory.call_args.args))
+
+    def test_legacy_csrf_fallback_is_read_only(self):
+        import io
+        from urllib.error import HTTPError
+        from churchtools_writeback import upload
+        self.client.token='test-token'
+        opener=Mock()
+        missing=HTTPError(self.client.base+'/csrftoken',404,'Not found',{},io.BytesIO(b'{}'))
+        opener.open.side_effect=[io.BytesIO(b'{}'),missing,io.BytesIO(b'{"data":"legacy-token"}'),io.BytesIO(b'{}')]
+        with patch('urllib.request.build_opener',return_value=opener):
+            upload(self.client,9,'Test.sng',self.new)
+        requests=[c.args[0] for c in opener.open.call_args_list]
+        self.assertEqual([r.get_method() for r in requests],['GET','GET','GET','POST'])
+        self.assertTrue(requests[2].full_url.endswith('/csrf'))
+        self.assertEqual(requests[3].get_header('Csrf-token'),'legacy-token')
+
+    def test_csrf_404_reports_preflight_and_never_uploads(self):
+        import io
+        from urllib.error import HTTPError
+        from churchtools_writeback import upload
+        self.client.token='test-token'
+        opener=Mock()
+        def missing(route):
+            return HTTPError(self.client.base+route,404,'Not found',{},io.BytesIO(b'{"message":"Not found."}'))
+        opener.open.side_effect=[io.BytesIO(b'{}'),missing('/csrftoken'),missing('/csrf')]
+        with patch('urllib.request.build_opener',return_value=opener):
+            with self.assertRaisesRegex(ValueError,r'CSRF-Token abrufen.*HTTP 404.*GET /api/csrf'):
+                upload(self.client,9,'Test.sng',self.new)
+        self.assertEqual([c.args[0].get_method() for c in opener.open.call_args_list],['GET','GET','GET'])
+
+    def test_missing_csrf_token_does_not_send_write(self):
+        import io
+        from churchtools_writeback import upload
+        self.client.token='test-token'
+        opener=Mock()
+        opener.open.side_effect=[io.BytesIO(b'{}'),io.BytesIO(b'{"data":null}')]
+        with patch('urllib.request.build_opener',return_value=opener):
+            with self.assertRaisesRegex(ValueError,'CSRF-Token fehlt'):
+                upload(self.client,9,'Test.sng',self.new)
+        self.assertEqual(opener.open.call_count,2)
+
+    def test_upload_404_is_distinguished_and_never_retried(self):
+        import io
+        from urllib.error import HTTPError
+        from churchtools_writeback import upload
+        self.client.token='test-token'
+        opener=Mock()
+        missing=HTTPError(self.client.base+'/files/song_arrangement/9',404,'Not found',{},io.BytesIO(b'{"message":"Not found."}'))
+        opener.open.side_effect=[io.BytesIO(b'{}'),io.BytesIO(b'{"data":"test-csrf"}'),missing]
+        with patch('urllib.request.build_opener',return_value=opener):
+            with self.assertRaisesRegex(ValueError,r'SNG-Datei hochladen.*HTTP 404.*POST /api/files/song_arrangement/9'):
+                upload(self.client,9,'Test.sng',self.new)
+        self.assertEqual([c.args[0].get_method() for c in opener.open.call_args_list],['GET','GET','POST'])
+
+    def test_read_404_names_the_arrangement_lookup(self):
+        import io
+        from urllib.error import HTTPError
+        from churchtools_writeback import arrangement_target
+        self.client.get.side_effect=HTTPError(self.client.base+'/songs/7/arrangements',404,'Not found',{},io.BytesIO(b'{}'))
+        with self.assertRaisesRegex(ValueError,r'Song-Arrangement prüfen.*HTTP 404.*GET /api/songs/7/arrangements'):
+            arrangement_target(self.client,self.origin)
+
+    def test_delete_uses_same_authenticated_csrf_session(self):
+        import io
+        from churchtools_writeback import request
+        self.client.token='test-token'
+        opener=Mock()
+        opener.open.side_effect=[io.BytesIO(b'{}'),io.BytesIO(b'{"data":"test-csrf"}'),io.BytesIO(b'')]
+        with patch('urllib.request.build_opener',return_value=opener):
+            request(self.client,'/files/10','DELETE')
+        req=opener.open.call_args_list[-1].args[0]
+        self.assertEqual(req.get_method(),'DELETE')
+        self.assertTrue(req.full_url.endswith('/files/10'))
+        self.assertEqual(req.get_header('Csrf-token'),'test-csrf')

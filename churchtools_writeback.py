@@ -8,6 +8,7 @@ import tempfile
 import uuid
 import urllib.request
 import urllib.parse
+from urllib.error import HTTPError
 from pathlib import Path
 import certifi
 from importer import song,section_key,normalize_song_sections
@@ -20,6 +21,27 @@ def digest(data):
 def positive_id(value):
     if not re.fullmatch(r'[1-9][0-9]*',str(value)):raise ValueError('ChurchTools-ID fehlt oder ist ungültig.')
     return int(value)
+
+def api_error(exc,stage,method,path,*,secrets=()):
+    """Report the exact operation, not the instance URL or authentication data."""
+    detail=''
+    try:
+        payload=json.loads(exc.read(65536))
+        if isinstance(payload,dict):
+            detail=str(payload.get('translatedMessage') or payload.get('message') or '')[:400]
+            fields=payload.get('errors')
+            if isinstance(fields,list):
+                detail+=' '+ '; '.join(str(f.get('message',''))[:200] for f in fields[:3] if isinstance(f,dict))
+    except (ValueError,OSError):pass
+    for secret in secrets:
+        if isinstance(secret,str) and secret:detail=detail.replace(secret,'[ausgeblendet]')
+    hint={401:'ChurchTools-Anmeldung prüfen.',403:'Schreib- bzw. Leserechte in ChurchTools prüfen.',
+          404:'API-Endpunkt oder Arrangement/Datei nicht gefunden.',405:'API-Methode wird nicht unterstützt.'}.get(exc.code,'ChurchTools-Antwort prüfen.')
+    return ValueError(f'ChurchTools: {stage} – HTTP {exc.code} ({method} /api{path}). {hint} {detail.strip()}'.strip())
+
+def read_api(client,path,stage):
+    try:return client.get(path)
+    except HTTPError as exc:raise api_error(exc,stage,'GET',path,secrets=(getattr(client,'token',None),)) from exc
 
 def sng_bytes(value):
     value=normalize_song_sections(value)
@@ -43,7 +65,7 @@ def signature(value):
             [section_key(x) for x in v['order']])
 
 def file_entries(client,aid):
-    entries=client.get('/files/song_arrangement/'+str(aid))
+    entries=read_api(client,'/files/song_arrangement/'+str(aid),'Dateien des Arrangements abrufen')
     if not isinstance(entries,list):raise ValueError('Dateiliste des Arrangements nicht verfügbar.')
     result=[]
     for f in entries:
@@ -70,44 +92,42 @@ def download(client,url,name=None,purpose=None):
         return path.read_bytes()
 
 def request(client,path,method,data=None,content_type=None):
-    """Use a real session for multipart uploads; never blindly repeat a write."""
-    from urllib.error import HTTPError
+    """Authenticate in one cookie session, use the documented CSRF route, write once."""
     headers={'Authorization':'Login '+client.token,'Accept':'application/json'}
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
         urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
-    session=urllib.request.Request(client.base+'/whoami?with_session=true',headers=headers)
-    try:
-        with opener.open(session,timeout=15) as response:
-            if len(response.read(1024*1024+1))>1024*1024:raise ValueError('ChurchTools-Sitzungsantwort zu groß.')
-        if content_type and content_type.startswith('multipart/form-data'):
-            # ChurchTools form uploads may require CSRF protection even with a login token.
-            csrf_req=urllib.request.Request(client.base+'/csrf',headers=headers)
-            with opener.open(csrf_req,timeout=15) as response:
-                raw=response.read(65536+1)
-            if len(raw)>65536:raise ValueError('ChurchTools-CSRF-Antwort zu groß.')
-            token=json.loads(raw).get('data')
-            if isinstance(token,dict):token=token.get('token') or token.get('csrfToken')
-            if not isinstance(token,str) or not token.strip() or any(c in token for c in ('\r','\n')):
-                raise ValueError('ChurchTools lieferte keinen gültigen CSRF-Token.')
-            headers['CSRF-Token']=token
-        if content_type:headers['Content-Type']=content_type
-        req=urllib.request.Request(client.base+path,data=data,headers=headers,method=method)
-        with opener.open(req,timeout=30) as response:
-            raw=response.read(1024*1024+1)
-            if len(raw)>1024*1024:raise ValueError('ChurchTools-Antwort zu groß.')
-            return raw
-    except HTTPError as exc:
-        # Keep server-side validation details, but never echo request headers or URLs.
-        detail=''
+    def exchange(route,verb,stage,body=None,limit=1024*1024,timeout=15):
+        req=urllib.request.Request(client.base+route,data=body,headers=headers,method=verb)
         try:
-            payload=json.loads(exc.read(65536))
-            if isinstance(payload,dict):
-                detail=str(payload.get('translatedMessage') or payload.get('message') or '')[:400]
-                fields=payload.get('errors')
-                if isinstance(fields,list):
-                    detail+=' '+ '; '.join(str(f.get('message',''))[:200] for f in fields[:3] if isinstance(f,dict))
-        except (ValueError,OSError):pass
-        raise ValueError(f'ChurchTools HTTP {exc.code}: '+(detail.strip() or 'Schreibrechte oder Dateibeschränkung prüfen.')) from exc
+            with opener.open(req,timeout=timeout) as response:
+                raw=response.read(limit+1)
+        except HTTPError as exc:
+            raise api_error(exc,stage,verb,route,secrets=(client.token,headers.get('CSRF-Token'))) from exc
+        if len(raw)>limit:raise ValueError(f'ChurchTools: {stage} – Antwort zu groß.')
+        return raw
+    exchange('/whoami?with_session=true','GET','Sitzung aufbauen')
+    # Current ChurchTools API: GET /api/csrftoken. The historical /csrf route
+    # is only a read-only compatibility fallback, never a repeated upload.
+    for route in ('/csrftoken','/csrf'):
+        try:
+            raw=exchange(route,'GET','CSRF-Token abrufen',limit=65536)
+            break
+        except ValueError as exc:
+            if route=='/csrftoken' and isinstance(exc.__cause__,HTTPError) and exc.__cause__.code in (404,405):
+                continue
+            raise
+    try:
+        payload=json.loads(raw)
+        token=payload.get('data') if isinstance(payload,dict) else payload
+        if isinstance(token,dict):token=token.get('token') or token.get('csrfToken')
+        if not isinstance(token,str) or not token.strip() or any(c in token for c in ('\r','\n')):
+            raise ValueError()
+    except ValueError:
+        raise ValueError('ChurchTools: CSRF-Token fehlt oder ist ungültig. Bitte die Anmeldung prüfen. Keine Datei wurde übertragen.') from None
+    headers['CSRF-Token']=token
+    if content_type:headers['Content-Type']=content_type
+    stage='SNG-Datei hochladen' if method=='POST' else 'Alte SNG-Datei entfernen'
+    return exchange(path,method,stage,body=data,timeout=30)
 
 def upload(client,aid,name,data):
     name=Path(name.replace(chr(92),'/')).name
@@ -119,7 +139,7 @@ def upload(client,aid,name,data):
 def arrangement_target(client,origin):
     if origin.get('base')!=client.base:raise ValueError('Die ChurchTools-Instanz stimmt nicht mit der Liedherkunft überein.')
     sid=positive_id(origin.get('song_id'))
-    arrangements=client.get('/songs/'+str(sid)+'/arrangements')
+    arrangements=read_api(client,'/songs/'+str(sid)+'/arrangements','Song-Arrangement prüfen')
     if isinstance(arrangements,dict):arrangements=arrangements.get('arrangements',[])
     if not isinstance(arrangements,list):raise ValueError('Arrangements konnten nicht abgerufen werden.')
     ids=[positive_id(a['id']) for a in arrangements if isinstance(a,dict) and a.get('id')]
