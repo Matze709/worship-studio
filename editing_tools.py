@@ -394,7 +394,8 @@ class EditingTools:
                 source=Path(path)
                 if source.stat().st_size>4*1024*1024:raise ValueError('SNG-Datei zu groß.')
                 parsed=song(source.read_bytes())
-                parsed['metadata'].setdefault('Title',source.stem)
+                if not parsed['metadata'].get('Title','').strip():
+                    parsed['metadata']['Title']=source.stem
                 self.save_assigned_choice(row,parsed,w,lambda:w.destroy(),filename=source.name)
             except Exception as exc:mb.showerror('Lied zuordnen',str(exc),parent=w)
         def new():
@@ -417,7 +418,6 @@ class EditingTools:
         item.pop('churchtools_origin',None)
         item.pop('churchtools_pending',None)
         item=validate_song(item,item.get('metadata',{}),item.get('sections',[]),item.get('order',[]),section_key)
-        sng_bytes(item)  # validate serialization before showing any write prompt
         origin=copy.deepcopy(row.get('churchtools_origin') or {})
         if row.get('churchtools_song_id'):origin.setdefault('song_id',row['churchtools_song_id'])
         has_ct=bool(origin or row.get('churchtools_song'))
@@ -442,6 +442,9 @@ class EditingTools:
         answer=mb.askyesnocancel('Lied speichern','Wo soll die Lieddatei gespeichert werden?\n\nJa: In ChurchTools speichern (SNG im ursprünglichen Arrangement).\nNein: Nur lokal speichern.\nAbbrechen: Keine Änderung.',default='no',parent=parent)
         if answer is None:return
         if not answer:commit();return
+        # Local JSON storage never requires an SNG export. Validate the SNG
+        # representation only when the user explicitly chooses ChurchTools.
+        sng_bytes(item)
         if not origin.get('song_id') or not origin.get('base'):raise ValueError('ChurchTools-Ziel fehlt. Bitte den Ablauf erneut aus ChurchTools importieren.')
         address=getattr(self,'churchtools_url','');token=getattr(self,'churchtools_token','')
         if not address or not token:address,token=load_connection(self.data_home,self.cfg.get('churchtools_url',''))

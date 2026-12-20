@@ -65,6 +65,51 @@ class StudioFeatures(unittest.TestCase):
             buttons['Neues Lied anlegen …'].invoke();a.new.assert_called_once_with(assign_row=row)
         finally:root.destroy()
 
+    def test_local_sng_assignment_uses_database_not_export(self):
+        import json,sqlite3
+        from importer import song
+        from editing_tools import EditingTools
+        raw=('#Title=Lokales Lied\n#(c)=Copyright\n#CCLI-Lizenz=123\n'
+             '#VerseOrder=Vers 1,Refrain,Vers 1\n---\nVers 1\nText A\n---\nRefrain\nText B\n').encode('utf-8-sig')
+        parsed=song(raw)
+        origin={'base':'https://example.church.tools/api','song_id':7,'arrangement_id':9}
+        for target in (None,origin):
+            with self.subTest(target=target),sqlite3.connect(':memory:') as db:
+                db.execute('CREATE TABLE songs(title TEXT PRIMARY KEY,data TEXT)')
+                row={'kind':'song','title':'Fehlt','song':None,'warning':'SNG fehlt','outputs':['Stage']}
+                if target:row['churchtools_origin']=target
+                a=Mock();a.rows=[row];a.db=db
+                a.store.side_effect=lambda *args,**kwargs:app.App.store(a,*args,**kwargs)
+                a.replace_assigned_song.side_effect=lambda *args:EditingTools.replace_assigned_song(a,*args)
+                done=Mock()
+                with patch('churchtools_writeback.sng_bytes',side_effect=ValueError('Export nicht möglich')) as export, \
+                        patch('churchtools_client.ChurchTools') as client, \
+                        patch('editing_tools.mb.askyesnocancel',return_value=False), \
+                        patch('editing_tools.mb.askyesno',return_value=True):
+                    EditingTools.save_assigned_choice(a,row,parsed,a.r,done,filename='Lokal.sng')
+                export.assert_not_called();client.assert_not_called();done.assert_called_once()
+                saved=json.loads(db.execute('SELECT data FROM songs WHERE title=?',('Lokales Lied',)).fetchone()[0])
+                self.assertEqual(saved['metadata'],parsed['metadata'])
+                self.assertEqual(saved['order'],parsed['order'])
+                self.assertEqual(a.rows[0]['song'],saved)
+                self.assertEqual(a.rows[0]['outputs'],['Stage'])
+                self.assertNotIn('warning',a.rows[0])
+                if target:
+                    self.assertEqual(saved['churchtools_origin'],target)
+                    self.assertTrue(saved['churchtools_pending'])
+                else:self.assertNotIn('churchtools_origin',saved)
+
+    def test_remote_assignment_validates_only_after_remote_choice(self):
+        from editing_tools import EditingTools
+        row={'kind':'song','song':None,'title':'Fehlt','churchtools_origin':{'base':'https://example.church.tools/api','song_id':7,'arrangement_id':9}}
+        item={'metadata':{'Title':'Test','Notiz':'Zeile 1\nZeile 2'},'sections':[{'label':'Vers 1','text':'Text'}],'order':['Vers 1']}
+        a=Mock();a.rows=[row];done=Mock()
+        with patch('churchtools_client.ChurchTools') as client,patch('editing_tools.mb.askyesnocancel',return_value=True) as choice:
+            with self.assertRaisesRegex(ValueError,'Notiz.*Lokal speichern'):
+                EditingTools.save_assigned_choice(a,row,item,a.r,done)
+        choice.assert_called_once();client.assert_not_called()
+        a.store.assert_not_called();a.replace_assigned_song.assert_not_called();done.assert_not_called()
+
     def test_assignment_replaces_exact_row_keeps_routing_and_correct_origin(self):
         from editing_tools import EditingTools
         original={'kind':'song','title':'Import-Titel','song':None,'warning':'Fehlt',

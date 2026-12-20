@@ -15,6 +15,22 @@ class ChurchToolsWritebackTests(unittest.TestCase):
     def test_sng_roundtrip(self):
         self.assertEqual(signature(song(self.new)),signature(self.edited))
         self.assertEqual(song(self.new)['metadata']['CCLI'],'123')
+    def test_sng_roundtrip_preserves_punctuated_metadata(self):
+        source=('#Title=Test\r\n#(c)=2026\r\n#CCLI-Lizenz=123\r\n'
+                '#Eigene Notiz=Änderung = erlaubt\r\n#VerseOrder=Vers 1,Refrain,Vers 1\r\n'
+                '---\r\nVers 1\r\nVerszeile\r\n---\r\nRefrain\r\nRefrainzeile\r\n').encode('utf-8-sig')
+        parsed=song(source)
+        exported=song(sng_bytes(parsed))
+        self.assertEqual(exported['metadata'],parsed['metadata'])
+        self.assertEqual(signature(exported),signature(parsed))
+    def test_export_rejects_header_injection_without_discarding_metadata(self):
+        for key,value in [('Custom=Key','value'),('Custom\nKey','value'),
+                          ('Notiz','erste\n#Title=zweite'),('Notiz','erste\u2028zweite')]:
+            with self.subTest(key=key,value=value):
+                item=dict(self.original,metadata={**self.original['metadata'],key:value})
+                with self.assertRaisesRegex(ValueError,'Lokal speichern'):
+                    sng_bytes(item)
+                self.assertEqual(item['metadata'][key],value)
     def test_replace_only_after_verified_upload(self):
         old=(10,'Test.sng','/old');new=(11,'Test.sng','/new')
         with tempfile.TemporaryDirectory() as temp,patch('churchtools_writeback.file_entries',side_effect=[[old],[old,new],[new]]),patch('churchtools_writeback.download',side_effect=lambda c,u,*args:self.old if u=='/old' else self.new),patch('churchtools_writeback.upload') as upload,patch('churchtools_writeback.request') as request:

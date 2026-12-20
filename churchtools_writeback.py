@@ -47,8 +47,14 @@ def sng_bytes(value):
     value=normalize_song_sections(value)
     metadata=dict(value['metadata'])
     metadata['VerseOrder']=','.join(value['order'])
-    if any(not re.fullmatch(r'[A-Za-z0-9_]+',str(k)) or '\r' in str(v) or '\n' in str(v) for k,v in metadata.items()):
-        raise ValueError('Mehrzeilige oder ungültige SNG-Metadaten können nicht übertragen werden.')
+    # SongBeamer metadata can include punctuation, spaces and non-ASCII
+    # characters in keys (for example copyright and custom fields). The
+    # actual format uses the first "=" as a separator, not an identifier.
+    for k,v in metadata.items():
+        if not isinstance(k,str) or not k.strip() or re.search(r'[=\x00-\x1f\x7f-\x9f\u2028\u2029]',k):
+            raise ValueError('Ungültiger SNG-Metadatenname. Lokal speichern ist weiterhin möglich.')
+        if re.search(r'[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]',str(v)):
+            raise ValueError(f'SNG-Metadatenfeld „{k}“ enthält einen Zeilenumbruch oder ein Steuerzeichen. Lokal speichern ist weiterhin möglich.')
     lines=['#'+k+'='+str(v) for k,v in metadata.items()]
     for part in value['sections']:
         label=part['label'].strip()
