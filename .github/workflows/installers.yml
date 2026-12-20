@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '40c379c3ea9a79d03ce8e6a9361952808b3b5e01'
+    if: github.event.before == 'a49e6f962bc9563f62e722743f3e4c18fad76bf4'
     runs-on: ubuntu-latest
     permissions:
       contents: write
