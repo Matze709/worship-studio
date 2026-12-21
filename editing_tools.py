@@ -316,6 +316,8 @@ class EditingTools:
             elif row.get('kind')=='template':items.append(('Bearbeiten','Vorlage bearbeiten …',lambda:self.template_dialog(row=row)))
             elif row.get('kind')=='native_presentation':
                 items.append(('Bearbeiten','PowerPoint-Vorschau erzeugen …',lambda:self.request_native_previews(row,force=True)))
+                timing_label='Automatische Folienwechsel ausschalten' if row.get('native_use_timings',False) else 'Automatische Folienwechsel einschalten'
+                items.append(('PowerPoint',timing_label,lambda:self.toggle_native_timings(row)))
             elif row.get('kind')=='note':items.append(('Bearbeiten','Text bearbeiten …',lambda:self.note_editor(row)))
             elif row.get('kind')=='countdown':items.append(('Bearbeiten','Countdown bearbeiten …',lambda:self.add_countdown(row)))
             elif row.get('kind')=='camera':items.append(('Bearbeiten','Kamera wechseln …',lambda:self.camera_dialog(row)))
@@ -338,6 +340,14 @@ class EditingTools:
         if row is not None:
             items.append(('Entfernen','Kombination entfernen (Unterpunkte behalten)' if row.get('kind')=='combination' else 'Position entfernen',self.remove))
         return self.modern_menu(event,widget or self.list.canvas,items,title=row.get('title','Aktionen') if row else 'Ablauf',output_row=row)
+
+    def toggle_native_timings(self,row):
+        if row.get('kind')!='native_presentation':return
+        enabled=not bool(row.get('native_use_timings',False))
+        self.record_undo('PowerPoint-Folienwechsel geändert: '+row.get('title',''))
+        row['native_use_timings']=enabled
+        self.autosave()
+        self.status.set(('PowerPoint: gespeicherte Folienwechsel aktiviert' if enabled else 'PowerPoint: manuelle Folienwechsel aktiviert')+' · gilt ab nächstem Live-Start')
 
     def song_pagination_dialog(self,row):
         w=self.dialog_window('Folienaufteilung',row.get('title',''),(560,320))

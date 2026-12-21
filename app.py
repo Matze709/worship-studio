@@ -17,7 +17,7 @@ from combination_tools import combination_parts, combination_slides, migrate_com
 from presentation_import import presentation_pages
 from template_tools import template_pages, template_slides
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
-from display_tools import list_displays, resolve_outputs, place_display
+from display_tools import list_displays, resolve_outputs, place_display, mac_online_display_ids
 from shortcuts import load_shortcuts, install_shortcuts
 from presenter import GlobalPresenter
 from native_powerpoint import native_slides
@@ -1375,11 +1375,11 @@ class App(NativePowerPointUI, StudioUI):
                     unsafe=assigned is not None and by_id.get(assigned['id'])!=assigned
                     unsafe=unsafe or (fullscreen and assigned is None and (signature is None or (previous is not None and signature!=previous)))
                     if getattr(self,"native_session",None) is not None and n==self.native_target:
-                        # The hidden Worship Studio output is not the native
-                        # PowerPoint window. A Space/geometry change alone
-                        # must never stop Office.
-                        unsafe=self.native_display_disconnected(assigned,by_id,signature is not None and bool(by_id))
-                        if unsafe:self.native_submit("stop")
+                        # AppKit may report different screens in Office's
+                        # Spaces. Only physical CoreGraphics presence matters.
+                        online_ids=set(by_id) if assigned and assigned['id'] in by_id else mac_online_display_ids() if assigned else None
+                        unsafe=self.native_display_disconnected(assigned,online_ids)
+                        if unsafe:self.native_display_lost()
                     if unsafe:
                         self.close_output(n);closed.append(self.output_name(n))
                 self.refresh_monitor_formats()

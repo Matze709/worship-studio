@@ -74,6 +74,30 @@ def mac_displays():
                            width=round(frame.size.width),height=round(frame.size.height),primary=i==0))
     return result
 
+def mac_online_display_ids():
+    """Physical CoreGraphics monitor IDs, independent of AppKit Spaces.
+    None means detection was inconclusive; never use that as a disconnect.
+    """
+    if sys.platform!='darwin':return None
+    import ctypes as c
+    try:
+        cg=c.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+        get_online=cg.CGGetOnlineDisplayList
+        get_online.argtypes=[c.c_uint32,c.POINTER(c.c_uint32),c.POINTER(c.c_uint32)]
+        get_online.restype=c.c_int32
+        displays=(c.c_uint32*64)();count=c.c_uint32()
+        if get_online(64,displays,c.byref(count))!=0 or not 0<count.value<64:return None
+        result=set()
+        for display in displays[:count.value]:
+            stable=mac_display_uuid(display)
+            # If UUID resolution failed, absence of an assigned UUID cannot
+            # be established safely.
+            if not stable or stable==str(display):return None
+            result.update(('mac:'+stable,'mac:'+str(display)))
+        return result
+    except Exception:return None
+
+
 def list_displays():
     if sys.platform=='win32':screens=windows_displays()
     elif sys.platform=='darwin':screens=mac_displays()

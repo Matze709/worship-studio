@@ -30,7 +30,12 @@ class PresentationModeTests(unittest.TestCase):
             self.assertEqual(stored.read_bytes(),FIXTURE.read_bytes())
             session=PowerPointSession(json.loads(json.dumps(row)),folder)
             session.prepare()
-            self.assertEqual(session.path.read_bytes(),FIXTURE.read_bytes())
+            self.assertEqual(session.path.suffix,'.ppsx')
+            with zipfile.ZipFile(FIXTURE) as source,zipfile.ZipFile(session.path) as show:
+                original_parts=set(source.namelist())-{'[Content_Types].xml','ppt/presProps.xml'}
+                for name in original_parts:self.assertEqual(source.read(name),show.read(name),name)
+                self.assertIn(b'presentationml.slideshow.main+xml',show.read('[Content_Types].xml'))
+                self.assertIn(b'browse',show.read('ppt/presProps.xml'))
             with zipfile.ZipFile(stored) as z:
                 slide=z.read('ppt/slides/slide1.xml')
                 self.assertIn(b'<p:transition',slide);self.assertIn(b'clickEffect',slide)
@@ -106,6 +111,16 @@ class PresentationModeTests(unittest.TestCase):
             self.assertTrue(rows[1]['churchtools_attachment'])
             client.download_batch.assert_called_once();client.event_files.assert_not_called();static.assert_called_once()
 
+    def test_native_timings_toggle_is_saved_for_next_start(self):
+        from app import App
+        a=Mock();row={'kind':'native_presentation','title':'Test'}
+        App.toggle_native_timings(a,row)
+        self.assertTrue(row['native_use_timings'])
+        a.autosave.assert_called_once()
+        App.toggle_native_timings(a,row)
+        self.assertFalse(row['native_use_timings'])
+        self.assertEqual(a.autosave.call_count,2)
+
     def test_native_default_one_output_but_explicit_choice_preserved(self):
         profiles=load_outputs({})
         row={'kind':'native_presentation'}
@@ -142,7 +157,7 @@ class PresentationModeTests(unittest.TestCase):
                 patch('native_powerpoint_ui.mb') as dialogs:
             NativePowerPointUI.start_native(a,row,['Beamer'],{})
         self.assertEqual(dialogs.mock_calls,[])
-        session.assert_called_once_with(row,'unused')
+        session.assert_called_once_with(row,'unused',bounds=None)
         window.withdraw.assert_called_once()
         a.native_submit.assert_called_once_with('start')
         a.status.set.assert_called_with('PowerPoint startet · Beamer')

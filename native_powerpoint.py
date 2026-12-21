@@ -5,6 +5,11 @@ import subprocess
 import sys
 import uuid
 import zipfile
+import threading
+import time
+from collections import deque
+from datetime import datetime
+from powerpoint_show import make_powerpoint_show
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -15,9 +20,9 @@ def powerpoint_available():
         (base / 'Microsoft PowerPoint.app').is_dir()
         for base in (Path('/Applications'), Path.home() / 'Applications'))
 
-def slide_count(path):
+def slide_count(path, session_show=False):
     path = Path(path)
-    if path.suffix.lower() != '.pptx' or not path.is_file() or path.stat().st_size > MAX_SOURCE:
+    if path.suffix.lower() != ('.ppsx' if session_show else '.pptx') or not path.is_file() or path.stat().st_size > MAX_SOURCE:
         raise ValueError('Native Wiedergabe benötigt eine .pptx-Datei (max. 200 MB).')
     try:
         with zipfile.ZipFile(path) as deck:
@@ -74,109 +79,155 @@ def build_native_previews(row,home):
         # A preview error must not discard an otherwise valid native deck.
         return {'preview_pages':[],'preview_error':str(exc)[:400]}
 
-# Only an explicit stop may close the uniquely named Office document.
-# A missing slideshow view is not proof that the presentation was closed.
+# PowerPoint opens a real .ppsx show through LaunchServices. AppleScript
+# only locates/control the existing uniquely named show; it NEVER starts one.
 PENDING = 'pending'
 MISSING = 'missing'
+APP_CLOSED = 'app-closed'
 SCRIPT = r'''
 on run argv
     set actionName to item 1 of argv
     set docName to item 2 of argv
     set docStem to text 1 thru -6 of docName
-    if actionName is not "start" and application "Microsoft PowerPoint" is not running then return "ended"
+    if actionName is "start" then
+        -- Give LaunchServices and the native show time to initialize before
+        -- sending any Apple Events to Office.
+        delay 1.5
+        repeat 40 times
+            if application "Microsoft PowerPoint" is running then exit repeat
+            delay 0.25
+        end repeat
+    end if
+    if application "Microsoft PowerPoint" is not running then return "app-closed"
     tell application "Microsoft PowerPoint"
         set lookupAttempts to 1
         if actionName is "start" then set lookupAttempts to 40
+        set ownedWindow to missing value
         set matchedName to missing value
         repeat lookupAttempts times
+            if application "Microsoft PowerPoint" is not running then return "app-closed"
+            -- PPSX can have a slideshow window even without an editor window.
+            -- Match by this session's unique document name, never by focus.
+            set windowCount to count slide show windows
+            repeat with showIndex from 1 to windowCount
+                try
+                    set windowNumber to showIndex as integer
+                    set candidateName to (get name of presentation of slide show window windowNumber) as text
+                    if candidateName is docName or candidateName is docStem or candidateName is (docStem & ".pptx") then
+                        set ownedWindow to a reference to slide show window windowNumber
+                        exit repeat
+                    end if
+                end try
+            end repeat
+            if ownedWindow is not missing value then exit repeat
             if (count presentations) > 0 then
                 set openNames to (get name of every presentation)
                 repeat with nameItem in openNames
                     set candidateName to (contents of nameItem) as text
-                    if candidateName is docName or candidateName is docStem then
+                    if candidateName is docName or candidateName is docStem or candidateName is (docStem & ".pptx") then
                         set matchedName to candidateName
+                        try
+                            set ownedWindow to slide show window of presentation matchedName
+                        end try
                         exit repeat
                     end if
                 end repeat
             end if
-            if matchedName is not missing value then exit repeat
+            if ownedWindow is not missing value then exit repeat
             if actionName is "start" then delay 0.25
         end repeat
-        if matchedName is missing value then
-            if actionName is "stop" then return "ended"
-            if actionName is "status" then return "missing"
-            error "Worship Studio-Präsentation nicht gefunden"
-        end if
-        set ownedDoc to a reference to presentation matchedName
         if actionName is "stop" then
-            try
-                exit slide show slide show view of slide show window of ownedDoc
-            end try
-            close ownedDoc saving no
+            if ownedWindow is not missing value then
+                try
+                    exit slide show slide show view of ownedWindow
+                end try
+            end if
+            -- Exiting a PPSX often closes its document or the application.
+            -- Do not accidentally relaunch Office during cleanup.
+            if application "Microsoft PowerPoint" is not running then return "ended"
+            if (count presentations) > 0 then
+                set openNames to (get name of every presentation)
+                repeat with nameItem in openNames
+                    set candidateName to (contents of nameItem) as text
+                    if candidateName is docName or candidateName is docStem or candidateName is (docStem & ".pptx") then
+                        set ownedDoc to a reference to presentation candidateName
+                        close ownedDoc saving no
+                        exit repeat
+                    end if
+                end repeat
+            end if
             return "ended"
         end if
-        if actionName is "start" then
-            -- Do not restart a slideshow that is already running on retry.
-            set alreadyPlaying to false
-            try
-                set showView to slide show view of slide show window of ownedDoc
-                if (current show position of showView) > 0 then set alreadyPlaying to true
-            end try
-            if not alreadyPlaying then
-                activate
-                run slide show slide show settings of ownedDoc
-            end if
-        end if
-        set viewAttempts to 1
-        if actionName is "start" then set viewAttempts to 40
-        set positionBefore to missing value
-        repeat viewAttempts times
-            -- Query the view directly. The generic 'exists' check can give
-            -- a false negative during PowerPoint's fullscreen transition.
-            try
-                set showView to slide show view of slide show window of ownedDoc
-                set candidatePosition to current show position of showView
-                if candidatePosition is not missing value and candidatePosition > 0 then
-                    set positionBefore to candidatePosition
-                    exit repeat
-                end if
-            end try
-            if actionName is "start" then delay 0.25
-        end repeat
-        if positionBefore is missing value then
+        if ownedWindow is missing value then
+            if actionName is "status" and matchedName is missing value and windowCount is 0 then return "missing"
             if actionName is "start" or actionName is "status" then return "pending"
             error "PowerPoint-Bildschirmpräsentation noch nicht erreichbar"
+        end if
+        set positionBefore to missing value
+        try
+            set showView to slide show view of ownedWindow
+            set candidatePosition to current show position of showView
+            if candidatePosition is not missing value and candidatePosition > 0 then set positionBefore to candidatePosition
+        end try
+        if positionBefore is missing value then
+            if actionName is "start" or actionName is "status" then return "pending"
+            error "PowerPoint-Folienstatus noch nicht erreichbar"
+        end if
+        -- Bounds are sent until the first placement attempt succeeds.
+        set placementWarning to false
+        if (count argv) >= 7 then
+            try
+                set left position of ownedWindow to (item 4 of argv) as integer
+                set top of ownedWindow to (item 5 of argv) as integer
+                set width of ownedWindow to (item 6 of argv) as integer
+                set height of ownedWindow to (item 7 of argv) as integer
+                set targetX to (item 4 of argv) as integer
+                set targetY to (item 5 of argv) as integer
+                set actualX to left position of ownedWindow
+                set actualY to top of ownedWindow
+                if actualX < targetX - 100 or actualX > targetX + 100 or actualY < targetY - 100 or actualY > targetY + 100 then set placementWarning to true
+            on error
+                set placementWarning to true
+            end try
         end if
         if actionName is "next" then
             go to next slide showView
         else if actionName is "previous" then
             go to previous slide showView
         end if
+        set positionAfter to missing value
         try
-            return (slide index of slide of showView) as text
+            set positionAfter to (slide index of slide of showView) as text
         on error
             try
-                return (current show position of showView) as text
-            on error
-                -- Keep checking rather than assuming that a navigation action
-                -- reached the desired slide or closed the document.
-                return "pending"
+                set positionAfter to (current show position of showView) as text
             end try
         end try
+        if positionAfter is missing value then return "pending"
+        if placementWarning then return "placement-warning:" & positionAfter
+        return positionAfter
     end tell
 end run
 '''
 
 class PowerPointSession:
-    def __init__(self, row, home, runner=subprocess.run):
+    def __init__(self, row, home, runner=subprocess.run, bounds=None):
         self.row = row
         self.runner = runner
         # No file access here: the UI creates the session on the Tk thread.
         # Preparation and all Office commands run on its worker thread.
         self.count = 0
         self.source = row['path']
+        self.use_timings=bool(row.get('native_use_timings',False))
         base = Path(home) / 'native-presentations' / 'sessions'
-        self.path = base / ('Worship-' + uuid.uuid4().hex + '.pptx')
+        self.path = base / ('Worship-' + uuid.uuid4().hex + '.ppsx')
+        self.bounds = tuple(int(bounds[k]) for k in ('x','y','width','height')) if bounds else None
+        if self.bounds and min(self.bounds[2:])<100:raise ValueError('Ungültige PowerPoint-Ausgabegröße.')
+        self.placement_warning = False
+        self.placement_attempted = False
+        self.log_path = base.parent / 'powerpoint-live.log'
+        self.events = deque(maxlen=150)
+        self.event_lock = threading.Lock()
         self.prepared = False
         self.open_requested = False
         self.open_dispatched = False
@@ -187,8 +238,8 @@ class PowerPointSession:
         try:
             self.count = slide_count(self.source)
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(self.source, self.path)
-            if slide_count(self.path) != self.count:
+            make_powerpoint_show(self.source,self.path,use_timings=self.use_timings)
+            if slide_count(self.path,session_show=True) != self.count:
                 raise ValueError('Präsentation wurde während der Vorbereitung verändert.')
         except OSError as exc:
             try:self.path.unlink(missing_ok=True)
@@ -200,7 +251,32 @@ class PowerPointSession:
             raise
         self.prepared = True
 
+    def record_event(self,event):
+        # UI callbacks may add a reason here without doing any disk access.
+        with self.event_lock:
+            self.events.append(datetime.now().astimezone().isoformat(timespec='milliseconds')+' '+str(event).replace('\n',' ')[:700])
+
+    def flush_log(self):
+        try:
+            self.log_path.parent.mkdir(parents=True,exist_ok=True)
+            with self.event_lock:content='\n'.join(self.events)+'\n'
+            self.log_path.write_text(content,encoding='utf-8')
+        except OSError:pass # Diagnostics must never interrupt the slide show.
+
     def command(self, action):
+        start=time.monotonic()
+        self.record_event('Befehl '+action)
+        try:
+            result=self._command(action)
+            self.record_event(f'Ergebnis {action}: {result!r} ({time.monotonic()-start:.2f}s)')
+            return result
+        except Exception as exc:
+            detail=str(exc).replace(str(self.path),'<Sitzungskopie>').replace(str(self.source),'<Original>')
+            self.record_event(f'Fehler {action}: {detail}')
+            raise
+        finally:self.flush_log()
+
+    def _command(self, action):
         if action not in ('start', 'next', 'previous', 'status', 'stop'):
             raise ValueError('Unbekannter PowerPoint-Befehl.')
         if action == 'start':
@@ -210,6 +286,7 @@ class PowerPointSession:
             # the Office sandbox or asking Office to open an arbitrary path.
             if not self.open_dispatched:
                 self.open_requested = True
+                self.record_event('LaunchServices öffnet native PPSX im Einzelfenster; automatische Folienwechsel: '+('an' if self.use_timings else 'aus'))
                 open_powerpoint_document(self.path,runner=self.runner)
                 self.open_dispatched = True
         elif not self.open_requested:
@@ -220,8 +297,10 @@ class PowerPointSession:
                 return None
             raise ValueError('PowerPoint wurde noch nicht gestartet.')
         try:
-            result = self.runner(['/usr/bin/osascript', '-e', SCRIPT, action, self.path.name, str(self.path)],
-                                 capture_output=True, text=True, timeout=60 if action == 'start' else 8)
+            args=['/usr/bin/osascript','-e',SCRIPT,action,self.path.name,str(self.path)]
+            placing=bool(self.bounds and not self.placement_attempted and action in ('start','status'))
+            if placing:args.extend(map(str,self.bounds))
+            result = self.runner(args,capture_output=True,text=True,timeout=60 if action == 'start' else 8)
         except (OSError, subprocess.TimeoutExpired) as exc:
             self.missing_polls = 0
             raise ValueError('PowerPoint antwortet nicht rechtzeitig. Bitte offene PowerPoint-Dialoge prüfen und erneut versuchen.') from exc
@@ -243,6 +322,15 @@ class PowerPointSession:
                            'stop': 'PowerPoint konnte die Präsentation nicht beenden.'}[action]
             raise ValueError(message + '\n' + detail[-450:])
         value = result.stdout.strip()
+        if value == APP_CLOSED:
+            try:self.path.unlink(missing_ok=True)
+            except OSError:self.record_event('Temporäre Sitzungsdatei konnte nicht entfernt werden')
+            return None if action=='stop' else APP_CLOSED
+        if value.startswith('placement-warning:'):
+            self.placement_warning=True
+            self.placement_attempted=True
+            self.record_event('Fensterposition von PowerPoint nicht bestätigt')
+            value=value.split(':',1)[1]
         if value == MISSING and action == 'status':
             # Wait for consecutive successful document-list queries before
             # considering a manually closed document gone. Never close it here.
@@ -263,4 +351,5 @@ class PowerPointSession:
         if not 0 <= index < self.count:
             if action in ('start','status'):return PENDING
             raise ValueError('PowerPoint meldet eine ungültige Foliennummer.')
+        if placing:self.placement_attempted=True
         return index
