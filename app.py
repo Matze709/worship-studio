@@ -1949,11 +1949,11 @@ class App(NativePowerPointUI, StudioUI):
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         q=tk.StringVar(master=w);folder=tk.StringVar(master=w,value=self.cfg.get('song_folder',''))
         info=tk.StringVar(master=w);count_text=tk.StringVar(master=w)
-        source=tk.StringVar(master=w,value='Lokale Lieder')
+        source=tk.StringVar(master=w,value='ChurchTools')
         top=ttk.Frame(f);top.pack(fill='x',pady=(0,8))
         ttk.Label(top,text='QUELLE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
         from workspace_style import SourceSwitch
-        sources=SourceSwitch(top,source,('Lokale Lieder','ChurchTools'),lambda:switch(),self.ui_palette);sources.pack(side='left')
+        sources=SourceSwitch(top,source,('ChurchTools','Lokale Lieder'),lambda:switch(),self.ui_palette);sources.pack(side='left')
         ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='right')
         folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
         ttk.Label(folderbar,textvariable=folder,style='DialogMuted.TLabel',wraplength=430).pack(side='left',fill='x',expand=True)
@@ -2183,7 +2183,7 @@ class App(NativePowerPointUI, StudioUI):
         if assigning:ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
         table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
         q.trace_add('write',refresh)
-        refresh();search.focus_set()
+        switch();search.focus_set()
 
     def modules(self):
         w=self.dialog_window('Bibelmodule','Übersetzungen einmal importieren und dauerhaft offline verwenden.',(700,500))
