@@ -1,4 +1,5 @@
 """Native, macro-free PowerPoint playback. Office owns the actual slideshow."""
+import re
 import shutil
 import subprocess
 import sys
@@ -79,23 +80,38 @@ on run argv
     set actionName to item 1 of argv
     set docName to item 2 of argv
     set docPath to item 3 of argv
+    set docStem to text 1 thru -6 of docName
     if actionName is not "start" and application "Microsoft PowerPoint" is not running then return "ended"
     tell application "Microsoft PowerPoint"
+        set lookupAttempts to 1
         if actionName is "start" then
             activate
-            open POSIX file docPath
+            open (POSIX file docPath)
+            -- Office can return before the document appears in its collection.
+            set lookupAttempts to 40
         end if
-        set ownedDoc to missing value
-        repeat with p in presentations
-            if name of p is docName or (name of p & ".pptx") is docName then
-                set ownedDoc to contents of p
-                exit repeat
+        set matchedName to missing value
+        repeat lookupAttempts times
+            -- Ask Office for actual names, then compare local text values.
+            -- Do not use "name of p" on a repeat reference: -2763.
+            if (count presentations) > 0 then
+                set openNames to (get name of every presentation)
+                repeat with nameItem in openNames
+                    set candidateName to (contents of nameItem) as text
+                    if candidateName is docName or candidateName is docStem then
+                        set matchedName to candidateName
+                        exit repeat
+                    end if
+                end repeat
             end if
+            if matchedName is not missing value then exit repeat
+            if actionName is "start" then delay 0.25
         end repeat
-        if ownedDoc is missing value then
+        if matchedName is missing value then
             if actionName is "stop" or actionName is "status" then return "ended"
             error "Worship Studio-Präsentation nicht gefunden"
         end if
+        set ownedDoc to a reference to presentation matchedName
         if actionName is "start" then
             run slide show slide show settings of ownedDoc
             -- Opening and starting Office can be asynchronous.
@@ -115,16 +131,14 @@ on run argv
             close ownedDoc saving no
             return "ended"
         end if
-        try
-            set showView to slide show view of slide show window of ownedDoc
-            set positionBefore to current show position of showView
-        on error
-            if actionName is "status" then
+        if actionName is "status" then
+            if not (exists slide show window of ownedDoc) then
                 close ownedDoc saving no
                 return "ended"
             end if
-            error "Keine laufende Bildschirmpräsentation"
-        end try
+        end if
+        set showView to slide show view of slide show window of ownedDoc
+        set positionBefore to current show position of showView
         if actionName is "next" then
             go to next slide showView
         else if actionName is "previous" then
@@ -157,11 +171,25 @@ class PowerPointSession:
             raise ValueError('Unbekannter PowerPoint-Befehl.')
         try:
             result = self.runner(['/usr/bin/osascript', '-e', SCRIPT, action, self.path.name, str(self.path)],
-                                 capture_output=True, text=True, timeout=30 if action == 'start' else 8)
+                                 capture_output=True, text=True, timeout=60 if action == 'start' else 8)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise ValueError('PowerPoint antwortet nicht. Bitte PowerPoint und macOS-Automation prüfen.') from exc
+            raise ValueError('PowerPoint antwortet nicht rechtzeitig. Bitte offene PowerPoint-Dialoge prüfen und erneut versuchen.') from exc
         if result.returncode:
-            raise ValueError('PowerPoint konnte nicht gesteuert werden. Unter Systemeinstellungen → Datenschutz & Sicherheit → Automation den Zugriff erlauben.\n' + result.stderr.strip()[-450:])
+            detail = result.stderr.strip() or 'Keine weitere Fehlermeldung von PowerPoint.'
+            # Only actual Apple Events authorization failures should advise changing privacy settings.
+            if re.search(r'(?<!\d)-1743(?!\d)', detail) or 'not authorized' in detail.casefold():
+                message = ('PowerPoint-Automation wurde von macOS verweigert. Unter Systemeinstellungen → '
+                           'Datenschutz & Sicherheit → Automation den Zugriff für Worship Studio erlauben.')
+            elif re.search(r'(?<!\d)-2763(?!\d)', detail):
+                message = ('PowerPoint hat bei der Dokument- oder Folienabfrage kein Ergebnis geliefert. '
+                           'Bitte offene PowerPoint-Dialoge schließen und erneut versuchen.')
+            else:
+                message = {'start': 'PowerPoint konnte die Bildschirmpräsentation nicht starten.',
+                           'status': 'PowerPoint konnte den Präsentationsstatus nicht ermitteln.',
+                           'next': 'PowerPoint konnte nicht weiterschalten.',
+                           'previous': 'PowerPoint konnte nicht zurückschalten.',
+                           'stop': 'PowerPoint konnte die Präsentation nicht beenden.'}[action]
+            raise ValueError(message + '\n' + detail[-450:])
         value = result.stdout.strip()
         if value == 'ended':
             self.path.unlink(missing_ok=True)

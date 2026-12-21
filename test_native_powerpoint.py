@@ -61,6 +61,44 @@ class NativePowerPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Automation'):session.command('start')
             self.assertTrue(session.path.exists())
 
+    def test_document_lookup_uses_resolved_names_not_office_repeat_references(self):
+        # Regression for osascript error -2763 when comparing name of p.
+        self.assertIn('get name of every presentation', SCRIPT)
+        self.assertIn('set candidateName to (contents of nameItem) as text', SCRIPT)
+        self.assertIn('candidateName is docName or candidateName is docStem', SCRIPT)
+        self.assertIn('set ownedDoc to a reference to presentation matchedName', SCRIPT)
+        self.assertNotIn('repeat with p in presentations', SCRIPT)
+        self.assertNotIn('active presentation', SCRIPT)
+        self.assertIn('repeat lookupAttempts times', SCRIPT)
+        self.assertIn('if not (exists slide show window of ownedDoc)', SCRIPT)
+
+    def test_reported_2763_is_not_a_permission_failure(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            detail='484:491: execution error: Ein Teil dieses Ausdrucks lieferte kein Ergebnis. (-2763)'
+            runner=Mock(return_value=SimpleNamespace(returncode=1,stdout='',stderr=detail))
+            session=PowerPointSession(row,home,runner)
+            with self.assertRaisesRegex(ValueError,'kein Ergebnis') as err:
+                session.command('start')
+            self.assertNotIn('Datenschutz',str(err.exception))
+            self.assertIn(detail,str(err.exception))
+            self.assertTrue(session.path.exists())
+
+    def test_localized_permission_and_generic_errors(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            runner=Mock(side_effect=[
+                SimpleNamespace(returncode=1,stdout='',stderr='Nicht autorisiert. (-1743)'),
+                SimpleNamespace(returncode=1,stdout='',stderr='Unerwarteter Fehler (-1708)'),
+            ])
+            session=PowerPointSession(row,home,runner)
+            with self.assertRaisesRegex(ValueError,'Datenschutz'):
+                session.command('start')
+            with self.assertRaisesRegex(ValueError,'nicht weiterschalten') as err:
+                session.command('next')
+            self.assertNotIn('Datenschutz',str(err.exception))
+            self.assertTrue(session.path.exists())
+
     def test_global_keys_ignore_typing_and_respect_custom_mapping(self):
         mapping=shortcut_mapping(DEFAULTS)
         self.assertEqual(global_action(mapping,121,()),'next')
