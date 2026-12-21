@@ -1,3 +1,9 @@
+## Version 0.17.32 (macOS-Preview, Apple Silicon)
+
+- Native PowerPoint-Wiedergabe: Weiter-Befehle am Ende lassen die letzte Folie stehen. Gezielter Positionswechsel und Ausblenden beenden die Show. Die Eingangsübergänge und Animationen bleiben erhalten.
+- Bei externem Ende wird die letzte Folie als Standbild gehalten, sofern sie als Vorschau verfügbar ist. Direkte PowerPoint-Tastaturbefehle und die physische Mehrbildschirmausgabe sind auf einem Mac mit installiertem Office zu prüfen.
+- DMG nur für Apple Silicon (arm64); GitHub Actions führt die Regressionstests und Paketprüfung aus.
+
 ## Version 0.17.20 (macOS-Preview, Apple Silicon)
 
 - Bibelauswahl: Kapitel, Buchsuche und Bücher wieder links untereinander; breitere Versansicht rechts mit Buch- und Kapitelüberschrift.
