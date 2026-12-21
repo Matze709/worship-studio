@@ -41,7 +41,7 @@ class NativePowerPointTests(unittest.TestCase):
     def test_session_commands_use_isolated_copy(self):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
-            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('1','2','1','ended')])
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('','1','2','1','ended')])
             session=PowerPointSession(row,home,runner)
             self.assertNotEqual(session.path,Path(row['path']))
             self.assertEqual(session.command('start'),0)
@@ -50,13 +50,56 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertIsNone(session.command('stop'))
             self.assertFalse(session.path.exists())
             self.assertTrue(Path(row['path']).exists())
-            self.assertEqual([x.args[0][-3] for x in runner.call_args_list],['start','next','previous','stop'])
+            self.assertEqual(runner.call_args_list[0].args[0],['/usr/bin/open','-a','Microsoft PowerPoint',str(session.path)])
+            self.assertEqual([x.args[0][-3] for x in runner.call_args_list[1:]],['start','next','previous','stop'])
             self.assertIn('close ownedDoc saving no',SCRIPT)
+
+    def test_session_initialization_never_reads_or_copies_files(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            with patch('native_powerpoint.slide_count') as count,patch('native_powerpoint.shutil.copyfile') as copy:
+                session=PowerPointSession(row,home,Mock())
+                count.assert_not_called();copy.assert_not_called()
+            self.assertFalse(session.path.exists())
+            self.assertEqual(session.path.parent,Path(home)/'native-presentations'/'sessions')
+            session.prepare()
+            self.assertEqual(session.path.read_bytes(),Path(row['path']).read_bytes())
+
+    def test_failed_preparation_does_not_open_office_or_block_stop(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            runner=Mock()
+            session=PowerPointSession(row,home,runner)
+            with patch('native_powerpoint.shutil.copyfile',side_effect=PermissionError('denied')):
+                with self.assertRaisesRegex(ValueError,'Arbeitsordner'):
+                    session.command('start')
+            self.assertIsNone(session.command('stop'))
+            runner.assert_not_called()
+            self.assertTrue(Path(row['path']).exists())
+
+    def test_open_timeout_has_actionable_error(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            runner=Mock(side_effect=subprocess.TimeoutExpired('open',15))
+            session=PowerPointSession(row,home,runner)
+            with self.assertRaisesRegex(ValueError,'Dialoge'):
+                session.command('start')
+            self.assertTrue(session.path.exists())
+            runner.assert_called_once()
+
+    def test_stop_is_dispatched_to_worker_even_without_callback(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();a.status=Mock()
+        a.native_submit=Mock()
+        self.assertFalse(a.stop_native())
+        a.native_submit.assert_called_once_with('stop')
+        a.native_session.command.assert_not_called()
 
     def test_permission_error_preserves_session_for_retry(self):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
-            runner=Mock(return_value=SimpleNamespace(returncode=1,stdout='',stderr='not authorized'))
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout='',stderr=''),SimpleNamespace(returncode=1,stdout='',stderr='not authorized')])
             session=PowerPointSession(row,home,runner)
             with self.assertRaisesRegex(ValueError,'Automation'):session.command('start')
             self.assertTrue(session.path.exists())
@@ -76,7 +119,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             detail='484:491: execution error: Ein Teil dieses Ausdrucks lieferte kein Ergebnis. (-2763)'
-            runner=Mock(return_value=SimpleNamespace(returncode=1,stdout='',stderr=detail))
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout='',stderr=''),SimpleNamespace(returncode=1,stdout='',stderr=detail)])
             session=PowerPointSession(row,home,runner)
             with self.assertRaisesRegex(ValueError,'kein Ergebnis') as err:
                 session.command('start')
@@ -88,6 +131,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[
+                SimpleNamespace(returncode=0,stdout='',stderr=''),
                 SimpleNamespace(returncode=1,stdout='',stderr='Nicht autorisiert. (-1743)'),
                 SimpleNamespace(returncode=1,stdout='',stderr='Unerwarteter Fehler (-1708)'),
             ])
@@ -98,6 +142,36 @@ class NativePowerPointTests(unittest.TestCase):
                 session.command('next')
             self.assertNotIn('Datenschutz',str(err.exception))
             self.assertTrue(session.path.exists())
+
+    def test_start_error_is_non_modal_and_enqueues_cleanup(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();session=a.native_session
+        session.command.side_effect=ValueError('Keine Berechtigung')
+        a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=['next']
+        a.r.after.return_value='result'
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])),patch('native_powerpoint_ui.mb') as dialogs:
+            a.native_submit('start')
+            a.r.after.call_args.args[1]()
+            self.assertEqual([x.args[0] for x in session.command.call_args_list],['start','stop'])
+            self.assertEqual(a.native_error,'Keine Berechtigung')
+            self.assertEqual(a.native_queue,[])
+            dialogs.showerror.assert_not_called();dialogs.showwarning.assert_not_called()
+
+    def test_queued_stop_survives_status_failure(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();session=a.native_session
+        session.command.side_effect=[ValueError('Office beschäftigt'),None]
+        a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=[]
+        a.r.after.return_value='result'
+        a.native_finished=Mock()
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+            a.native_submit('status')
+            result=a.r.after.call_args.args[1]
+            a.stop_native()
+            result()
+            a.r.after.call_args.args[1]()
+        self.assertEqual([x.args[0] for x in session.command.call_args_list],['status','stop'])
+        a.native_finished.assert_called_once()
 
     def test_shutdown_callback_after_stop_failure_and_inflight_status(self):
         from native_powerpoint_ui import NativePowerPointUI

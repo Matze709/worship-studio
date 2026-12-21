@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from presentation_import import MAX_SOURCE, MAX_SLIDES, powerpoint_workspace
+from presentation_import import MAX_SOURCE, MAX_SLIDES, open_powerpoint_document
 
 def powerpoint_available():
     return sys.platform == 'darwin' and any(
@@ -85,9 +85,8 @@ on run argv
     tell application "Microsoft PowerPoint"
         set lookupAttempts to 1
         if actionName is "start" then
-            -- Do not explicitly activate the Office editor.
-            open (POSIX file docPath)
-            -- Office can return before the document appears in its collection.
+            -- The document was handed to Office via LaunchServices.
+            -- It can take a moment to appear in the presentation collection.
             set lookupAttempts to 40
         end if
         set matchedName to missing value
@@ -161,17 +160,49 @@ class PowerPointSession:
     def __init__(self, row, home, runner=subprocess.run):
         self.row = row
         self.runner = runner
-        self.count = len(native_slides(row))
-        # Keep the original in Worship Studio; only the disposable playback copy
-        # goes into the Office sandbox, avoiding external folder grants.
-        base = (powerpoint_workspace() / 'sessions' if sys.platform == 'darwin' and runner is subprocess.run
-                else Path(home) / 'native-presentations' / 'sessions')
-        base.mkdir(parents=True, exist_ok=True)
+        # No file access here: the UI creates the session on the Tk thread.
+        # Preparation and all Office commands run on its worker thread.
+        self.count = 0
+        self.source = row['path']
+        base = Path(home) / 'native-presentations' / 'sessions'
         self.path = base / ('Worship-' + uuid.uuid4().hex + '.pptx')
-        shutil.copyfile(row['path'], self.path)
+        self.prepared = False
+        self.open_requested = False
+
+    def prepare(self):
+        if self.prepared:return
+        try:
+            self.count = slide_count(self.source)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.source, self.path)
+            if slide_count(self.path) != self.count:
+                raise ValueError('Präsentation wurde während der Vorbereitung verändert.')
+        except OSError as exc:
+            try:self.path.unlink(missing_ok=True)
+            except OSError:pass
+            raise ValueError('PowerPoint-Datei konnte nicht im Worship-Studio-Arbeitsordner vorbereitet werden. Bitte Dateizugriff und freien Speicher prüfen.') from exc
+        except Exception:
+            try:self.path.unlink(missing_ok=True)
+            except OSError:pass
+            raise
+        self.prepared = True
+
     def command(self, action):
         if action not in ('start', 'next', 'previous', 'status', 'stop'):
             raise ValueError('Unbekannter PowerPoint-Befehl.')
+        if action == 'start':
+            self.prepare()
+            # Use the normal system document-open event rather than accessing
+            # the Office sandbox or asking Office to open an arbitrary path.
+            self.open_requested = True
+            open_powerpoint_document(self.path,runner=self.runner)
+        elif not self.open_requested:
+            if action == 'stop':
+                # There may be no file at all (or its directory was denied).
+                try:self.path.unlink(missing_ok=True)
+                except OSError:pass
+                return None
+            raise ValueError('PowerPoint wurde noch nicht gestartet.')
         try:
             result = self.runner(['/usr/bin/osascript', '-e', SCRIPT, action, self.path.name, str(self.path)],
                                  capture_output=True, text=True, timeout=60 if action == 'start' else 8)

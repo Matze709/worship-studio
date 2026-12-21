@@ -84,18 +84,27 @@ def libreoffice_path():
         if candidate and Path(candidate).is_file():return str(candidate)
     return None
 
-def run_conversion(args,env=None):
-    options={'capture_output':True,'text':True,'errors':'replace','timeout':180,'env':env}
+def run_conversion(args,env=None,timeout=180):
+    options={'capture_output':True,'text':True,'errors':'replace','timeout':timeout,'env':env}
     if sys.platform=='win32':options['creationflags']=subprocess.CREATE_NO_WINDOW
     result=subprocess.run(args,**options)
     if result.returncode:raise ValueError((result.stderr or result.stdout or 'Konvertierung fehlgeschlagen').strip()[-600:])
 
-def powerpoint_workspace(home=None):
-    """Use Office's own sandbox for temporary automation files on macOS."""
-    base=Path.home() if home is None else Path(home)
-    folder=base/'Library'/'Containers'/'com.microsoft.Powerpoint'/'Data'/'Documents'/'Worship Studio'
-    folder.mkdir(parents=True,exist_ok=True)
-    return folder
+def open_powerpoint_document(path, runner=None, background=False):
+    """Hand a user-selected document to Office via the normal macOS open service.
+
+    Never read or write another application's private container. The OS remains
+    responsible for file access and Automation permission decisions.
+    """
+    args=['/usr/bin/open']
+    if background:args.append('-g')
+    args.extend(['-a','Microsoft PowerPoint',str(Path(path).absolute())])
+    try:
+        result=(runner or subprocess.run)(args,capture_output=True,text=True,timeout=15)
+    except (OSError,subprocess.TimeoutExpired) as exc:
+        raise ValueError('PowerPoint konnte die Datei nicht rechtzeitig öffnen. Bitte offene macOS- oder PowerPoint-Dialoge prüfen.') from exc
+    if result.returncode:
+        raise ValueError('PowerPoint konnte die Datei nicht öffnen. '+(result.stderr or '').strip()[-450:])
 
 def convert_powerpoint(source,work):
     """Use installed software only; never modify the original presentation."""
@@ -145,17 +154,31 @@ try {
             with zipfile.ZipFile(copy) as z:
                 if any('vbaproject' in n.casefold() for n in z.namelist()):
                     raise ValueError('Makrohaltige Präsentationen bitte als PDF exportieren.')
-                if 'application/vnd.ms-powerpoint.presentation.macroEnabled' in z.read('[Content_Types].xml').decode('utf-8','replace'):
+                if b'macroenabled' in z.read('[Content_Types].xml').lower():
                     raise ValueError('Makrohaltige Präsentationen bitte als PDF exportieren.')
             script=r'''
 on run argv
-    set sourceFile to POSIX file (item 1 of argv)
-    set targetFile to POSIX file (item 2 of argv)
+    set targetFile to POSIX file (item 1 of argv)
+    set expectedName to item 2 of argv
+    set expectedStem to text 1 thru -6 of expectedName
     tell application "Microsoft PowerPoint"
-        open sourceFile
-        set importedDocument to active presentation
-        set expectedName to item 3 of argv
-        if name of importedDocument is not expectedName and (name of importedDocument & ".pptx") is not expectedName then error "Importdatei nicht aktiv"
+        set matchedName to missing value
+        repeat 40 times
+            if (count presentations) > 0 then
+                set openNames to (get name of every presentation)
+                repeat with nameItem in openNames
+                    set candidateName to (contents of nameItem) as text
+                    if candidateName is expectedName or candidateName is expectedStem then
+                        set matchedName to candidateName
+                        exit repeat
+                    end if
+                end repeat
+            end if
+            if matchedName is not missing value then exit repeat
+            delay 0.25
+        end repeat
+        if matchedName is missing value then error "Importdatei nicht gefunden"
+        set importedDocument to a reference to presentation matchedName
         try
             save importedDocument in targetFile as save as PDF
         on error errMsg number errNum
@@ -168,16 +191,15 @@ on run argv
     end tell
 end run
 '''
-            # Office must not access the randomly named external import directory.
-            with tempfile.TemporaryDirectory(prefix='preview-',dir=powerpoint_workspace()) as staging:
-                office_copy=Path(staging)/copy.name
-                office_pdf=office_copy.with_suffix('.pdf')
-                shutil.copyfile(copy,office_copy)
-                run_conversion(['/usr/bin/osascript','-e',script,str(office_copy),str(office_pdf),office_copy.name])
-                if office_pdf.is_file():shutil.copyfile(office_pdf,pdf)
+            # The work directory is owned by Worship Studio. LaunchServices
+            # opens the copy just as when the user opens a document in Finder.
+            open_powerpoint_document(copy,background=True)
+            run_conversion(['/usr/bin/osascript','-e',script,str(pdf),copy.name],timeout=45)
             if pdf.is_file() and pdf.stat().st_size:return pdf
             errors.append('PowerPoint hat keine PDF-Datei erstellt.')
-        except (OSError,ValueError,KeyError,zipfile.BadZipFile,subprocess.TimeoutExpired) as e:errors.append(str(e))
+        except subprocess.TimeoutExpired:
+            errors.append('PowerPoint antwortet bei der Vorschau nicht rechtzeitig. Bitte offene macOS- oder PowerPoint-Dialoge prüfen.')
+        except (OSError,ValueError,KeyError,zipfile.BadZipFile) as e:errors.append(str(e))
     detail=('\n\n'+errors[-1]) if errors else ''
     raise ValueError('PowerPoint-Import benötigt lokal installiertes PowerPoint oder LibreOffice. Alternativ die Präsentation als PDF speichern und diese importieren.'+detail)
 

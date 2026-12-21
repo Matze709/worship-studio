@@ -57,11 +57,7 @@ class NativePowerPointUI:
             return
         target=active[0]
         session=PowerPointSession(row,self.data_home)
-        try:
-            self.window(target,screens.get(target),checked=True)
-        except Exception:
-            session.path.unlink(missing_ok=True)
-            raise
+        self.window(target,screens.get(target),checked=True)
         self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
             if w.winfo_exists():v.clear()
@@ -97,8 +93,8 @@ class NativePowerPointUI:
             try:ok,value=results.get_nowait()
             except Empty:
                 self.r.after(60,complete);return
-            self.native_pending=False
             if self.native_session is not session:return
+            self.native_pending=False
             if self.native_shutdown_callback is not None:
                 # Quitting takes priority over navigation, polling and error dialogs.
                 if ok and value is None:
@@ -113,7 +109,12 @@ class NativePowerPointUI:
                 if action=='start':
                     self.native_error=value
                     self.live.clear('PowerPoint-Start fehlgeschlagen')
-                    mb.showerror('PowerPoint-Start fehlgeschlagen',value,parent=self.r)
+                    # No blocking alert while Office/macOS may have a dialog open.
+                    # Keep the error visible in the status bar after cleanup.
+                    self.native_queue=[]
+                    self.native_submit('stop')
+                elif 'stop' in self.native_queue and action!='stop':
+                    self.native_queue=[]
                     self.native_submit('stop')
                 elif action=='status':
                     self.live.clear('PowerPoint-Status nicht verfügbar · Stopp / erneut versuchen')
@@ -198,17 +199,7 @@ class NativePowerPointUI:
     def stop_native(self, callback=None):
         """For switching live content: do not replace output until Office confirms stop."""
         if self.native_session is None:return True
-        if callback is not None:
-            self.native_after_stop=callback
-            self.status.set('PowerPoint wird im Hintergrund beendet …')
-            self.native_submit('stop')
-            return False
-        if self.native_pending:
-            self.native_queue=['stop']
-            self.status.set('PowerPoint wird beendet. Danach gewünschte Aktion erneut auswählen.')
-            return False
-        try:self.native_session.command('stop')
-        except Exception as exc:
-            self.status.set(str(exc));return False
-        self.native_finished()
-        return True
+        if callback is not None:self.native_after_stop=callback
+        self.status.set('PowerPoint wird im Hintergrund beendet …')
+        self.native_submit('stop')
+        return False

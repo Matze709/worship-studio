@@ -2,8 +2,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import tkinter as tk
+import zipfile
 
 from PIL import Image
 from presentation_import import import_presentation, presentation_pages, render_pdf
@@ -49,6 +50,42 @@ class PresentationImportTests(unittest.TestCase):
                 self.assertEqual(row['source_name'],source.name)
                 self.assertEqual(len(presentation_pages(row)),2)
                 self.assertEqual(source.read_bytes(),b'fake Office fixture')
+
+    def test_macos_conversion_uses_own_workdir_and_normal_document_open(self):
+        from presentation_import import convert_powerpoint
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d);source=base/'Original.pptx';work=base/'studio-work';work.mkdir()
+            with zipfile.ZipFile(source,'w') as z:z.writestr('[Content_Types].xml','<Types/>')
+            original=source.read_bytes()
+            def convert(args,timeout):
+                self.assertEqual(timeout,45)
+                self.assertEqual(args[0],'/usr/bin/osascript')
+                self.assertNotIn('active presentation',args[2])
+                self.assertIn('get name of every presentation',args[2])
+                pdf=Path(args[-2])
+                self.assertEqual(pdf.parent,work)
+                self.make_pdf(pdf)
+            with patch('presentation_import.sys.platform','darwin'), \
+                    patch('presentation_import.libreoffice_path',return_value=None), \
+                    patch('presentation_import.Path.is_dir',return_value=True), \
+                    patch('presentation_import.open_powerpoint_document') as launch, \
+                    patch('presentation_import.run_conversion',side_effect=convert):
+                pdf=convert_powerpoint(source,work)
+            launch.assert_called_once()
+            opened=launch.call_args.args[0]
+            self.assertEqual(opened.parent,work)
+            self.assertTrue(launch.call_args.kwargs['background'])
+            self.assertEqual(opened.read_bytes(),original)
+            self.assertEqual(source.read_bytes(),original)
+            self.assertTrue(pdf.is_file())
+
+    def test_launchservices_uses_argument_list_and_background_flag(self):
+        from presentation_import import open_powerpoint_document
+        runner=Mock(return_value=Mock(returncode=0))
+        path=Path('/tmp/Test & Präsentation.pptx')
+        open_powerpoint_document(path,runner=runner,background=True)
+        self.assertEqual(runner.call_args.args[0],['/usr/bin/open','-g','-a','Microsoft PowerPoint',str(path)])
+        self.assertEqual(runner.call_args.kwargs['timeout'],15)
 
     def test_failed_import_leaves_no_partial_deck(self):
         with tempfile.TemporaryDirectory() as d:

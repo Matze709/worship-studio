@@ -29,6 +29,7 @@ class PresentationModeTests(unittest.TestCase):
             stored=Path(row['path'])
             self.assertEqual(stored.read_bytes(),FIXTURE.read_bytes())
             session=PowerPointSession(json.loads(json.dumps(row)),folder)
+            session.prepare()
             self.assertEqual(session.path.read_bytes(),FIXTURE.read_bytes())
             with zipfile.ZipFile(stored) as z:
                 slide=z.read('ppt/slides/slide1.xml')
