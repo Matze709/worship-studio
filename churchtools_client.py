@@ -4,7 +4,7 @@ import ssl
 import urllib.request
 import urllib.parse
 import certifi
-from download_confirmation import DownloadInfo, DownloadBatch, DownloadCancelled, byte_count, metadata_size
+from download_confirmation import DownloadInfo, DownloadBatch, DownloadCancelled, DownloadSkipped, byte_count, metadata_size
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -175,8 +175,11 @@ class ChurchTools:
             except DownloadCancelled:raise
             except Exception as exc:errors[key]=exc
         if prepared:
-            if self.confirm_download(DownloadBatch(tuple(info for info,_ in prepared.values()))) is not True:raise DownloadCancelled()
-            for key,(_,transfer) in prepared.items():
+            selection=self.confirm_download(DownloadBatch(tuple(info for info,_ in prepared.values())))
+            if selection is True:selection=tuple(range(len(prepared)))
+            if not isinstance(selection,tuple) or any(type(i) is not int or not 0<=i<len(prepared) for i in selection):raise DownloadCancelled()
+            for i,(key,(_,transfer)) in enumerate(prepared.items()):
+                if i not in selection:errors[key]=DownloadSkipped();continue
                 try:transfer()
                 except DownloadCancelled:raise
                 except Exception as exc:errors[key]=exc
@@ -422,6 +425,8 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
         errors=client.download_batch(requests)
         for key,linked_rows in song_rows.items():
             for row in linked_rows:
+                if isinstance(errors.get(key),DownloadSkipped):
+                    row['warning']='ChurchTools-Lieddatei nicht heruntergeladen (abgewählt).';continue
                 try:
                     if key in errors:raise errors[key]
                     raw=requests[key][1].read_bytes();parsed=song(raw)
@@ -440,6 +445,11 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
             source=requests[url][1];size=source.stat().st_size
             if size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
             shutil.copyfile(source,dest);return size
+        def selected_attachment(item):
+            try:meta=attachment_metadata(item)
+            except (TypeError,ValueError):return True
+            return not meta or not isinstance(errors.get(meta[2]),DownloadSkipped)
+        attachments=[item for item in attachments if selected_attachment(item)]
         extra,attachment_warnings=import_event_attachments(client,event_id,data_home,import_image,import_presentation,files=attachments,download=downloaded,presentation_modes=presentation_modes)
         return extra,warnings+attachment_warnings
 
