@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '8887de92d69d1dc329db9ecc3745ded72ebdbfa4'
+    if: github.event.before == 'd121fd00950a528062415e31a98cf353da83e68d'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           tag=v0.17.33-preview
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "8887de92d69d1dc329db9ecc3745ded72ebdbfa4")' | grep -qx true
+            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "d121fd00950a528062415e31a98cf353da83e68d")' | grep -qx true
             gh release edit "$tag" --target "$GITHUB_SHA"
           else
             for attempt in 1 2 3; do

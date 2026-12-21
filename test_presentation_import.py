@@ -84,7 +84,7 @@ class PresentationImportTests(unittest.TestCase):
         runner=Mock(return_value=Mock(returncode=0))
         path=Path('/tmp/Test & Präsentation.pptx')
         open_powerpoint_document(path,runner=runner,background=True)
-        self.assertEqual(runner.call_args.args[0],['/usr/bin/open','-g','-a','Microsoft PowerPoint',str(path)])
+        self.assertEqual(runner.call_args.args[0],['/usr/bin/open','-g','-a','Microsoft PowerPoint',str(path.absolute())])
         self.assertEqual(runner.call_args.kwargs['timeout'],15)
 
     def test_failed_import_leaves_no_partial_deck(self):

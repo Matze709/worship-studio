@@ -337,7 +337,7 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertEqual(session.command('start'),0)
             self.assertEqual(session.command('status'),APP_CLOSED)
             self.assertFalse(session.path.exists())
-            log=session.log_path.read_text()
+            log=session.log_path.read_text(encoding='utf-8')
             self.assertIn('LaunchServices öffnet native PPSX',log)
             self.assertIn('app-closed',log)
             self.assertNotIn(str(row['path']),log)
