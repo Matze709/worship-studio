@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from presentation_import import MAX_SOURCE, MAX_SLIDES
+from presentation_import import MAX_SOURCE, MAX_SLIDES, powerpoint_workspace
 
 def powerpoint_available():
     return sys.platform == 'darwin' and any(
@@ -162,7 +162,10 @@ class PowerPointSession:
         self.row = row
         self.runner = runner
         self.count = len(native_slides(row))
-        base = Path(home) / 'native-presentations' / 'sessions'
+        # Keep the original in Worship Studio; only the disposable playback copy
+        # goes into the Office sandbox, avoiding external folder grants.
+        base = (powerpoint_workspace() / 'sessions' if sys.platform == 'darwin' and runner is subprocess.run
+                else Path(home) / 'native-presentations' / 'sessions')
         base.mkdir(parents=True, exist_ok=True)
         self.path = base / ('Worship-' + uuid.uuid4().hex + '.pptx')
         shutil.copyfile(row['path'], self.path)
