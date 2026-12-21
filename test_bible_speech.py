@@ -272,13 +272,15 @@ class DialogTests(unittest.TestCase):
         from speech_bible_dialog import SpeechBibleDialog
         dialog=SpeechBibleDialog.__new__(SpeechBibleDialog)
         dialog.closed=False;dialog.events=queue.SimpleQueue();dialog.session_error=False
+        dialog.recent_sentences=[];dialog.latest_reference='';dialog.lyrics=False
         dialog.session=SimpleNamespace(events=queue.SimpleQueue(),stop_event=threading.Event())
         dialog.status=Mock();dialog.set_transcript=Mock();dialog.add_reference=Mock()
-        dialog.update_meter=Mock();dialog.update_controls=Mock();dialog.window=Mock();dialog.app=Mock()
+        dialog.update_meter=Mock();dialog.update_controls=Mock();dialog.window=Mock();dialog.app=Mock();dialog.app.inline_speech_requested=False
         dialog.session.events.put(('transcript','Johannes Kapitel drei Vers sechzehn'))
         dialog.session.events.put(('reference','Johannes 3,16'))
         dialog.poll()
         dialog.set_transcript.assert_called_once_with('Johannes Kapitel drei Vers sechzehn')
+        self.assertEqual(dialog.recent_sentences,['Johannes Kapitel drei Vers sechzehn'])
         dialog.add_reference.assert_called_once_with('Johannes 3,16')
         dialog.app.append.assert_not_called();dialog.app.go.assert_not_called()
         dialog.session.stop_event.set()
