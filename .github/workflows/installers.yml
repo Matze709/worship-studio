@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.29 – macOS Direktveröffentlichung"
+run-name: "Worship Studio 0.17.30 – macOS Direktveröffentlichung"
 on:
   push:
     branches: [release/0.17.16-macos]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == 'e6fc7ccebac640a1089eba68a8bb5a64a04d91d1'
+    if: github.event.before == 'ec96a3976c6b0ce76021ddc71256294282f75cf1'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,13 +22,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.29-macos-preview
+          tag=v0.17.30-macos-preview
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release view "$tag" --json isDraft,assets --jq '.isDraft and (.assets | length == 0)' | grep -qx true
             gh release edit "$tag" --target "$GITHUB_SHA"
           else
             for attempt in 1 2 3; do
-              if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.29 – macOS Preview" --notes "PowerPoint-Hintergrundsteuerung, ChurchTools als Standard-Liedquelle, integrierter Bibel-Sprachassistent und individuelle Download-Auswahl. Nur Apple Silicon. Native Wiedergabe mit installiertem Microsoft PowerPoint auf einem Mac und ChurchTools-Live-Test stehen noch aus."; then break; fi
+              if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.30 – macOS Preview" --notes "PowerPoint: kein direkter Zugriff auf den Office-Container, Start und Statusabfrage im Hintergrund, kein automatisches Schließen bei vorübergehend fehlendem Folienstatus, stabilere Bildschirmerkennung im Vollbildmodus und erneuter Startversuch über Live anzeigen. Nur Apple Silicon. Der Praxistest mit installiertem Microsoft PowerPoint auf einem Mac steht noch aus."; then break; fi
               if [ "$attempt" -eq 3 ]; then exit 1; fi
               sleep 15
             done
@@ -59,7 +59,7 @@ jobs:
       - run: python -c "import faster_whisper, sounddevice, ctranslate2, onnxruntime; assert 'int8' in ctranslate2.get_supported_compute_types('cpu')"
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
-        run: python -m compileall -q song_settings.py song_settings_dialog.py test_song_settings.py media_dialog.py media_library.py media_playback.py test_media_library.py download_confirmation.py test_download_confirmation.py churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py test_song_routing_integration.py gui_test_tools.py test_macos_branding.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py bible_speech.py speech_runtime.py speech_bible_dialog.py test_bible_speech.py countdown_layout.py countdown_dialog.py test_countdown_layout.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
+        run: python -m compileall -q song_settings.py song_settings_dialog.py test_song_settings.py media_dialog.py media_library.py media_playback.py test_media_library.py download_confirmation.py test_download_confirmation.py churchtools_writeback.py test_churchtools_writeback.py score_lyrics.py test_score_lyrics.py output_layouts.py test_output_layouts.py license_gate.py test_license_gate.py file_drop.py test_file_drop.py shortcuts.py test_shortcuts.py image_direction_tools.py test_image_direction_tools.py test_song_routing_integration.py gui_test_tools.py test_macos_branding.py churchtools_client.py test_churchtools_client.py app.py importer.py studio_ui.py workspace_style.py slide_browser.py slide_layout.py presentation_import.py test_presentation_import.py native_powerpoint.py native_powerpoint_ui.py test_native_powerpoint.py test_presentation_modes.py editing_tools.py rich_notes.py camera_tools.py combination_tools.py test_combination_tools.py display_tools.py output_profiles.py test_output_profiles.py test_display_tools.py song_folder.py test_song_folder.py test_rich_camera.py bible_import.py test_bible_import.py bible_speech.py speech_runtime.py speech_bible_dialog.py test_bible_speech.py countdown_layout.py countdown_dialog.py test_countdown_layout.py dialog_tools.py plan_groups.py test_features.py test_importer.py test_studio_ui.py packaging
       - run: python -m unittest -v
       - name: App und DMG erstellen
         env:
@@ -76,7 +76,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string Lokale Spracherkennung fuer Bibelstellen und Liedtexte' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien importieren und Bildschirmpräsentationen steuern' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.29' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.30' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -85,7 +85,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.29-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.30-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -101,8 +101,8 @@ jobs:
         run: |
           set -euo pipefail
           retry() { for attempt in 1 2 3 4; do if "$@"; then return 0; fi; if [ "$attempt" -eq 4 ]; then return 1; fi; sleep 15; done; }
-          tag=v0.17.29-macos-preview
-          DMG="release/Worship-Studio-0.17.29-macOS-${ARCH}.dmg"
+          tag=v0.17.30-macos-preview
+          DMG="release/Worship-Studio-0.17.30-macOS-${ARCH}.dmg"
           test -s "$DMG"
           retry gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           for attempt in 1 2 3; do
@@ -125,7 +125,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.29-macos-preview
-          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.29-macOS-arm64.dmg"])' | grep -qx true
+          tag=v0.17.30-macos-preview
+          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.30-macOS-arm64.dmg"])' | grep -qx true
           gh release edit "$tag" --draft=false --prerelease
           gh release view "$tag" --json isDraft,url,assets
