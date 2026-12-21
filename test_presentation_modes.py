@@ -112,6 +112,51 @@ class PresentationModeTests(unittest.TestCase):
         self.assertEqual(selected_outputs(dict(row,outputs=['Stage']),profiles),['Stage'])
         self.assertEqual(selected_outputs({'kind':'presentation'},profiles),['Beamer','Stage','Zusatz'])
 
+    def test_native_go_uses_one_output_without_confirmation(self):
+        from app import App
+        row={'kind':'native_presentation','outputs':['Beamer','Stage']}
+        a=Mock()
+        a.idx.return_value=0;a.parts.curselection.return_value=(0,)
+        a.rows=[row];a.slides=[('', 'Folie 1')];a.native_session=None
+        a.colors.return_value=('black','white');a.monitor_output='Stage'
+        screens={'Stage':Mock()};a.output_screens.return_value=screens
+        for selected,expected in [(['Beamer','Stage'],'Stage'),(['Beamer'],'Beamer'),(['Beamer','Zusatz'],'Beamer')]:
+            a.row_outputs.return_value=selected
+            with patch('app.mb.askyesno') as yes,patch('app.mb.askokcancel') as ok:
+                App.go(a)
+            yes.assert_not_called();ok.assert_not_called()
+            a.output_screens.assert_called_with([expected])
+            a.start_native.assert_called_with(row,[expected],screens)
+            a.set_row_outputs.assert_not_called()
+            self.assertEqual(row['outputs'],['Beamer','Stage'])
+
+    def test_native_start_immediately_without_confirmation(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=Mock();a.data_home='unused';a.native_preview_jobs=set()
+        window=Mock();a.windows={'Beamer':(window,Mock())}
+        a.output_name.return_value='Beamer'
+        row={'kind':'native_presentation','title':'Test'}
+        with patch('native_powerpoint_ui.powerpoint_available',return_value=True), \
+                patch('native_powerpoint_ui.PowerPointSession') as session, \
+                patch('native_powerpoint_ui.mb') as dialogs:
+            NativePowerPointUI.start_native(a,row,['Beamer'],{})
+        self.assertEqual(dialogs.mock_calls,[])
+        session.assert_called_once_with(row,'unused')
+        window.withdraw.assert_called_once()
+        a.native_submit.assert_called_once_with('start')
+        a.status.set.assert_called_with('PowerPoint startet · Beamer')
+
+    def test_native_start_still_reports_missing_powerpoint(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=Mock()
+        with patch('native_powerpoint_ui.powerpoint_available',return_value=False), \
+                patch('native_powerpoint_ui.PowerPointSession') as session, \
+                patch('native_powerpoint_ui.mb') as dialogs:
+            NativePowerPointUI.start_native(a,{'kind':'native_presentation'},['Beamer'],{})
+        dialogs.showerror.assert_called_once()
+        session.assert_not_called()
+        a.native_submit.assert_not_called()
+
     def test_native_preview_failure_does_not_change_playback_kind(self):
         from native_powerpoint import build_native_previews,native_preview_pages,import_native
         with tempfile.TemporaryDirectory() as folder:

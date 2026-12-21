@@ -49,9 +49,6 @@ class NativePowerPointUI:
             self.status.set(message);mb.showinfo('PowerPoint wird vorbereitet',message,parent=self.r)
             return
         target=active[0]
-        if not mb.askokcancel('Native PowerPoint-Ausgabe',
-                'Ziel: '+self.output_name(target)+'\n\nBitte in PowerPoint unter Bildschirmpräsentation den entsprechenden Monitor einstellen und die Referentenansicht deaktivieren. Worship Studio kann diese Monitorwahl auf macOS nicht automatisch erzwingen.\n\nDie Originalpräsentation startet von Anfang an. Weiter/Zurück am Presenter oder in Worship Studio; Escape beendet die Präsentation.',
-                parent=self.r):return
         session=PowerPointSession(row,self.data_home)
         try:
             self.window(target,screens.get(target),checked=True)
@@ -70,6 +67,7 @@ class NativePowerPointUI:
         self.live.set_output_clock(None)
         self.live.clear('PowerPoint startet …')
         self.live_name.set(row['title'])
+        self.status.set('PowerPoint startet · '+self.output_name(target))
         self.native_submit('start')
 
     def native_submit(self, action):

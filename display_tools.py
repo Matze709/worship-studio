@@ -289,6 +289,7 @@ class DisplayTools:
         active=tk.BooleanVar(master=w,value=self.global_presenter.monitor is not None)
         ttk.Checkbutton(f,text='Globale Presenter-Tasten aktivieren',variable=active).pack(anchor='w',pady=8)
         ttk.Label(f,text='Bild auf / Bild ab sowie konfigurierte F-Tasten funktionieren während einer laufenden Live-Ausgabe auch bei anderen aktiven Apps. PowerPoint empfängt seine eigenen Presenter-Tasten direkt. Keine Buchstaben oder normale Texteingaben werden global ausgewertet. Unter macOS die Bedienungshilfen für Worship Studio erlauben.',wraplength=550).pack(anchor='w',pady=8)
+        ttk.Label(f,text='PowerPoint: Bildschirm für die Präsentation einmal in PowerPoint einstellen und die Referentenansicht deaktivieren. Worship Studio kann den Monitor nicht automatisch erzwingen.',wraplength=550).pack(anchor='w',pady=8)
         error=tk.StringVar(master=w)
         ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=550).pack(anchor='w')
         def save():

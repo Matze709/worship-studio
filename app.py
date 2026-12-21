@@ -1620,9 +1620,9 @@ class App(NativePowerPointUI, StudioUI):
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
         if row['kind']=='native_presentation' and len(active)>1:
             target=self.monitor_output if self.monitor_output in active else active[0]
-            if not mb.askyesno('PowerPoint-Ausgabe',
-                'PowerPoint benötigt eine einzelne Ausgabe. Soll „'+self.output_name(target)+'“ für diese Präsentation verwendet werden?\n\nNein: Ausgabe im Ablauf auswählen.',parent=self.r):return
-            self.set_row_outputs(row,[target]);active=[target]
+            # PowerPoint can show on only one monitor. Resolve legacy/multiple
+            # assignments for this playback without changing the saved plan.
+            active=[target]
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
         if row['kind']=='native_presentation':return self.start_native(row,active,screens)
