@@ -10,6 +10,11 @@ class NativePowerPointUI:
     native_poll_job = None
     native_shutdown_callback = None
     native_shutdown_job = None
+    native_after_stop = None
+
+    def native_restore_focus(self):
+        # Raise only the control window, never hide the projector slideshow.
+        self.r.deiconify();self.r.lift();self.r.focus_force()
 
     def request_native_previews(self,row,force=False):
         if native_preview_pages(row) and not force:return
@@ -63,6 +68,7 @@ class NativePowerPointUI:
         self.windows[target][0].withdraw()
         self.native_session=session
         self.native_queue=[]
+        self.native_after_stop=None
         self.native_error=None
         self.native_target=target
         self.direction_monitor_layout('live',False)
@@ -113,14 +119,16 @@ class NativePowerPointUI:
                     self.live.clear('PowerPoint-Status nicht verfügbar · Stopp / erneut versuchen')
                     self.native_poll_job=self.r.after(3000,self.native_poll)
                 elif action=='stop':
+                    self.native_after_stop=None
                     self.live.clear('PowerPoint konnte nicht beendet werden · bitte manuell beenden')
-                    mb.showwarning('PowerPoint beenden',value,parent=self.r)
+                    # Keep failures visible in the status bar without a modal dialog.
                 elif self.native_queue:self.native_submit(self.native_queue.pop(0))
                 else:self.native_poll_job=self.r.after(1500,self.native_poll)
                 return
             if value is None:
                 self.native_finished()
                 return
+            if action=='start':self.native_restore_focus()
             row=session.row
             previews=native_preview_pages(row)
             self.live_monitor_title.set('Live · PowerPoint (Standbild-Vorschau)')
@@ -151,14 +159,18 @@ class NativePowerPointUI:
         self.live.clear('PowerPoint beendet')
         self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
         self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
-        self.r.deiconify();self.r.lift()
+        self.native_restore_focus()
         self.status.set(self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv')
+        callback=self.native_after_stop
+        self.native_after_stop=None
+        if callback is not None:self.r.after_idle(callback)
 
     def shutdown_native(self, callback):
         """Close the app exactly once, even when Office is busy or unreachable."""
         if self.native_session is None:
             callback(None)
             return
+        self.native_after_stop=None
         self.native_shutdown_callback=callback
         self.native_queue=[]
         self.status.set('Worship Studio wird beendet · PowerPoint wird geschlossen …')
@@ -183,9 +195,14 @@ class NativePowerPointUI:
         self.native_queue=[]
         callback(error)
 
-    def stop_native(self):
+    def stop_native(self, callback=None):
         """For switching live content: do not replace output until Office confirms stop."""
         if self.native_session is None:return True
+        if callback is not None:
+            self.native_after_stop=callback
+            self.status.set('PowerPoint wird im Hintergrund beendet …')
+            self.native_submit('stop')
+            return False
         if self.native_pending:
             self.native_queue=['stop']
             self.status.set('PowerPoint wird beendet. Danach gewünschte Aktion erneut auswählen.')
