@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.27 – macOS Direktveröffentlichung"
+run-name: "Worship Studio 0.17.28 – macOS Direktveröffentlichung"
 on:
   push:
     branches: [release/0.17.16-macos]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == 'ca00da8993b34a52ba53764efd55a79201e162ea'
+    if: github.event.before == 'c4994a78ba148d2403dc9df900d76c668c5b4dff'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,13 +22,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.27-macos-preview
+          tag=v0.17.28-macos-preview
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release view "$tag" --json isDraft,assets --jq '.isDraft and (.assets | length == 0)' | grep -qx true
             gh release edit "$tag" --target "$GITHUB_SHA"
           else
             for attempt in 1 2 3; do
-              if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.27 – macOS Preview" --notes "PowerPoint: AppleScript-Dokumentensuche bei Fehler -2763 korrigiert, differenzierte Fehlermeldungen, direkter Live-Start ohne wiederkehrende Bestätigung. Nur Apple Silicon. Native Wiedergabe mit installiertem Microsoft PowerPoint auf einem Mac und ChurchTools-Live-Test stehen noch aus."; then break; fi
+              if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.28 – macOS Preview" --notes "PowerPoint: Arbeitskopien und PDF-Vorschau innerhalb der Office-Sandbox, um wiederkehrende Dateizugriffsabfragen zu vermeiden. Beenden von Worship Studio auch bei nicht reagierendem PowerPoint. Nur Apple Silicon. Native Wiedergabe mit installiertem Microsoft PowerPoint auf einem Mac und ChurchTools-Live-Test stehen noch aus."; then break; fi
               if [ "$attempt" -eq 3 ]; then exit 1; fi
               sleep 15
             done
@@ -76,7 +76,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string Lokale Spracherkennung fuer Bibelstellen und Liedtexte' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien importieren und Bildschirmpräsentationen steuern' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.27' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.28' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -85,7 +85,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.27-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.28-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -101,8 +101,8 @@ jobs:
         run: |
           set -euo pipefail
           retry() { for attempt in 1 2 3 4; do if "$@"; then return 0; fi; if [ "$attempt" -eq 4 ]; then return 1; fi; sleep 15; done; }
-          tag=v0.17.27-macos-preview
-          DMG="release/Worship-Studio-0.17.27-macOS-${ARCH}.dmg"
+          tag=v0.17.28-macos-preview
+          DMG="release/Worship-Studio-0.17.28-macOS-${ARCH}.dmg"
           test -s "$DMG"
           retry gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           for attempt in 1 2 3; do
@@ -125,7 +125,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.27-macos-preview
-          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.27-macOS-arm64.dmg"])' | grep -qx true
+          tag=v0.17.28-macos-preview
+          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.28-macOS-arm64.dmg"])' | grep -qx true
           gh release edit "$tag" --draft=false --prerelease
           gh release view "$tag" --json isDraft,url,assets
