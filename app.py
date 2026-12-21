@@ -1348,7 +1348,7 @@ class App(NativePowerPointUI, StudioUI):
             if not session['active']:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         if not self.windows:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
     def close_all_outputs(self,event=None):
-        if not self.stop_native():return "break"
+        if not self.stop_native(self.close_all_outputs):return "break"
         for n in list(self.windows):self.close_output(n)
         self.r.deiconify();self.r.lift()
         self.status.set('Alle Ausgabefenster geschlossen')
@@ -1615,7 +1615,7 @@ class App(NativePowerPointUI, StudioUI):
         row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()
         if getattr(self,'native_session',None) is not None:
             if self.native_session.row is row:return
-            if not self.stop_native():return
+            if not self.stop_native(self.go):return
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
@@ -1694,7 +1694,7 @@ class App(NativePowerPointUI, StudioUI):
         if sel and sel[0]>0:
             index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
-        if not self.stop_native():return
+        if not self.stop_native(self.black):return
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
