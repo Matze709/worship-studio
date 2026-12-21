@@ -10,6 +10,9 @@ import threading
 import urllib.parse
 import unicodedata
 
+class DownloadSkipped(ValueError):
+    def __init__(self):super().__init__('Download abgewählt.')
+
 class DownloadCancelled(ValueError):
     def __init__(self):super().__init__('Download abgebrochen.')
 
@@ -98,22 +101,40 @@ class DownloadApprovalBroker:
             dialog=tk.Toplevel(parent);dialog.title('ChurchTools-Downloads bestätigen')
             dialog.transient(parent);dialog.geometry('720x480')
             frame=ttk.Frame(dialog,padding=12);frame.pack(fill='both',expand=True)
-            ttk.Label(frame,text=f'{len(info.files)} Dateien herunterladen?').pack(anchor='w')
+            count=tk.StringVar(master=dialog)
+            ttk.Label(frame,textvariable=count).pack(anchor='w')
+            controls=ttk.Frame(frame);controls.pack(fill='x')
             body=ttk.Frame(frame);body.pack(fill='both',expand=True,pady=8)
-            listing=tk.Text(body,wrap='word',height=12)
-            scroll=ttk.Scrollbar(body,command=listing.yview)
-            listing.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y')
-            listing.pack(side='left',fill='both',expand=True)
-            listing.insert('1.0',info.message());listing.configure(state='disabled')
+            canvas=tk.Canvas(body,highlightthickness=0)
+            scroll=ttk.Scrollbar(body,command=canvas.yview)
+            canvas.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y')
+            canvas.pack(side='left',fill='both',expand=True)
+            listing=ttk.Frame(canvas);window=canvas.create_window((0,0),window=listing,anchor='nw')
+            listing.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+            canvas.bind('<Configure>',lambda e:canvas.itemconfigure(window,width=e.width))
+            choices=[tk.BooleanVar(master=dialog,value=True) for _ in info.files]
+            def refresh():
+                n=sum(v.get() for v in choices)
+                count.set(f'{n} von {len(choices)} Dateien ausgewählt')
+                download.configure(text=f'Auswahl herunterladen ({n})' if n else 'Ohne Downloads fortfahren')
+            def select_all(value):
+                for v in choices:v.set(value)
+                refresh()
+            ttk.Button(controls,text='Alle auswählen',command=lambda:select_all(True)).pack(side='left')
+            ttk.Button(controls,text='Alle abwählen',command=lambda:select_all(False)).pack(side='left',padx=6)
+            for file,var in zip(info.files,choices):
+                ttk.Checkbutton(listing,text=clean(file.name)+' – '+human_size(file.size),variable=var,command=refresh).pack(anchor='w',pady=(6,0))
+                ttk.Label(listing,text=clean(file.purpose)+' · max. '+human_size(file.limit)+'\n'+source_label(file.source)+(' → '+source_label(file.resolved_source) if file.resolved_source!=file.source else ''),wraplength=620).pack(anchor='w',padx=24)
             answer=[]
             def accept():
-                answer.append(True);dialog.destroy()
-            ttk.Button(frame,text='Alle herunterladen',command=accept).pack(side='right')
+                answer.append(tuple(i for i,v in enumerate(choices) if v.get()));dialog.destroy()
+            download=ttk.Button(frame,command=accept);download.pack(side='right')
             cancel=ttk.Button(frame,text='Abbrechen',command=dialog.destroy);cancel.pack(side='right',padx=8)
+            refresh()
             dialog.bind('<Escape>',lambda e:dialog.destroy());dialog.grab_set();cancel.focus_set()
             parent.wait_window(dialog)
             if previous_grab is not None and previous_grab.winfo_exists():previous_grab.grab_set()
-            return bool(answer)
+            return answer[0] if answer else False
         return mb.askyesno('Download bestätigen',info.message(),parent=parent,default=mb.NO,icon=mb.QUESTION)
 
     def for_parent(self,parent):
@@ -126,14 +147,17 @@ class DownloadApprovalBroker:
             self.requests.put((parent,info,cancelled,result,done))
             while not done.wait(.1):
                 if self.closed.is_set() or cancelled.is_set():return False
-            return bool(result and result[0]) and not cancelled.is_set() and not self.closed.is_set()
+            return result[0] if result and not cancelled.is_set() and not self.closed.is_set() else False
         # Download code can decline before making even a metadata request.
         confirm.available=lambda:not self.closed.is_set() and not cancelled.is_set()
         return confirm
 
     def _decide(self,parent,info,cancelled):
         if self.closed.is_set() or cancelled.is_set():return False
-        try:return bool(self.ask(parent,info)) and not cancelled.is_set() and not self.closed.is_set()
+        try:
+            answer=self.ask(parent,info)
+            if cancelled.is_set() or self.closed.is_set():return False
+            return answer if isinstance(info,DownloadBatch) and isinstance(answer,tuple) else bool(answer)
         except Exception:return False
 
     def poll(self):
