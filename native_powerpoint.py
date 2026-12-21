@@ -85,7 +85,7 @@ on run argv
     tell application "Microsoft PowerPoint"
         set lookupAttempts to 1
         if actionName is "start" then
-            activate
+            -- Do not explicitly activate the Office editor.
             open (POSIX file docPath)
             -- Office can return before the document appears in its collection.
             set lookupAttempts to 40
