@@ -42,7 +42,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('','1','2','1','ended')])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertNotEqual(session.path,Path(row['path']))
             self.assertEqual(session.command('start'),0)
             self.assertEqual(session.command('next'),1)
@@ -73,7 +73,7 @@ class NativePowerPointTests(unittest.TestCase):
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in
                                     ('','1','2','held:2','held:2','2','1','2','ended')])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertEqual(session.command('start'),0)
             self.assertEqual(session.command('next'),1)
             for _ in range(2):
@@ -96,7 +96,7 @@ class NativePowerPointTests(unittest.TestCase):
             row=import_native(self.deck(home),home)
             responses=('',PENDING,IDLE_DOCUMENT,IDLE_DOCUMENT,'2',IDLE_DOCUMENT,IDLE_DOCUMENT,'ended')
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in responses])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertEqual(session.command('start'),PENDING)
             self.assertEqual(session.command('status'),PENDING)
             self.assertEqual(session.command('status'),PENDING)
@@ -125,7 +125,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock()
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             with patch('native_powerpoint.make_powerpoint_show',side_effect=PermissionError('denied')):
                 with self.assertRaisesRegex(ValueError,'Arbeitsordner'):
                     session.command('start')
@@ -138,7 +138,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=subprocess.TimeoutExpired('open',15))
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             with self.assertRaisesRegex(ValueError,'Dialoge'):
                 session.command('start')
             self.assertTrue(session.path.exists())
@@ -156,7 +156,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout='',stderr=''),SimpleNamespace(returncode=1,stdout='',stderr='not authorized')])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             with self.assertRaisesRegex(ValueError,'Automation'):session.command('start')
             self.assertTrue(session.path.exists())
 
@@ -178,7 +178,7 @@ class NativePowerPointTests(unittest.TestCase):
             row=import_native(self.deck(home),home)
             detail='484:491: execution error: Ein Teil dieses Ausdrucks lieferte kein Ergebnis. (-2763)'
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout='',stderr=''),SimpleNamespace(returncode=1,stdout='',stderr=detail)])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             with self.assertRaisesRegex(ValueError,'kein Ergebnis') as err:
                 session.command('start')
             self.assertNotIn('Datenschutz',str(err.exception))
@@ -193,7 +193,7 @@ class NativePowerPointTests(unittest.TestCase):
                 SimpleNamespace(returncode=1,stdout='',stderr='Nicht autorisiert. (-1743)'),
                 SimpleNamespace(returncode=1,stdout='',stderr='Unerwarteter Fehler (-1708)'),
             ])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             with self.assertRaisesRegex(ValueError,'Datenschutz'):
                 session.command('start')
             with self.assertRaisesRegex(ValueError,'nicht weiterschalten') as err:
@@ -223,7 +223,7 @@ class NativePowerPointTests(unittest.TestCase):
             row=import_native(self.deck(home),home)
             responses=('',PENDING,'missing','1',PENDING,'2','ended')
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in responses])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertEqual(session.command('start'),PENDING)
             self.assertEqual(session.command('status'),PENDING)
             self.assertEqual(session.command('status'),0)
@@ -239,7 +239,7 @@ class NativePowerPointTests(unittest.TestCase):
             row=import_native(self.deck(home),home)
             responses=('','1','missing','missing','1','missing','missing','missing')
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in responses])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertEqual(session.command('start'),0)
             for expected in (PENDING,PENDING,0,PENDING,PENDING):
                 self.assertEqual(session.command('status'),expected)
@@ -252,7 +252,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('',PENDING,'1')])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertEqual(session.command('start'),PENDING)
             self.assertEqual(session.command('start'),0)
             self.assertEqual([x.args[0][0] for x in runner.call_args_list],['/usr/bin/open','/usr/bin/osascript','/usr/bin/osascript'])
@@ -333,7 +333,7 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('','1',APP_CLOSED)])
-            session=PowerPointSession(row,home,runner)
+            session=PowerPointSession(row,home,runner,platform="darwin")
             self.assertEqual(session.command('start'),0)
             self.assertEqual(session.command('status'),APP_CLOSED)
             self.assertFalse(session.path.exists())
@@ -359,13 +359,13 @@ class NativePowerPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             row=import_native(self.deck(home),home)
             runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('',PENDING,'placement-warning:1','2')])
-            session=PowerPointSession(row,home,runner,bounds=dict(x=-1920,y=0,width=1920,height=1080))
+            session=PowerPointSession(row,home,runner,bounds=dict(x=-1920,y=0,width=1920,height=1080),platform="darwin")
             self.assertEqual(session.command('start'),PENDING)
             self.assertEqual(session.command('status'),0)
             self.assertTrue(session.placement_warning)
             self.assertEqual(session.command('next'),1)
             for i in (1,2):self.assertEqual(runner.call_args_list[i].args[0][-4:],['-1920','0','1920','1080'])
-            self.assertEqual(len(runner.call_args_list[3].args[0]),7)
+            self.assertEqual(len(runner.call_args_list[3].args[0]),8)
 
     def test_queued_stop_survives_status_failure(self):
         from native_powerpoint_ui import NativePowerPointUI

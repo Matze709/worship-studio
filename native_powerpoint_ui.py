@@ -80,7 +80,7 @@ class NativePowerPointUI:
 
     def start_native(self, row, active, screens):
         if not powerpoint_available():
-            message='Microsoft PowerPoint für macOS ist nicht installiert. Die Originaldatei bleibt gespeichert.'
+            message='Microsoft PowerPoint (Desktopversion) ist nicht installiert. Die Originaldatei bleibt gespeichert.'
             self.status.set(message);mb.showerror('PowerPoint nicht verfügbar',message,parent=self.r)
             return
         if len(active) != 1:
@@ -145,7 +145,7 @@ class NativePowerPointUI:
 
     def native_display_lost(self):
         if self.native_session is None or self.native_stop_reason:return
-        self.native_stop_reason='PowerPoint beendet: zugeordneter Bildschirm ist laut CoreGraphics nicht mehr verbunden.'
+        self.native_stop_reason='PowerPoint beendet: zugeordneter Bildschirm ist laut System (CoreGraphics / Windows) nicht mehr verbunden.'
         self.native_session.record_event(self.native_stop_reason)
         self.native_submit('stop')
 

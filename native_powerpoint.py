@@ -16,6 +16,13 @@ from xml.etree import ElementTree as ET
 from presentation_import import MAX_SOURCE, MAX_SLIDES, open_powerpoint_document
 
 def powerpoint_available():
+    if sys.platform=='win32':
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT,r'PowerPoint.Application\CLSID'):
+                return bool(shutil.which('powershell.exe'))
+        except OSError:
+            return False
     return sys.platform == 'darwin' and any(
         (base / 'Microsoft PowerPoint.app').is_dir()
         for base in (Path('/Applications'), Path.home() / 'Applications'))
@@ -93,6 +100,7 @@ on run argv
     set docStem to text 1 thru -6 of docName
     set terminalIndex to (item 3 of argv) as integer
     set customEndPosition to (item 4 of argv) as integer
+    set terminalNeedsClicks to ((item 5 of argv) is "1")
     if actionName is "start" then
         -- Give LaunchServices and the native show time to initialize before
         -- sending any Apple Events to Office.
@@ -180,14 +188,14 @@ on run argv
         end if
         -- Bounds are sent until the first placement attempt succeeds.
         set placementWarning to false
-        if (count argv) >= 8 then
+        if (count argv) >= 9 then
             try
-                set left position of ownedWindow to (item 5 of argv) as integer
-                set top of ownedWindow to (item 6 of argv) as integer
-                set width of ownedWindow to (item 7 of argv) as integer
-                set height of ownedWindow to (item 8 of argv) as integer
-                set targetX to (item 5 of argv) as integer
-                set targetY to (item 6 of argv) as integer
+                set left position of ownedWindow to (item 6 of argv) as integer
+                set top of ownedWindow to (item 7 of argv) as integer
+                set width of ownedWindow to (item 8 of argv) as integer
+                set height of ownedWindow to (item 9 of argv) as integer
+                set targetX to (item 6 of argv) as integer
+                set targetY to (item 7 of argv) as integer
                 set actualX to left position of ownedWindow
                 set actualY to top of ownedWindow
                 if actualX < targetX - 100 or actualX > targetX + 100 or actualY < targetY - 100 or actualY > targetY + 100 then set placementWarning to true
@@ -208,6 +216,9 @@ on run argv
             else
                 set heldAtEnd to (indexBefore >= terminalIndex)
             end if
+            -- The Mac Office dictionary does not expose a portable click
+            -- counter. Never block the animation sequence on the last slide.
+            if terminalNeedsClicks then set heldAtEnd to false
             if actionName is "next" and not heldAtEnd then go to next slide showView
         else if actionName is "previous" then
             go to previous slide showView
@@ -229,9 +240,10 @@ end run
 '''
 
 class PowerPointSession:
-    def __init__(self, row, home, runner=subprocess.run, bounds=None):
+    def __init__(self, row, home, runner=subprocess.run, bounds=None, platform=None):
         self.row = row
         self.runner = runner
+        self.platform = platform or sys.platform
         # No file access here: the UI creates the session on the Tk thread.
         # Preparation and all Office commands run on its worker thread.
         self.count = 0
@@ -255,6 +267,7 @@ class PowerPointSession:
         self.held_at_end = False
         self.terminal_index = 0
         self.custom_end_position = 0
+        self.terminal_needs_clicks = True
 
     def prepare(self):
         if self.prepared:return
@@ -262,7 +275,7 @@ class PowerPointSession:
             self.count = slide_count(self.source)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             terminal=make_powerpoint_show(self.source,self.path,use_timings=self.use_timings,hold_last=True)
-            self.terminal_index,self.custom_end_position=terminal or (self.count,0)
+            self.terminal_index,self.custom_end_position,self.terminal_needs_clicks=terminal or (self.count,0,True)
             if slide_count(self.path,session_show=True) != self.count:
                 raise ValueError('Präsentation wurde während der Vorbereitung verändert.')
         except OSError as exc:
@@ -308,7 +321,7 @@ class PowerPointSession:
             self.prepare()
             # Use the normal system document-open event rather than accessing
             # the Office sandbox or asking Office to open an arbitrary path.
-            if not self.open_dispatched:
+            if not self.open_dispatched and self.platform!='win32':
                 self.open_requested = True
                 self.record_event('LaunchServices öffnet native PPSX im Einzelfenster; automatische Folienwechsel: '+('an' if self.use_timings else 'aus'))
                 open_powerpoint_document(self.path,runner=self.runner)
@@ -322,10 +335,18 @@ class PowerPointSession:
             raise ValueError('PowerPoint wurde noch nicht gestartet.')
         try:
             args=['/usr/bin/osascript','-e',SCRIPT,action,self.path.name,
-                  str(self.terminal_index),str(self.custom_end_position)]
+                  str(self.terminal_index),str(self.custom_end_position),str(int(self.terminal_needs_clicks))]
             placing=bool(self.bounds and not self.placement_attempted and action in ('start','status'))
             if placing:args.extend(map(str,self.bounds))
-            result = self.runner(args,capture_output=True,text=True,timeout=60 if action == 'start' else 8)
+            if self.platform=='win32':
+                from windows_powerpoint import command_arguments
+                args, options=command_arguments(self.path, action, self.terminal_index,
+                    self.custom_end_position, self.bounds if placing else None)
+                if action=='start':self.open_requested=True
+                result=self.runner(args,**options)
+                if action=='start' and not result.returncode:self.open_dispatched=True
+            else:
+                result = self.runner(args,capture_output=True,text=True,timeout=60 if action == 'start' else 8)
         except (OSError, subprocess.TimeoutExpired) as exc:
             self.missing_polls = 0
             raise ValueError('PowerPoint antwortet nicht rechtzeitig. Bitte offene PowerPoint-Dialoge prüfen und erneut versuchen.') from exc
@@ -333,7 +354,7 @@ class PowerPointSession:
             self.missing_polls = 0
             detail = result.stderr.strip() or 'Keine weitere Fehlermeldung von PowerPoint.'
             # Only actual Apple Events authorization failures should advise changing privacy settings.
-            if re.search(r'(?<!\d)-1743(?!\d)', detail) or 'not authorized' in detail.casefold():
+            if self.platform!='win32' and (re.search(r'(?<!\d)-1743(?!\d)', detail) or 'not authorized' in detail.casefold()):
                 message = ('PowerPoint-Automation wurde von macOS verweigert. Unter Systemeinstellungen → '
                            'Datenschutz & Sicherheit → Automation den Zugriff für Worship Studio erlauben.')
             elif re.search(r'(?<!\d)-2763(?!\d)', detail):
@@ -375,6 +396,7 @@ class PowerPointSession:
             self.missing_polls = 0
         if value == PENDING:
             return PENDING
+        if value == SHOW_ENDED:return SHOW_ENDED
         if value == 'ended':
             self.path.unlink(missing_ok=True)
             return None
@@ -391,6 +413,6 @@ class PowerPointSession:
             if action in ('start','status'):return PENDING
             raise ValueError('PowerPoint meldet eine ungültige Foliennummer.')
         self.last_index=index
-        self.held_at_end=held or (not self.custom_end_position and index+1==self.terminal_index)
+        self.held_at_end=held or (not self.terminal_needs_clicks and not self.custom_end_position and index+1==self.terminal_index)
         if placing:self.placement_attempted=True
         return index

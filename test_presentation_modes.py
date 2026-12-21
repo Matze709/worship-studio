@@ -36,13 +36,8 @@ class PresentationModeTests(unittest.TestCase):
                 for name in original_parts:self.assertEqual(source.read(name),show.read(name),name)
                 self.assertIn(b'presentationml.slideshow.main+xml',show.read('[Content_Types].xml'))
                 self.assertIn(b'browse',show.read('ppt/presProps.xml'))
-                from xml.dom import minidom
-                original_slide=minidom.parseString(source.read('ppt/slides/slide2.xml'))
-                held_slide=minidom.parseString(show.read('ppt/slides/slide2.xml'))
-                transition=held_slide.getElementsByTagName('p:transition')[0]
-                self.assertEqual(transition.getAttribute('advClick'),'0')
-                transition.parentNode.removeChild(transition)
-                self.assertEqual(original_slide.documentElement.toxml(),held_slide.documentElement.toxml())
+                self.assertEqual(source.read('ppt/slides/slide2.xml'),show.read('ppt/slides/slide2.xml'))
+                self.assertTrue(session.terminal_needs_clicks)
             with zipfile.ZipFile(stored) as z:
                 slide=z.read('ppt/slides/slide1.xml')
                 self.assertIn(b'<p:transition',slide);self.assertIn(b'clickEffect',slide)
@@ -216,14 +211,25 @@ class PresentationModeTests(unittest.TestCase):
                 self.assertEqual(choose_presentation_mode(root,'Test.pptx'),expected)
         finally:root.destroy()
 
-    @unittest.skipUnless(sys.platform=='darwin' and os.environ.get('WORSHIP_TEST_POWERPOINT')=='1',
+    @unittest.skipUnless(sys.platform in ('darwin','win32') and os.environ.get('WORSHIP_TEST_POWERPOINT')=='1',
                          'Optionaler echter Office-Test auf einem Mac mit installiertem PowerPoint')
     def test_real_powerpoint_start_and_stop_opt_in(self):
         import time
         from native_powerpoint import import_native,powerpoint_available,PENDING
         self.assertTrue(powerpoint_available(),'Microsoft PowerPoint muss installiert sein.')
         with tempfile.TemporaryDirectory() as folder:
-            row=import_native(FIXTURE,folder)
+            # Make the final slide genuinely static for cross-platform end-hold.
+            from xml.dom import minidom
+            static=Path(folder)/'static-final.pptx'
+            with zipfile.ZipFile(FIXTURE) as source,zipfile.ZipFile(static,'w') as dest:
+                for name in source.namelist():
+                    data=source.read(name)
+                    if name=='ppt/slides/slide2.xml':
+                        doc=minidom.parseString(data)
+                        for node in list(doc.getElementsByTagName('p:timing')):node.parentNode.removeChild(node)
+                        data=doc.toxml(encoding='UTF-8')
+                    dest.writestr(name,data)
+            row=import_native(static,folder)
             session=PowerPointSession(row,folder)
             try:
                 position=session.command('start')

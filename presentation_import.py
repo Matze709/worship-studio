@@ -33,7 +33,7 @@ def choose_presentation_mode(parent,name,suffix=None):
     else:
         explanation='Die Originaldatei bleibt unverändert. PowerPoint selbst spielt Animationen, Übergänge, eingebettete Videos und Audio ab.'
         if not powerpoint_available():
-            explanation+=' Für die Wiedergabe muss Microsoft PowerPoint für macOS installiert sein.'
+            explanation+=' Für die Wiedergabe muss Microsoft PowerPoint (Desktopversion) installiert sein.'
     ttk.Label(frame,text=explanation,wraplength=550).pack(anchor='w',pady=(4,16))
     ttk.Button(frame,text='Als Folienbilder importieren',command=lambda:select('images')).pack(fill='x')
     ttk.Label(frame,text='Statische Bilder pro Folie, ohne Animationen, Übergänge oder Videos.',wraplength=550).pack(anchor='w',pady=(4,16))

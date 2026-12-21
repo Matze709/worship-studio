@@ -1,3 +1,11 @@
+## Version 0.17.33 (macOS arm64 / Windows x64 Preview)
+
+- PowerPoint: Klickanimationen auf der letzten Folie nicht mehr durch den Haltemodus unterdrücken. Statische Endfolien bleiben stehen, Originaldateien und Timing-Bäume bleiben erhalten.
+- Windows: native Desktop-PowerPoint-Anbindung über COM, Klickfortschritt, letzte Folie halten, nur eigene Sitzung schließen, Monitorpositionierung und optionale Presenter-Tasten.
+- macOS: native Klickanimationen wieder zulassen. Bei externem Präsentationsende Standbild-Rückfall, soweit eine Vorschau verfügbar ist. Ein exakter Klickzähler für die letzte animierte Folie ist auf macOS nicht verifiziert.
+- Lokale Regression: 294 Tests, 264 bestanden, 30 übersprungen. Physische Office- und Mehrmonitorprüfung noch ausstehend.
+- GitHub Actions baut und prüft DMG (Apple Silicon) und EXE (Windows x64) vor gemeinsamer Preview-Veröffentlichung.
+
 ## Version 0.17.32 (macOS-Preview, Apple Silicon)
 
 - Native PowerPoint-Wiedergabe: Weiter-Befehle am Ende lassen die letzte Folie stehen. Gezielter Positionswechsel und Ausblenden beenden die Show. Die Eingangsübergänge und Animationen bleiben erhalten.
@@ -227,3 +235,4 @@ GitHub Actions erzeugt nach erfolgreichem Build ein privates Windows-Setup-Artef
 
 ## Entwicklungsziel
 Windows/macOS, einfache Bedienung, Offline-Kern, kommerzieller Vertrieb möglich, vollständiger Funktionsumfang von SongBeamer als Ziel. Bestehende Daten erhalten. Alle bislang vereinbarten Funktionen bleiben verbindliche Anforderungen; keine Streaming-Regie. Tests und Rechteprüfung vor Freigabe.
+

@@ -51,11 +51,11 @@ def set_override(doc,part,content_type):
     if not matches:root.appendChild(element)
 
 def hold_final_slide(package,rels,show,updates):
-    """Return the physical last slide number and optional custom-show position.
+    """Return (physical last slide, custom-show position, needs native clicks).
 
-    Remove only the terminal slide's click/time advance, not its incoming
-    transition, animations, media or timing tree. Native mouse clicks still
-    perform builds on the slide.
+    PowerPoint's advClick=0 also suppresses ordinary click-triggered builds.
+    Preserve it on slides with timing/media or repeated custom-show entries.
+    Only a definitely static terminal slide can safely disable click advance.
     """
     doc=parse_part(package,MAIN)
     root=doc.documentElement
@@ -87,30 +87,37 @@ def hold_final_slide(package,rels,show,updates):
         if link is None:
             # Some old/minimal files have no resolvable slide relationship.
             # The live command boundary remains available without rewriting it.
-            return index,custom_position
+            return index,custom_position,True
         target=link.getAttribute('Target')
         name=posixpath.normpath(target.lstrip('/') if target.startswith('/') else posixpath.join('ppt',target))
         if not name.startswith('ppt/') or name not in package.namelist():
-            return index,custom_position
+            return index,custom_position,True
         if package.getinfo(name).file_size>MAX_XML:
-            return index,custom_position
+            return index,custom_position,True
         slide=parse_part(package,name)
         sld=slide.documentElement
-        if sld.localName!='sld':return index,custom_position
+        if sld.localName!='sld':return index,custom_position,True
         if not customs and sld.getAttribute('show') in ('0','false'):
             continue
         transitions=list(sld.getElementsByTagNameNS(sld.namespaceURI,'transition'))
+        needs_clicks=bool(sld.getElementsByTagNameNS(sld.namespaceURI,'timing'))
+        repeated=sum(1 for i,_ in indexed if i==index)>1
+        if repeated:
+            # One package part can occur earlier in a custom show as well.
+            return index,custom_position,True
+        if not transitions and needs_clicks:
+            return index,custom_position,True
         if not transitions:
             transition=child(slide,sld,'transition')
             later=next((e for e in children(sld) if e.localName in ('timing','extLst')),None)
             sld.insertBefore(transition,later)
             transitions=[transition]
         for transition in transitions:
-            transition.setAttribute('advClick','0')
+            if not needs_clicks:transition.setAttribute('advClick','0')
             if transition.hasAttribute('advTm'):transition.removeAttribute('advTm')
         updates[name]=slide.toxml(encoding='UTF-8')
-        return index,custom_position
-    return len(ids),0
+        return index,custom_position,needs_clicks
+    return len(ids),0,True
 
 def make_powerpoint_show(source,destination,use_timings=None,hold_last=False):
     """Prepare a disposable show. Never modify the original PPTX.

@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.32 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.33 preview. Independent offline desktop implementation."""
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
 # dependency that could start another process (including Whisper).
@@ -178,7 +178,7 @@ class App(NativePowerPointUI, StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]
-        r.title('Worship Studio 0.17.32 – Testversion')
+        r.title('Worship Studio 0.17.33 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -1377,7 +1377,7 @@ class App(NativePowerPointUI, StudioUI):
                     if getattr(self,"native_session",None) is not None and n==self.native_target:
                         # AppKit may report different screens in Office's
                         # Spaces. Only physical CoreGraphics presence matters.
-                        online_ids=set(by_id) if assigned and assigned['id'] in by_id else mac_online_display_ids() if assigned else None
+                        online_ids=set(by_id) if assigned and (assigned['id'] in by_id or (sys.platform=='win32' and not assigned['id'].startswith('mac:') and by_id)) else mac_online_display_ids() if assigned else None
                         unsafe=self.native_display_disconnected(assigned,online_ids)
                         if unsafe:self.native_display_lost()
                     if unsafe:
