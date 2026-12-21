@@ -460,6 +460,8 @@ class StudioFeatures(unittest.TestCase):
     def test_close_confirmation(self):
         a=Mock()
         a.close_pending=False
+        a.native_session=None
+        a.finish_close=lambda error=None:app.App.finish_close(a,error)
         a.display_watch_job=None
         a.countdown_preview_job='countdown-id';a.reopen_job='reopen-id'
         a.startup_jobs=['startup-id'];a.r.after.return_value='watch-id'
@@ -487,6 +489,35 @@ class StudioFeatures(unittest.TestCase):
         a.r.destroy.assert_called_once()
         self.assertEqual([c.args[0] for c in a.r.after_cancel.call_args_list],['watch-id','countdown-id','reopen-id','startup-id'])
         self.assertEqual(a.startup_jobs,[])
+    def test_confirmed_close_waits_asynchronously_and_closes_even_if_office_fails(self):
+        a=Mock();a.close_pending=False;a.native_session=Mock()
+        a.windows={};a.startup_jobs=[]
+        a.display_watch_job=None;a.countdown_preview_job=None;a.reopen_job=None
+        a.finish_close=lambda error=None:app.App.finish_close(a,error)
+        with patch.object(app.mb,'askokcancel',return_value=True) as confirm,patch.object(app.mb,'showwarning') as warning:
+            self.assertTrue(app.App.close(a))
+            self.assertTrue(a.close_pending)
+            a.autosave.assert_called_once();a.prefs.assert_called_once()
+            a.r.destroy.assert_not_called()
+            self.assertFalse(app.App.close(a))
+            confirm.assert_called_once()
+            a.shutdown_native.call_args.args[0]('Office antwortet nicht')
+            warning.assert_called_once()
+            self.assertIn('Office antwortet nicht',warning.call_args.args[1])
+            a.r.destroy.assert_called_once()
+            a.db.close.assert_called_once()
+
+    def test_cleanup_error_does_not_prevent_quitting(self):
+        a=Mock();a.close_pending=False;a.native_session=None
+        a.windows={};a.startup_jobs=[]
+        a.display_watch_job=None;a.countdown_preview_job=None;a.reopen_job=None
+        a.finish_close=lambda error=None:app.App.finish_close(a,error)
+        a.stop_camera.side_effect=RuntimeError('Kamera bereits beendet')
+        with patch.object(app.mb,'askokcancel',return_value=True),patch.object(app.mb,'showwarning') as warning:
+            self.assertTrue(app.App.close(a))
+            self.assertIn('Kamera bereits beendet',warning.call_args.args[1])
+        a.stop_speech_bible.assert_called_once();a.db.close.assert_called_once();a.r.destroy.assert_called_once()
+
     def test_remember_manual_output_geometry(self):
         a=Mock()
         value=Mock()

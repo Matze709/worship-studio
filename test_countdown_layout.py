@@ -85,7 +85,7 @@ class CountdownLayoutTests(unittest.TestCase):
         self.assertIsNone(app.timer_job)
 
     def test_corrupt_background_does_not_replace_live(self):
-        app=Mock()
+        app=Mock();app.close_pending=False
         row={'kind':'countdown','title':'Timer','seconds':30,
              'countdown_layout':{'image':'/missing-countdown-test.png'}}
         app.idx.return_value=0;app.rows=[row];app.parts.curselection.return_value=(0,)
@@ -101,7 +101,7 @@ class CountdownLayoutTests(unittest.TestCase):
             Image.new('RGB',(100,50),'#123456').save(file)
             row={'kind':'countdown','title':'Timer','seconds':30,
                  'countdown_layout':{'image':str(file),'x':70,'size':135}}
-            app=Mock()
+            app=Mock();app.close_pending=False
             app.idx.return_value=0;app.rows=[row];app.parts.curselection.return_value=(0,)
             app.slides=[('','00:30')];app.row_outputs.return_value=['Stage']
             app.colors.return_value=('#000000','#FFFFFF');app.output_screens.return_value={}

@@ -1609,6 +1609,7 @@ class App(NativePowerPointUI, StudioUI):
         self.status.set('Live: '+row['title']+' · '+', '.join(output_names(active,self.output_profiles)))
 
     def go(self):
+        if self.close_pending:return
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()
@@ -2263,7 +2264,7 @@ class App(NativePowerPointUI, StudioUI):
         # Do not stop a running presentation until the operator confirms.
         if self.close_pending:return False
         self.close_pending=True
-        closed=False
+        accepted=False
         try:
             if not mb.askokcancel('Worship Studio beenden?',
                     'Möchtest du Worship Studio wirklich beenden?\n\nAlle geöffneten Ausgabefenster werden geschlossen. Der aktuelle Ablauf und die Einstellungen werden automatisch gespeichert.',
@@ -2278,26 +2279,41 @@ class App(NativePowerPointUI, StudioUI):
             except Exception as e:
                 mb.showerror('Speichern fehlgeschlagen','Worship Studio bleibt geöffnet.\n\n'+str(e),parent=self.r)
                 return False
-            if not self.stop_native():return False
-            if hasattr(self,'global_presenter'):self.global_presenter.stop()
-            self.stop_media()
-            self.stop_camera()
-            self.stop_speech_bible()
-            self.stop_timer()
-            for name in ('display_watch_job','countdown_preview_job','reopen_job'):
-                job=getattr(self,name,None)
-                if job is not None:self.r.after_cancel(job);setattr(self,name,None)
-            for job in self.startup_jobs:self.r.after_cancel(job)
-            self.startup_jobs.clear()
-            self.db.close()
-            self.r.destroy()
-            closed=True
+            if self.native_session is not None:
+                self.shutdown_native(self.finish_close)
+            else:
+                self.finish_close()
+            accepted=True
             return True
         finally:
-            self.close_pending=False
-            if not closed:
+            if not accepted:
+                self.close_pending=False
                 if self.display_watch_job is None:self.display_watch_job=self.r.after(500,self.watch_displays)
                 if self.countdown_preview_job is None:self.countdown_preview_job=self.r.after(200,self.refresh_countdown_preview)
+
+    def finish_close(self, power_point_error=None):
+        """The plan is saved; cleanup failures must not veto an approved exit."""
+        errors=[]
+        if power_point_error:
+            errors.append('PowerPoint konnte nicht sicher beendet werden. Bitte eine eventuell noch laufende Bildschirmpräsentation direkt in PowerPoint beenden.\n'+power_point_error)
+        def cleanup(action):
+            try:action()
+            except Exception as exc:errors.append(str(exc))
+        if hasattr(self,'global_presenter'):cleanup(self.global_presenter.stop)
+        for action in (self.stop_media,self.stop_camera,self.stop_speech_bible,self.stop_timer):
+            cleanup(action)
+        for name in ('display_watch_job','countdown_preview_job','reopen_job'):
+            job=getattr(self,name,None)
+            if job is not None:
+                cleanup(lambda:self.r.after_cancel(job));setattr(self,name,None)
+        for job in self.startup_jobs:cleanup(lambda:self.r.after_cancel(job))
+        self.startup_jobs.clear()
+        cleanup(self.db.close)
+        try:
+            if errors:
+                mb.showwarning('Worship Studio wird beendet','Der Ablauf und die Einstellungen wurden gespeichert. Worship Studio wird jetzt geschlossen.\n\n'+'\n\n'.join(errors),parent=self.r)
+        finally:
+            self.r.destroy()
 if __name__=='__main__':
     if sys.platform=='win32':
         # Associate the running window and installed shortcuts with Worship Studio.

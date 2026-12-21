@@ -109,7 +109,7 @@ class TemplateTests(unittest.TestCase):
 
     def test_live_and_preview_use_identical_page_and_routing(self):
         data=self.new('prayer');data['single']=True;data['entries']=[{'text':'Erstes'},{'text':'Zweites'}]
-        row=template_row(data);a=Mock()
+        row=template_row(data);a=Mock();a.close_pending=False
         a.rows=[row];a.idx.return_value=0;a.parts.curselection.return_value=(1,);a.slides=template_slides(row)
         a.colors.return_value=('#111111','#FFFFFF')
         a.monitor_output='Beamer';a.row_outputs.return_value=['Beamer','Stage']

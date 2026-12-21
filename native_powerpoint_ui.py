@@ -8,6 +8,8 @@ class NativePowerPointUI:
     native_session = None
     native_pending = False
     native_poll_job = None
+    native_shutdown_callback = None
+    native_shutdown_job = None
 
     def request_native_previews(self,row,force=False):
         if native_preview_pages(row) and not force:return
@@ -73,6 +75,7 @@ class NativePowerPointUI:
     def native_submit(self, action):
         session=self.native_session
         if session is None:return
+        if self.native_shutdown_callback is not None and action!='stop':return
         if self.native_pending:
             if action=='stop':self.native_queue=['stop']
             elif action in ('next','previous') and len(self.native_queue)<8 and 'stop' not in self.native_queue:self.native_queue.append(action)
@@ -90,6 +93,15 @@ class NativePowerPointUI:
                 self.r.after(60,complete);return
             self.native_pending=False
             if self.native_session is not session:return
+            if self.native_shutdown_callback is not None:
+                # Quitting takes priority over navigation, polling and error dialogs.
+                if ok and value is None:
+                    self.native_shutdown_done()
+                elif action=='stop':
+                    self.native_shutdown_done(str(value) if not ok else 'PowerPoint hat das Ende nicht bestätigt.')
+                else:
+                    self.native_submit('stop')
+                return
             if not ok:
                 self.status.set(value)
                 if action=='start':
@@ -142,8 +154,37 @@ class NativePowerPointUI:
         self.r.deiconify();self.r.lift()
         self.status.set(self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv')
 
+    def shutdown_native(self, callback):
+        """Close the app exactly once, even when Office is busy or unreachable."""
+        if self.native_session is None:
+            callback(None)
+            return
+        self.native_shutdown_callback=callback
+        self.native_queue=[]
+        self.status.set('Worship Studio wird beendet · PowerPoint wird geschlossen …')
+        # A start command can hang for up to 60 s. Never make quitting depend
+        # on that subprocess or on a successful Apple Events response.
+        self.native_shutdown_job=self.r.after(10000,lambda:self.native_shutdown_done(
+            'PowerPoint antwortet nicht rechtzeitig.'))
+        self.native_submit('stop')
+
+    def native_shutdown_done(self, error=None):
+        callback=self.native_shutdown_callback
+        if callback is None:return
+        self.native_shutdown_callback=None
+        if self.native_shutdown_job is not None:
+            self.r.after_cancel(self.native_shutdown_job);self.native_shutdown_job=None
+        if self.native_poll_job is not None:
+            self.r.after_cancel(self.native_poll_job);self.native_poll_job=None
+        # Do not delete the session file if Office may still be using it.
+        # Do not restore the output window or display another start/stop dialog.
+        self.native_session=None
+        self.native_pending=False
+        self.native_queue=[]
+        callback(error)
+
     def stop_native(self):
-        """For switching/closing: never replace output until Office confirms stop."""
+        """For switching live content: do not replace output until Office confirms stop."""
         if self.native_session is None:return True
         if self.native_pending:
             self.native_queue=['stop']

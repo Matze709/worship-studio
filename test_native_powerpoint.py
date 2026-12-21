@@ -99,6 +99,58 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertNotIn('Datenschutz',str(err.exception))
             self.assertTrue(session.path.exists())
 
+    def test_shutdown_callback_after_stop_failure_and_inflight_status(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI()
+        a.native_session=Mock();session=a.native_session
+        session.command.side_effect=[ValueError('status failed'),ValueError('stop failed')]
+        a.native_queue=[];a.r=Mock();a.status=Mock()
+        a.r.after.side_effect=['status-result','deadline','stop-result']
+        callback=Mock()
+        def immediate_thread(*args,**kwargs):
+            return SimpleNamespace(start=kwargs['target'])
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=immediate_thread),patch('native_powerpoint_ui.mb') as dialogs:
+            a.native_submit('status')
+            initial_poll=a.r.after.call_args.args[1]
+            a.shutdown_native(callback)
+            self.assertEqual(a.native_queue,['stop'])
+            callback.assert_not_called()
+            initial_poll()
+            self.assertEqual(session.command.call_args.args,('stop',))
+            a.r.after.call_args.args[1]()
+            callback.assert_called_once_with('stop failed')
+            dialogs.showerror.assert_not_called();dialogs.showwarning.assert_not_called()
+            self.assertIsNone(a.native_session)
+            a.native_shutdown_done('late timeout')
+            callback.assert_called_once()
+
+    def test_shutdown_timeout_detaches_unresponsive_session_once(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();a.native_pending=True
+        a.native_queue=['next'];a.r=Mock();a.status=Mock()
+        a.r.after.return_value='deadline'
+        callback=Mock()
+        a.shutdown_native(callback)
+        a.r.after.assert_called_once()
+        self.assertEqual(a.r.after.call_args.args[0],10000)
+        self.assertEqual(a.native_queue,['stop'])
+        a.r.after.call_args.args[1]()
+        callback.assert_called_once_with('PowerPoint antwortet nicht rechtzeitig.')
+        self.assertIsNone(a.native_session)
+        a.native_shutdown_done()
+        callback.assert_called_once()
+
+    def test_shutdown_stops_idle_session_without_restoring_windows(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();a.native_session.command.return_value=None
+        a.native_queue=[];a.r=Mock();a.status=Mock();a.r.after.side_effect=['deadline','stop-result']
+        callback=Mock()
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+            a.shutdown_native(callback)
+            a.r.after.call_args.args[1]()
+        callback.assert_called_once_with(None)
+        self.assertIsNone(a.native_session)
+
     def test_global_keys_ignore_typing_and_respect_custom_mapping(self):
         mapping=shortcut_mapping(DEFAULTS)
         self.assertEqual(global_action(mapping,121,()),'next')

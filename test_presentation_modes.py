@@ -115,7 +115,7 @@ class PresentationModeTests(unittest.TestCase):
     def test_native_go_uses_one_output_without_confirmation(self):
         from app import App
         row={'kind':'native_presentation','outputs':['Beamer','Stage']}
-        a=Mock()
+        a=Mock();a.close_pending=False
         a.idx.return_value=0;a.parts.curselection.return_value=(0,)
         a.rows=[row];a.slides=[('', 'Folie 1')];a.native_session=None
         a.colors.return_value=('black','white');a.monitor_output='Stage'
