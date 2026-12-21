@@ -115,6 +115,7 @@ class App(NativePowerPointUI, StudioUI):
         for child in self.bible_editor_panel.winfo_children():child.destroy()
         if row is None:self.bible_editor_panel.pack_forget();return
         self.bible_editor_panel.pack(fill='x',before=self.bible_editor_footer,pady=(8,0))
+        self.inline_bible_speech(self.bible_editor_panel,row)
         ttk.Label(self.bible_editor_panel,text='BIBELSTELLE ANPASSEN',style='DialogSection.TLabel').pack(anchor='w')
         if ';' in row['reference'] or self.bible_editor_initial(row['reference']) is None:
             ttk.Button(self.bible_editor_panel,text='Gesamte Bibelstelle bearbeiten …',command=lambda:self.edit_bible_reference_text(row)).pack(anchor='w')
