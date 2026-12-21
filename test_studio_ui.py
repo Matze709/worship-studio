@@ -156,17 +156,23 @@ class StudioFeatures(unittest.TestCase):
         db.execute('INSERT INTO songs VALUES(?,?)',('Richtig',json.dumps(item)))
         row={'kind':'song','title':'Fehlt','song':None,'warning':'Fehlt'}
         a=Mock();a.r=root;a.db=db;a.cfg={};a.ui_palette=palette('light');a.rows=[row]
+        a.churchtools_url='';a.churchtools_token=''
         a.dialog_window.side_effect=lambda *args,**kwargs:tk.Toplevel(root)
         a.guarded.side_effect=lambda fn:fn();a.replace_assigned_song.side_effect=lambda *args:EditingTools.replace_assigned_song(a,*args)
         def widgets(w):
             for child in w.winfo_children():
                 yield child;yield from widgets(child)
         try:
-            app.App.library(a,assign_row=row);w=root.winfo_children()[-1];root.update()
+            with patch('app.load_connection',return_value=('','')):
+                app.App.library(a,assign_row=row)
+            w=root.winfo_children()[-1];root.update()
             buttons={x.cget('text'):x for x in widgets(w) if isinstance(x,app.ttk.Button)}
             self.assertIn('Lied zuordnen',buttons);self.assertNotIn('Zum Ablauf hinzufügen',buttons)
             buttons['Abbrechen'].invoke();self.assertIs(a.rows[0],row);a.replace_assigned_song.assert_not_called()
-            app.App.library(a,assign_row=row);w=root.winfo_children()[-1];root.update()
+            with patch('app.load_connection',return_value=('','')):
+                app.App.library(a,assign_row=row)
+            w=root.winfo_children()[-1];root.update()
+            next(x for x in widgets(w) if isinstance(x,app.ttk.Button) and x.cget('text')=='Lokale Lieder').invoke();root.update()
             table=next(x for x in widgets(w) if isinstance(x,app.ttk.Treeview));table.selection_set(table.get_children()[0]);root.update()
             next(x for x in widgets(w) if isinstance(x,app.ttk.Button) and x.cget('text')=='Lied zuordnen').invoke()
             self.assertEqual(a.rows[0]['song'],item);self.assertEqual(len(a.rows),1);a.append.assert_not_called();a.go.assert_not_called()
