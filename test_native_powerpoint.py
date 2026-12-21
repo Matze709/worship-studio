@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
-from native_powerpoint import import_native, native_slides, slide_count, PowerPointSession, SCRIPT
+from native_powerpoint import import_native, native_slides, slide_count, PowerPointSession, SCRIPT, PENDING
 from presenter import global_action
 from shortcuts import DEFAULTS, shortcut_mapping
 from studio_ui import check_plan
@@ -113,7 +113,10 @@ class NativePowerPointTests(unittest.TestCase):
         self.assertNotIn('repeat with p in presentations', SCRIPT)
         self.assertNotIn('active presentation', SCRIPT)
         self.assertIn('repeat lookupAttempts times', SCRIPT)
-        self.assertIn('if not (exists slide show window of ownedDoc)', SCRIPT)
+        self.assertNotIn('if not (exists slide show window of ownedDoc)', SCRIPT)
+        self.assertIn('if actionName is "start" or actionName is "status" then return "pending"',SCRIPT)
+        self.assertEqual(SCRIPT.count('close ownedDoc saving no'),1)
+        self.assertIn('if actionName is "stop" then\n            try\n                exit slide show',SCRIPT)
 
     def test_reported_2763_is_not_a_permission_failure(self):
         with tempfile.TemporaryDirectory() as home:
@@ -143,19 +146,135 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertNotIn('Datenschutz',str(err.exception))
             self.assertTrue(session.path.exists())
 
-    def test_start_error_is_non_modal_and_enqueues_cleanup(self):
+    def test_start_error_is_non_modal_and_keeps_open_document(self):
         from native_powerpoint_ui import NativePowerPointUI
         a=NativePowerPointUI();a.native_session=Mock();session=a.native_session
         session.command.side_effect=ValueError('Keine Berechtigung')
+        session.open_requested=True
         a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=['next']
         a.r.after.return_value='result'
         with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])),patch('native_powerpoint_ui.mb') as dialogs:
             a.native_submit('start')
             a.r.after.call_args.args[1]()
-            self.assertEqual([x.args[0] for x in session.command.call_args_list],['start','stop'])
+            self.assertEqual([x.args[0] for x in session.command.call_args_list],['start'])
             self.assertEqual(a.native_error,'Keine Berechtigung')
             self.assertEqual(a.native_queue,[])
+            self.assertIs(a.native_session,session)
+            self.assertEqual(a.r.after.call_args.args,(1500,a.native_poll))
             dialogs.showerror.assert_not_called();dialogs.showwarning.assert_not_called()
+
+    def test_transient_status_does_not_close_or_delete_native_presentation(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            responses=('',PENDING,'missing','1',PENDING,'2','ended')
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in responses])
+            session=PowerPointSession(row,home,runner)
+            self.assertEqual(session.command('start'),PENDING)
+            self.assertEqual(session.command('status'),PENDING)
+            self.assertEqual(session.command('status'),0)
+            self.assertEqual(session.command('status'),PENDING)
+            self.assertEqual(session.command('status'),1)
+            self.assertTrue(session.path.exists())
+            self.assertIsNone(session.command('stop'))
+            self.assertFalse(session.path.exists())
+            self.assertEqual([x.args[0][-3] for x in runner.call_args_list[1:]],['start','status','status','status','status','stop'])
+
+    def test_document_closure_requires_three_consecutive_missing_statuses(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            responses=('','1','missing','missing','1','missing','missing','missing')
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in responses])
+            session=PowerPointSession(row,home,runner)
+            self.assertEqual(session.command('start'),0)
+            for expected in (PENDING,PENDING,0,PENDING,PENDING):
+                self.assertEqual(session.command('status'),expected)
+                self.assertTrue(session.path.exists())
+            self.assertIsNone(session.command('status'))
+            self.assertFalse(session.path.exists())
+            self.assertTrue(Path(row['path']).exists())
+
+    def test_retry_uses_open_session_without_second_launch(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in ('',PENDING,'1')])
+            session=PowerPointSession(row,home,runner)
+            self.assertEqual(session.command('start'),PENDING)
+            self.assertEqual(session.command('start'),0)
+            self.assertEqual([x.args[0][0] for x in runner.call_args_list],['/usr/bin/open','/usr/bin/osascript','/usr/bin/osascript'])
+
+    def test_pending_start_recovers_without_stealing_focus(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();session=a.native_session
+        session.row={'kind':'native_presentation','title':'Test'}
+        session.count=2;session.command.side_effect=[PENDING,0,PENDING,1]
+        a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=[]
+        a.r.after.return_value='result';a.live_monitor_title=Mock();a.live_name=Mock()
+        a.parts=Mock();a.native_target='Beamer';a.output_name=lambda target:target
+        a.native_restore_focus=Mock();a.native_finished=Mock()
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+            a.native_submit('start')
+            a.r.after.call_args.args[1]()
+            a.parts.mark_live.assert_not_called()
+            for index in (0,None,1):
+                a.native_poll()
+                a.r.after.call_args.args[1]()
+                if index is not None:a.parts.mark_live.assert_called_with(session.row,index)
+            self.assertEqual(a.native_last_index,1)
+            self.assertIsNone(a.native_error)
+        self.assertIs(a.native_session,session)
+        a.native_restore_focus.assert_not_called();a.native_finished.assert_not_called()
+        self.assertEqual([x.args[0] for x in session.command.call_args_list],['start','status','status','status'])
+
+    def test_preparation_failure_restores_output_without_closing_office(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock()
+        a.native_session.open_requested=False
+        a.native_session.command.side_effect=ValueError('Datei fehlt')
+        a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=[]
+        a.native_finished=Mock()
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+            a.native_submit('start');a.r.after.call_args.args[1]()
+        a.native_finished.assert_called_once()
+        a.native_session.command.assert_called_once_with('start')
+
+    def test_retry_only_when_start_or_status_was_not_confirmed(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();a.status=Mock();a.native_submit=Mock()
+        a.native_retry_start();a.native_submit.assert_not_called()
+        a.native_error='Noch nicht bereit';a.native_pending=True
+        a.native_retry_start();a.native_submit.assert_not_called()
+        a.native_pending=False;a.native_retry_start()
+        a.native_submit.assert_called_once_with('start')
+
+    def test_native_display_watcher_ignores_space_changes_and_transient_loss(self):
+        from app import App
+        from native_powerpoint_ui import NativePowerPointUI
+        a=Mock();a.close_pending=False;a.cfg={}
+        a.native_session=Mock();a.native_target='Beamer';a.native_missing_screen_polls=0
+        a.native_display_disconnected=lambda *args:NativePowerPointUI.native_display_disconnected(a,*args)
+        w=Mock();w.assigned_screen=dict(id='mac:test',name='Beamer',x=0,y=0,width=1920,height=1080,primary=True)
+        a.windows={'Beamer':(w,Mock())};a.output_name.return_value='Beamer'
+        # Native fullscreen transition: same display ID, different geometry.
+        changed=dict(w.assigned_screen,y=-10,primary=False)
+        with patch('app.list_displays',return_value=[changed]):
+            App.watch_displays(a)
+        with patch('app.list_displays',side_effect=RuntimeError('temporarily unavailable')):
+            App.watch_displays(a)
+        # An empty screen list during a Space transition is inconclusive.
+        with patch('app.list_displays',return_value=[]):
+            for _ in range(6):App.watch_displays(a)
+        a.native_submit.assert_not_called();a.close_output.assert_not_called()
+        other=dict(changed,id='mac:another')
+        with patch('app.list_displays',return_value=[other]):
+            for _ in range(3):App.watch_displays(a)
+        # One valid enumeration resets the absence counter.
+        with patch('app.list_displays',return_value=[changed]):App.watch_displays(a)
+        with patch('app.list_displays',return_value=[other]):
+            for _ in range(3):App.watch_displays(a)
+            a.native_submit.assert_not_called()
+            App.watch_displays(a)
+        a.native_submit.assert_called_once_with('stop');a.close_output.assert_called_once_with('Beamer')
+        a.r.lift.assert_not_called()
 
     def test_queued_stop_survives_status_failure(self):
         from native_powerpoint_ui import NativePowerPointUI

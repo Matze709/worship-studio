@@ -197,12 +197,22 @@ class PresentationModeTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform=='darwin' and os.environ.get('WORSHIP_TEST_POWERPOINT')=='1',
                          'Optionaler echter Office-Test auf einem Mac mit installiertem PowerPoint')
     def test_real_powerpoint_start_and_stop_opt_in(self):
-        from native_powerpoint import import_native,powerpoint_available
+        import time
+        from native_powerpoint import import_native,powerpoint_available,PENDING
         self.assertTrue(powerpoint_available(),'Microsoft PowerPoint muss installiert sein.')
         with tempfile.TemporaryDirectory() as folder:
             row=import_native(FIXTURE,folder)
             session=PowerPointSession(row,folder)
             try:
-                self.assertEqual(session.command('start'),0)
-                self.assertEqual(session.command('status'),0)
+                position=session.command('start')
+                deadline=time.monotonic()+30
+                while position==PENDING and time.monotonic()<deadline:
+                    time.sleep(1.5)
+                    position=session.command('status')
+                self.assertEqual(position,0)
+                # Make sure the show survives several normal status cycles.
+                for _ in range(3):
+                    time.sleep(1.5)
+                    self.assertEqual(session.command('status'),0)
+                    self.assertTrue(session.path.exists())
             finally:session.command('stop')

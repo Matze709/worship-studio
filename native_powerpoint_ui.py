@@ -2,7 +2,7 @@
 import threading
 from queue import Queue, Empty
 from tkinter import messagebox as mb
-from native_powerpoint import PowerPointSession, powerpoint_available,native_preview_pages,build_native_previews
+from native_powerpoint import PowerPointSession, powerpoint_available,native_preview_pages,build_native_previews,PENDING
 
 class NativePowerPointUI:
     native_session = None
@@ -11,6 +11,9 @@ class NativePowerPointUI:
     native_shutdown_callback = None
     native_shutdown_job = None
     native_after_stop = None
+    native_error = None
+    native_last_index = None
+    native_missing_screen_polls = 0
 
     def native_restore_focus(self):
         # Raise only the control window, never hide the projector slideshow.
@@ -66,6 +69,8 @@ class NativePowerPointUI:
         self.native_queue=[]
         self.native_after_stop=None
         self.native_error=None
+        self.native_last_index=None
+        self.native_missing_screen_polls=0
         self.native_target=target
         self.direction_monitor_layout('live',False)
         self.live.set_output_clock(None)
@@ -73,6 +78,23 @@ class NativePowerPointUI:
         self.live_name.set(row['title'])
         self.status.set('PowerPoint startet · '+self.output_name(target))
         self.native_submit('start')
+
+    def native_retry_start(self):
+        # A second Live click is a deliberate retry only if Office has
+        # not confirmed playback. Never reopen/restart a healthy show.
+        if self.native_session is None or self.native_pending or not self.native_error:return
+        self.status.set('PowerPoint wird erneut gestartet …')
+        self.native_submit('start')
+
+    def native_display_disconnected(self, assigned, by_id, detection_ok):
+        """Fullscreen Spaces can temporarily alter geometry or enumeration.
+        Stop the external show only on a repeatedly confirmed missing display.
+        """
+        if not detection_ok or assigned is None or assigned['id'] in by_id:
+            self.native_missing_screen_polls=0
+            return False
+        self.native_missing_screen_polls+=1
+        return self.native_missing_screen_polls>=4
 
     def native_submit(self, action):
         session=self.native_session
@@ -108,28 +130,49 @@ class NativePowerPointUI:
                 self.status.set(value)
                 if action=='start':
                     self.native_error=value
-                    self.live.clear('PowerPoint-Start fehlgeschlagen')
-                    # No blocking alert while Office/macOS may have a dialog open.
-                    # Keep the error visible in the status bar after cleanup.
-                    self.native_queue=[]
-                    self.native_submit('stop')
+                    self.live.clear('PowerPoint-Start nicht bestätigt')
+                    if not session.open_requested:
+                        # Preparation failed before Office received a document.
+                        self.native_finished()
+                    elif 'stop' in self.native_queue:
+                        self.native_queue=[]
+                        self.native_submit('stop')
+                    else:
+                        # A failed status/start reply does NOT mean the slide
+                        # show is closed. Keep the document open and recover.
+                        self.native_queue=[]
+                        self.native_poll_job=self.r.after(1500,self.native_poll)
                 elif 'stop' in self.native_queue and action!='stop':
                     self.native_queue=[]
                     self.native_submit('stop')
                 elif action=='status':
-                    self.live.clear('PowerPoint-Status nicht verfügbar · Stopp / erneut versuchen')
+                    if not self.native_error:self.native_error=value
+                    if self.native_last_index is None:
+                        self.live.clear('PowerPoint-Status nicht verfügbar · Stopp / erneut versuchen')
                     self.native_poll_job=self.r.after(3000,self.native_poll)
                 elif action=='stop':
                     self.native_after_stop=None
                     self.live.clear('PowerPoint konnte nicht beendet werden · bitte manuell beenden')
-                    # Keep failures visible in the status bar without a modal dialog.
                 elif self.native_queue:self.native_submit(self.native_queue.pop(0))
                 else:self.native_poll_job=self.r.after(1500,self.native_poll)
                 return
             if value is None:
+                if action in ('start','status') and self.native_last_index is None and not self.native_error:
+                    self.native_error='PowerPoint wurde geschlossen, bevor die Bildschirmpräsentation bestätigt wurde. Bitte erneut Live anzeigen.'
                 self.native_finished()
                 return
-            if action=='start':self.native_restore_focus()
+            if value == PENDING:
+                message='PowerPoint-Bildschirmpräsentation noch nicht erkannt · Live anzeigen erneut versuchen oder Ausblenden'
+                if not self.native_error:self.native_error=message
+                self.status.set(self.native_error)
+                if self.native_last_index is None:self.live.clear('PowerPoint · warte auf Folienstatus …')
+                if self.native_queue:self.native_submit(self.native_queue.pop(0))
+                else:self.native_poll_job=self.r.after(1500,self.native_poll)
+                return
+            self.native_error=None
+            self.native_last_index=value
+            # Do not force Tk to the foreground here: on a Mac with one
+            # screen that can switch Spaces and hide the native slideshow.
             row=session.row
             previews=native_preview_pages(row)
             self.live_monitor_title.set('Live · PowerPoint (Standbild-Vorschau)')

@@ -1374,12 +1374,18 @@ class App(NativePowerPointUI, StudioUI):
                     fullscreen=bool(w.overrideredirect() or w.attributes('-fullscreen'))
                     unsafe=assigned is not None and by_id.get(assigned['id'])!=assigned
                     unsafe=unsafe or (fullscreen and assigned is None and (signature is None or (previous is not None and signature!=previous)))
+                    if getattr(self,"native_session",None) is not None and n==self.native_target:
+                        # The hidden Worship Studio output is not the native
+                        # PowerPoint window. A Space/geometry change alone
+                        # must never stop Office.
+                        unsafe=self.native_display_disconnected(assigned,by_id,signature is not None and bool(by_id))
+                        if unsafe:self.native_submit("stop")
                     if unsafe:
-                        if getattr(self,"native_session",None) is not None and n==self.native_target:self.native_submit("stop")
                         self.close_output(n);closed.append(self.output_name(n))
                 self.refresh_monitor_formats()
                 if closed:
-                    self.r.deiconify();self.r.lift()
+                    if getattr(self,'native_session',None) is None:
+                        self.r.deiconify();self.r.lift()
                     self.status.set('Bildschirm getrennt oder geändert: '+', '.join(closed)+' · Ausgabe geschlossen. Erneut Live anzeigen zum Starten.')
         finally:
             if not self.close_pending:self.display_watch_job=self.r.after(500,self.watch_displays)
@@ -1615,7 +1621,7 @@ class App(NativePowerPointUI, StudioUI):
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()
         if getattr(self,'native_session',None) is not None:
-            if self.native_session.row is row:return
+            if self.native_session.row is row:return self.native_retry_start()
             if not self.stop_native(self.go):return
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
