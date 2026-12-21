@@ -163,16 +163,20 @@ class StudioFeatures(unittest.TestCase):
             for child in w.winfo_children():
                 yield child;yield from widgets(child)
         try:
-            with patch('app.load_connection',return_value=('','')):
+            with patch('churchtools_connection.load_connection',return_value=('','')):
                 app.App.library(a,assign_row=row)
             w=root.winfo_children()[-1];root.update()
             buttons={x.cget('text'):x for x in widgets(w) if isinstance(x,app.ttk.Button)}
             self.assertIn('Lied zuordnen',buttons);self.assertNotIn('Zum Ablauf hinzufügen',buttons)
             buttons['Abbrechen'].invoke();self.assertIs(a.rows[0],row);a.replace_assigned_song.assert_not_called()
-            with patch('app.load_connection',return_value=('','')):
+            with patch('churchtools_connection.load_connection',return_value=('','')):
                 app.App.library(a,assign_row=row)
             w=root.winfo_children()[-1];root.update()
-            next(x for x in widgets(w) if isinstance(x,app.ttk.Button) and x.cget('text')=='Lokale Lieder').invoke();root.update()
+            from workspace_style import SourceSwitch
+            source=next(x for x in widgets(w) if isinstance(x,SourceSwitch))
+            self.assertEqual(source.variable.get(),'ChurchTools')
+            source.choose(1);root.update()
+            self.assertEqual(source.variable.get(),'Lokale Lieder')
             table=next(x for x in widgets(w) if isinstance(x,app.ttk.Treeview));table.selection_set(table.get_children()[0]);root.update()
             next(x for x in widgets(w) if isinstance(x,app.ttk.Button) and x.cget('text')=='Lied zuordnen').invoke()
             self.assertEqual(a.rows[0]['song'],item);self.assertEqual(len(a.rows),1);a.append.assert_not_called();a.go.assert_not_called()
