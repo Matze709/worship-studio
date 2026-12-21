@@ -31,6 +31,64 @@ def use_suggestion(app,reference,version,live=False):
 
 
 class SpeechBibleTools:
+    def inline_bible_speech(self,parent,row):
+        frame=ttk.Frame(parent);frame.pack(fill='x',pady=(0,6))
+        ttk.Label(frame,text='BIBEL-SPRACHASSISTENT',style='DialogSection.TLabel').pack(anchor='w')
+        bar=ttk.Frame(frame);bar.pack(fill='x')
+        enabled=tk.BooleanVar(master=frame)
+        status=tk.StringVar(master=frame)
+        heard=tk.StringVar(master=frame)
+        suggestion=tk.StringVar(master=frame)
+        def controller():
+            c=getattr(self,'speech_bible_controller',None)
+            return c if c is not None and not c.closed and not c.lyrics else None
+        def toggle():
+            if not enabled.get():
+                self.inline_speech_requested=False
+                c=controller()
+                if c:c.stop()
+                return
+            existing=getattr(self,'speech_bible_controller',None)
+            if existing and (existing.lyrics or existing.closed) and (not existing.closed or existing.busy()):
+                enabled.set(False);mb.showinfo('Bibel-Assistent','Bitte zuerst den anderen Sprachassistenten beenden.',parent=self.r);return
+            c=controller()
+            if c is None:
+                c=SpeechBibleDialog(self);self.speech_bible_controller=c
+            self.inline_speech_requested=True
+            if model_ready(c.path):c.window.withdraw()
+            else:c.window.deiconify()
+        ttk.Checkbutton(bar,text='Sprachassistent aktivieren',variable=enabled,command=toggle).pack(side='left')
+        ttk.Button(bar,text='Audio / Modell …',command=self.speech_bible_dialog).pack(side='right')
+        ttk.Label(frame,textvariable=status,style='DialogMuted.TLabel').pack(anchor='w')
+        transcript=tk.Text(frame,height=4,wrap='word',state='disabled',relief='flat',bg=self.ui_palette['raised'],fg=self.ui_palette['ink'])
+        transcript.pack(fill='x')
+        actions=ttk.Frame(frame);actions.pack(fill='x')
+        ttk.Label(actions,textvariable=suggestion).pack(side='left')
+        def apply():
+            c=controller()
+            if not c or not c.latest_reference:return
+            try:
+                initial=self.bible_editor_initial(row['reference'])
+                version=initial[4] if initial else self.version.get()
+                ref=confirmed_reference(c.latest_reference,version)
+                self.resolve_bible(ref)
+                self.replace_bible_passage(row,ref)
+            except Exception as exc:mb.showerror('Bibel-Assistent',str(exc),parent=self.r)
+        button=ttk.Button(actions,text='In Vorschau übernehmen',command=apply,state='disabled');button.pack(side='right')
+        def poll():
+            if not frame.winfo_exists():return
+            c=controller()
+            active=bool(c and c.session and not c.session.stop_event.is_set() and c.busy())
+            enabled.set(active or bool(c and getattr(self,'inline_speech_requested',False)))
+            status.set(c.status.get() if c else 'Spracherkennung aus')
+            value='\n'.join(c.recent_sentences) if c else ''
+            if heard.get()!=value:
+                heard.set(value);transcript.configure(state='normal');transcript.delete('1.0','end');transcript.insert('1.0',value);transcript.see('end');transcript.configure(state='disabled')
+            suggestion.set('Erkannt: '+c.latest_reference if c and c.latest_reference else 'Noch keine Bibelstelle erkannt')
+            button.configure(state='normal' if c and c.latest_reference else 'disabled')
+            frame.after(250,poll)
+        poll()
+
     def speech_bible_dialog(self):
         existing=getattr(self,'speech_bible_controller',None)
         if existing is not None:
@@ -318,7 +376,10 @@ class SpeechBibleDialog:
                         if not self.session_error:self.status.set('Spracherkennung aus')
                         self.set_transcript('')
             except queue.Empty:pass
-        self.update_meter();self.update_controls();self.job=self.window.after(200,self.poll)
+        self.update_meter();self.update_controls()
+        if not self.lyrics and getattr(self.app,'inline_speech_requested',False) and self.start_button.cget('state')=='normal':
+            self.app.inline_speech_requested=False;self.start();self.window.withdraw()
+        self.job=self.window.after(200,self.poll)
 
     def song_context(self):
         app=self.app;i=app.idx()
@@ -370,6 +431,7 @@ class SpeechBibleDialog:
     def shutdown(self):
         if self.closed:return
         self.closed=True
+        if not self.lyrics:self.app.inline_speech_requested=False
         self.download_stop.set()
         if self.session:self.session.stop()
         if self.job is not None:
