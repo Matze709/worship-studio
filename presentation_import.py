@@ -90,6 +90,13 @@ def run_conversion(args,env=None):
     result=subprocess.run(args,**options)
     if result.returncode:raise ValueError((result.stderr or result.stdout or 'Konvertierung fehlgeschlagen').strip()[-600:])
 
+def powerpoint_workspace(home=None):
+    """Use Office's own sandbox for temporary automation files on macOS."""
+    base=Path.home() if home is None else Path(home)
+    folder=base/'Library'/'Containers'/'com.microsoft.Powerpoint'/'Data'/'Documents'/'Worship Studio'
+    folder.mkdir(parents=True,exist_ok=True)
+    return folder
+
 def convert_powerpoint(source,work):
     """Use installed software only; never modify the original presentation."""
     work=Path(work)
@@ -161,7 +168,13 @@ on run argv
     end tell
 end run
 '''
-            run_conversion(['/usr/bin/osascript','-e',script,str(copy),str(pdf),copy.name])
+            # Office must not access the randomly named external import directory.
+            with tempfile.TemporaryDirectory(prefix='preview-',dir=powerpoint_workspace()) as staging:
+                office_copy=Path(staging)/copy.name
+                office_pdf=office_copy.with_suffix('.pdf')
+                shutil.copyfile(copy,office_copy)
+                run_conversion(['/usr/bin/osascript','-e',script,str(office_copy),str(office_pdf),office_copy.name])
+                if office_pdf.is_file():shutil.copyfile(office_pdf,pdf)
             if pdf.is_file() and pdf.stat().st_size:return pdf
             errors.append('PowerPoint hat keine PDF-Datei erstellt.')
         except (OSError,ValueError,KeyError,zipfile.BadZipFile,subprocess.TimeoutExpired) as e:errors.append(str(e))
