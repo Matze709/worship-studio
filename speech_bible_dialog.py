@@ -35,7 +35,7 @@ class SpeechBibleTools:
         existing=getattr(self,'speech_bible_controller',None)
         if existing is not None:
             if not existing.closed:
-                existing.window.lift();existing.window.focus_set();return
+                existing.window.deiconify();existing.window.lift();existing.window.focus_set();return
             if existing.busy():
                 mb.showinfo('Bibel-Assistent','Die vorherige Spracherkennung wird noch beendet. Bitte kurz warten.',parent=self.r);return
         self.speech_bible_controller=SpeechBibleDialog(self)
@@ -58,7 +58,7 @@ class SpeechBibleDialog:
         self.download_thread=None;self.download_stop=threading.Event()
         self.device_thread=None;self.events=queue.SimpleQueue()
         self.path=model_directory(app.data_home);self.devices=[];self.last_seen={}
-        self.history={};self.counter=0;self.job=None;self.session_error=False
+        self.recent_sentences=[];self.latest_reference='';self.history={};self.counter=0;self.job=None;self.session_error=False
         self.window=app.dialog_window('KI-Liedassistent' if lyrics else 'Bibel-Assistent',
             'Experimentelle lokale Gesangserkennung. Nur das aktuelle Live-Lied wird gesteuert.' if lyrics else 'Erkennt gesprochene Bibelstellen auf Deutsch. Nur du entscheidest, was live angezeigt wird.',(800,810))
         w=self.window;w.minsize(660,660)
@@ -192,6 +192,7 @@ class SpeechBibleDialog:
         if self.closed or self.busy() or not model_ready(self.path):return
         i=self.device_box.current()
         if not 0<=i<len(self.devices):return
+        self.recent_sentences=[];self.latest_reference=''
         self.session_error=False;self.set_transcript('');self.level.configure(value=0);self.level_text.set('Warte auf Audio …')
         self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),(type('NoReferences',(),{'detect':lambda self,text: []})() if self.lyrics else ReferenceDetector(self.app.bible_books)))
         self.status.set('Spracherkennung startet …');self.session.start();self.update_controls()
@@ -230,6 +231,7 @@ class SpeechBibleDialog:
         self.stop_button.configure(state='normal' if listening and not self.session.stop_event.is_set() else 'disabled')
 
     def add_reference(self,reference):
+        self.latest_reference=reference
         now=time.monotonic()
         if now-self.last_seen.get(reference,-10000)<60:return
         self.last_seen[reference]=now
@@ -307,6 +309,9 @@ class SpeechBibleDialog:
                     elif kind=='status' and not self.session.stop_event.is_set():self.status.set(value)
                     elif kind=='transcript' and not self.session.stop_event.is_set():
                         self.set_transcript(value)
+                        for sentence in re.split(r'(?<=[.!?])\s+',value.strip()):
+                            if sentence and (not self.recent_sentences or sentence!=self.recent_sentences[-1]):self.recent_sentences.append(sentence)
+                        self.recent_sentences=self.recent_sentences[-5:]
                         if getattr(self,'lyrics',False):self.match_song(value)
                     elif kind=='error':self.session_error=True;self.status.set(value)
                     elif kind=='done':
