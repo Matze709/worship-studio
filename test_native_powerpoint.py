@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
-from native_powerpoint import import_native, native_slides, slide_count, PowerPointSession, SCRIPT, PENDING, APP_CLOSED
+from native_powerpoint import import_native, native_slides, slide_count, PowerPointSession, SCRIPT, PENDING, APP_CLOSED, IDLE_DOCUMENT, SHOW_ENDED
 from presenter import global_action
 from shortcuts import DEFAULTS, shortcut_mapping
 from studio_ui import check_plan
@@ -51,7 +51,7 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertFalse(session.path.exists())
             self.assertTrue(Path(row['path']).exists())
             self.assertEqual(runner.call_args_list[0].args[0],['/usr/bin/open','-a','Microsoft PowerPoint',str(session.path)])
-            self.assertEqual([x.args[0][-3] for x in runner.call_args_list[1:]],['start','next','previous','stop'])
+            self.assertEqual([x.args[0][3] for x in runner.call_args_list[1:]],['start','next','previous','stop'])
             self.assertIn('close ownedDoc saving no',SCRIPT)
 
     def test_session_initialization_never_reads_or_copies_files(self):
@@ -67,6 +67,59 @@ class NativePowerPointTests(unittest.TestCase):
             with zipfile.ZipFile(session.path) as show,zipfile.ZipFile(row['path']) as original:
                 self.assertEqual(show.read('ppt/presentation.xml'),original.read('ppt/presentation.xml'))
                 self.assertEqual(show.read('ppt/media/video.mp4'),original.read('ppt/media/video.mp4'))
+
+    def test_last_slide_repeated_next_is_held_and_previous_still_works(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in
+                                    ('','1','2','held:2','held:2','2','1','2','ended')])
+            session=PowerPointSession(row,home,runner)
+            self.assertEqual(session.command('start'),0)
+            self.assertEqual(session.command('next'),1)
+            for _ in range(2):
+                self.assertEqual(session.command('next'),1)
+                self.assertTrue(session.held_at_end)
+                self.assertTrue(session.path.exists())
+            self.assertEqual(session.command('status'),1)
+            self.assertEqual(session.command('previous'),0)
+            self.assertFalse(session.held_at_end)
+            self.assertEqual(session.command('next'),1)
+            self.assertIsNone(session.command('stop'))
+            for call in runner.call_args_list[1:]:
+                self.assertEqual(call.args[0][5:7],['2','0'])
+            self.assertIn('set indexBefore to slide index of slide of showView',SCRIPT)
+            self.assertIn('if actionName is "next" and not heldAtEnd then go to next slide showView',SCRIPT)
+            self.assertIn('go to previous slide showView',SCRIPT)
+
+    def test_editor_after_native_end_is_detected_only_after_live_playback(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(self.deck(home),home)
+            responses=('',PENDING,IDLE_DOCUMENT,IDLE_DOCUMENT,'2',IDLE_DOCUMENT,IDLE_DOCUMENT,'ended')
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in responses])
+            session=PowerPointSession(row,home,runner)
+            self.assertEqual(session.command('start'),PENDING)
+            self.assertEqual(session.command('status'),PENDING)
+            self.assertEqual(session.command('status'),PENDING)
+            self.assertEqual(session.command('status'),1)
+            self.assertEqual(session.command('status'),PENDING)
+            self.assertEqual(session.command('status'),SHOW_ENDED)
+            self.assertTrue(session.path.exists())
+            self.assertIsNone(session.command('stop'))
+            self.assertFalse(session.path.exists())
+
+    def test_external_end_covers_projector_before_stop(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=NativePowerPointUI();a.native_session=Mock();session=a.native_session
+        session.terminal_index=2;session.command.side_effect=[SHOW_ENDED,None]
+        a.native_last_index=1;a.r=Mock();a.status=Mock();a.native_queue=[]
+        a.native_cover_output=Mock(return_value=True);a.native_finished=Mock()
+        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+            a.native_submit('status');a.r.after.call_args.args[1]()
+            a.native_cover_output.assert_called_once_with(True)
+            self.assertTrue(a.native_end_hold)
+            a.r.after.call_args.args[1]()
+        self.assertEqual([x.args[0] for x in session.command.call_args_list],['status','stop'])
+        a.native_finished.assert_called_once()
 
     def test_failed_preparation_does_not_open_office_or_block_stop(self):
         with tempfile.TemporaryDirectory() as home:
@@ -179,7 +232,7 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertTrue(session.path.exists())
             self.assertIsNone(session.command('stop'))
             self.assertFalse(session.path.exists())
-            self.assertEqual([x.args[0][-3] for x in runner.call_args_list[1:]],['start','status','status','status','status','stop'])
+            self.assertEqual([x.args[0][3] for x in runner.call_args_list[1:]],['start','status','status','status','status','stop'])
 
     def test_document_closure_requires_three_consecutive_missing_statuses(self):
         with tempfile.TemporaryDirectory() as home:
@@ -312,7 +365,7 @@ class NativePowerPointTests(unittest.TestCase):
             self.assertTrue(session.placement_warning)
             self.assertEqual(session.command('next'),1)
             for i in (1,2):self.assertEqual(runner.call_args_list[i].args[0][-4:],['-1920','0','1920','1080'])
-            self.assertEqual(len(runner.call_args_list[3].args[0]),6)
+            self.assertEqual(len(runner.call_args_list[3].args[0]),7)
 
     def test_queued_stop_survives_status_failure(self):
         from native_powerpoint_ui import NativePowerPointUI

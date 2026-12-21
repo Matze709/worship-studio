@@ -50,11 +50,73 @@ def set_override(doc,part,content_type):
     element.setAttribute('ContentType',content_type)
     if not matches:root.appendChild(element)
 
-def make_powerpoint_show(source,destination,use_timings=None):
-    """Only content type and playback mode are edited in the temporary copy.
+def hold_final_slide(package,rels,show,updates):
+    """Return the physical last slide number and optional custom-show position.
 
-    Slide XML, relationships to slides, media, animations and slide timing
-    data are copied byte-for-byte. The original PPTX is never modified.
+    Remove only the terminal slide's click/time advance, not its incoming
+    transition, animations, media or timing tree. Native mouse clicks still
+    perform builds on the slide.
+    """
+    doc=parse_part(package,MAIN)
+    root=doc.documentElement
+    lists=children(root,'sldIdLst')
+    ids=children(lists[0],'sldId') if lists else []
+    def rid(element):
+        return next((a.value for a in element.attributes.values()
+                     if a.localName=='id' and (a.namespaceURI or '').endswith('/relationships')), '')
+    links={e.getAttribute('Id'):e for e in children(rels.documentElement,'Relationship')
+           if e.getAttribute('Type').endswith('/slide') and e.getAttribute('TargetMode').lower()!='external'}
+    indexed=list(enumerate(ids,1))
+    custom_position=0
+    ranges=children(show,'sldRg')
+    customs=children(show,'custShow')
+    if ranges:
+        start,end=int(ranges[0].getAttribute('st')),int(ranges[0].getAttribute('end'))
+        indexed=indexed[max(0,start-1):end]
+    elif customs:
+        custom_lists=children(root,'custShowLst')
+        selected=next((x for x in children(custom_lists[0],'custShow')
+                       if x.getAttribute('id')==customs[0].getAttribute('id')),None) if custom_lists else None
+        if selected is not None:
+            by_rid={rid(e):(i,e) for i,e in indexed}
+            slide_lists=children(selected,'sldLst')
+            indexed=[by_rid[rid(e)] for e in children(slide_lists[0],'sld') if rid(e) in by_rid] if slide_lists else []
+            custom_position=len(indexed)
+    for index,element in reversed(indexed):
+        link=links.get(rid(element))
+        if link is None:
+            # Some old/minimal files have no resolvable slide relationship.
+            # The live command boundary remains available without rewriting it.
+            return index,custom_position
+        target=link.getAttribute('Target')
+        name=posixpath.normpath(target.lstrip('/') if target.startswith('/') else posixpath.join('ppt',target))
+        if not name.startswith('ppt/') or name not in package.namelist():
+            return index,custom_position
+        if package.getinfo(name).file_size>MAX_XML:
+            return index,custom_position
+        slide=parse_part(package,name)
+        sld=slide.documentElement
+        if sld.localName!='sld':return index,custom_position
+        if not customs and sld.getAttribute('show') in ('0','false'):
+            continue
+        transitions=list(sld.getElementsByTagNameNS(sld.namespaceURI,'transition'))
+        if not transitions:
+            transition=child(slide,sld,'transition')
+            later=next((e for e in children(sld) if e.localName in ('timing','extLst')),None)
+            sld.insertBefore(transition,later)
+            transitions=[transition]
+        for transition in transitions:
+            transition.setAttribute('advClick','0')
+            if transition.hasAttribute('advTm'):transition.removeAttribute('advTm')
+        updates[name]=slide.toxml(encoding='UTF-8')
+        return index,custom_position
+    return len(ids),0
+
+def make_powerpoint_show(source,destination,use_timings=None,hold_last=False):
+    """Prepare a disposable show. Never modify the original PPTX.
+
+    With hold_last, only terminal slide-advance settings and loop mode are
+    additionally changed; its actual effects, animation timing and media stay.
     """
     source,destination=Path(source),Path(destination)
     if source.resolve()==destination.resolve():raise ValueError('Die Originalpräsentation darf nicht überschrieben werden.')
@@ -120,6 +182,11 @@ def make_powerpoint_show(source,destination,use_timings=None):
             set_override(content,props_name,PROPS_TYPE)
             updates={'[Content_Types].xml':content.toxml(encoding='UTF-8'),
                      props_name:props.toxml(encoding='UTF-8')}
+            terminal=None
+            if hold_last:
+                show.setAttribute('loop','0')
+                terminal=hold_final_slide(src,rels,show,updates)
+                updates[props_name]=props.toxml(encoding='UTF-8')
             if not links:updates[RELS]=rels.toxml(encoding='UTF-8')
             with zipfile.ZipFile(destination,'w',compression=zipfile.ZIP_DEFLATED) as out:
                 for info in infos:
@@ -128,6 +195,7 @@ def make_powerpoint_show(source,destination,use_timings=None):
                     else:
                         with src.open(info) as inp,out.open(copy.copy(info),'w') as dst:shutil.copyfileobj(inp,dst,1024*1024)
                 for name,data in updates.items():out.writestr(name,data)
+            return terminal
     except (OSError,KeyError,zipfile.BadZipFile,ExpatError) as exc:
         destination.unlink(missing_ok=True)
         raise ValueError('PowerPoint-Show konnte nicht aus der Präsentation erstellt werden.') from exc

@@ -16,6 +16,12 @@
 
 Privater, eigenständiger Quellcode. Keine Originalprogramme, Lied- oder Bibeltexte im Repository.
 
+## Korrektur nach 0.17.31: Letzte native PowerPoint-Folie halten
+- Vor jedem Weiter-Befehl wird die tatsächliche aktive Office-Folie abgefragt. Am Präsentationsende bleibt sie live, auch bei wiederholtem Weiterdrücken. Zurück und der gezielte Wechsel zu anderen Ablaufpositionen bleiben möglich.
+- Nur in der temporären PPSX-Sitzungskopie werden Schleifen und der automatische bzw. mausgesteuerte Übergang von der letzten gezeigten Folie unterbunden. Bestehende Übergangseffekte, Animationsbäume, Videos, eingebettete Medien und Originaldatei bleiben erhalten. Ausgeblendete Folien, Folienbereiche und benutzerdefinierte Reihenfolgen werden berücksichtigt.
+- Wird die Show direkt in PowerPoint beendet, wird das Worship-Studio-Ausgabefenster vor dem Schließen der eigenen Sitzung wieder eingeblendet. Bei bereits bestätigter letzter Folie bleibt deren Standbild als Rückfall erhalten, soweit die Vorschau verfügbar ist. Sonst wird die Ausgabe schwarz. Direkte Office-Tastaturbefehle lassen sich ohne zusätzliche Eingabeüberwachung nicht sicher abfangen.
+- Regressionstests und erweiterter optionaler Test mit echtem PowerPoint. Native Mehrbildschirm- und Office-Abnahme stehen noch aus. Kein neuer Release.
+
 ## Version 0.17.18 (macOS-Preview): Liedbibliothek und Zuordnung
 - Lied-Einstellungen ausschließlich über die Einstellungen statt im Rechtsklick-Menü von Lied- und Kombinationspositionen. Liedtextbearbeitung, Bildregie und Ausgabezuordnung bleiben verfügbar.
 - Manuelle Zuordnung fehlender Songs öffnet die vertraute Liedbibliothek mit Suche, Vorschau, lokalen Quellen und ChurchTools, statt des Dateiauswahldialogs. Eine ausdrückliche Zuordnung ersetzt nur die ursprüngliche Position, behält ihren Namen und ihre Routing-Einstellungen und entfernt die Fehlermeldung. Abbruch lässt den Ablauf unverändert. ChurchTools-Herkunft der ausgewählten Lieddatei wird übernommen; ein alter abweichender Schreibziel-Verweis wird entfernt. Automatisches Suchen im verknüpften Liederordner bleibt als separate Option verfügbar.

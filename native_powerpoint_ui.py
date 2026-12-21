@@ -3,7 +3,7 @@ import threading
 import time
 from queue import Queue, Empty
 from tkinter import messagebox as mb
-from native_powerpoint import PowerPointSession, powerpoint_available,native_preview_pages,build_native_previews,PENDING,APP_CLOSED
+from native_powerpoint import PowerPointSession, powerpoint_available,native_preview_pages,build_native_previews,PENDING,APP_CLOSED,SHOW_ENDED
 
 class NativePowerPointUI:
     native_session = None
@@ -17,6 +17,36 @@ class NativePowerPointUI:
     native_missing_screen_polls = 0
     native_started_at = 0
     native_stop_reason = None
+    native_end_hold = False
+    native_held_row = None
+
+    def native_cover_output(self,hold=False):
+        """Put Worship Studio in front of the projector before closing Office."""
+        entry=getattr(self,'windows',{}).get(getattr(self,'native_target',None))
+        if not entry or not entry[0].winfo_exists():return False
+        w,view=entry
+        view.clear()
+        shown=False
+        if hold and self.native_last_index is not None:
+            pages=native_preview_pages(self.native_session.row)
+            if 0<=self.native_last_index<len(pages):
+                try:
+                    self.draw_image(view,pages[self.native_last_index])
+                    shown=True
+                except Exception:pass
+        try:
+            w.attributes('-topmost',True)
+            w.deiconify();w.lift();w.update_idletasks()
+        except Exception as exc:
+            self.native_session.record_event('Projektor konnte vor Stopp nicht eingeblendet werden: '+str(exc))
+            return False
+        return shown
+
+    def native_hold_external_end(self,session):
+        return (self.native_last_index is not None
+                and self.native_last_index+1==session.terminal_index
+                and 'stop' not in self.native_queue and self.native_after_stop is None
+                and not self.native_stop_reason)
 
     def native_restore_focus(self):
         # Raise only the control window, never hide the projector slideshow.
@@ -82,6 +112,8 @@ class NativePowerPointUI:
         self.native_after_stop=None
         self.native_error=None
         self.native_last_index=None
+        self.native_end_hold=False
+        self.native_held_row=None
         self.native_missing_screen_polls=0
         self.native_started_at=time.monotonic()
         self.native_stop_reason=None
@@ -179,9 +211,22 @@ class NativePowerPointUI:
                 return
             if value == APP_CLOSED:
                 self.native_error='PowerPoint-Anwendung hat sich beendet. Diagnose: '+str(session.log_path)
+                if self.native_hold_external_end(session):
+                    self.native_end_hold=self.native_cover_output(True)
                 self.native_finished()
                 return
+            if value == SHOW_ENDED:
+                # The slideshow was closed directly in Office, leaving its
+                # editor behind. Cover the projector first, then close only
+                # our disposable show. If we were at the end, retain a still.
+                self.native_end_hold=self.native_cover_output(self.native_hold_external_end(session))
+                self.native_error=None
+                self.native_queue=[]
+                self.native_submit('stop')
+                return
             if value is None:
+                if action=='status' and self.native_hold_external_end(session):
+                    self.native_end_hold=self.native_cover_output(True)
                 if action in ('start','status') and self.native_last_index is None and not self.native_error:
                     self.native_error='PowerPoint wurde geschlossen, bevor die Bildschirmpräsentation bestätigt wurde. Bitte erneut Live anzeigen.'
                 self.native_finished()
@@ -209,6 +254,8 @@ class NativePowerPointUI:
             self.parts.mark_live(row,value)
             warning=' · Fensterposition bitte in PowerPoint prüfen' if session.placement_warning is True else ''
             self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Folie {value+1}/{session.count}'+warning)
+            if session.held_at_end is True:
+                self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Letzte Folie bleibt live'+warning)
             if self.native_queue:self.native_submit(self.native_queue.pop(0))
             else:self.native_poll_job=self.r.after(1500,self.native_poll)
         threading.Thread(target=work,daemon=True,name='worship-native-powerpoint').start()
@@ -220,18 +267,28 @@ class NativePowerPointUI:
 
     def native_finished(self):
         target=self.native_target
+        session=self.native_session
         self.native_session=None
         if self.native_poll_job is not None:
             self.r.after_cancel(self.native_poll_job);self.native_poll_job=None
         entry=self.windows.get(target)
+        hold=self.native_end_hold and self.native_after_stop is None
         if entry and entry[0].winfo_exists():
-            entry[1].clear();entry[0].deiconify()
-        self.live.clear('PowerPoint beendet')
+            if not hold:entry[1].clear()
+            entry[0].deiconify();entry[0].lift();entry[0].attributes('-topmost',False)
+        if not hold:self.live.clear('PowerPoint beendet')
         self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
-        self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
+        if hold:
+            self.native_held_row=session.row
+            self.parts.mark_live(session.row,self.native_last_index)
+        else:
+            self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
         self.native_restore_focus()
-        self.status.set(self.native_stop_reason or self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv')
+        self.status.set(self.native_stop_reason or
+            ('PowerPoint extern beendet · letzte Folie als Standbild gehalten' if hold else
+             self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv'))
         self.native_stop_reason=None
+        self.native_end_hold=False
         callback=self.native_after_stop
         self.native_after_stop=None
         if callback is not None:self.r.after_idle(callback)
@@ -271,6 +328,8 @@ class NativePowerPointUI:
         """For switching live content: do not replace output until Office confirms stop."""
         if self.native_session is None:return True
         if callback is not None:self.native_after_stop=callback
+        self.native_end_hold=False
+        self.native_cover_output()
         self.native_session.record_event('Stopp: Bedienbefehl (Ausblenden / Wechsel)')
         self.status.set('PowerPoint wird im Hintergrund beendet …')
         self.native_submit('stop')

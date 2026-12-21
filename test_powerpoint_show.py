@@ -61,6 +61,68 @@ class PowerPointShowTests(unittest.TestCase):
                 self.assertIn(b'Target="presProps.xml"',show.read('ppt/_rels/presentation.xml.rels'))
                 self.assertIn(b'<p:browse showScrollbar="0"/>',show.read('ppt/presProps.xml'))
 
+    def test_final_slide_hold_keeps_effects_and_timing_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/'Source.pptx';target=Path(d)/'Show.ppsx'
+            with zipfile.ZipFile(FIXTURE) as original,zipfile.ZipFile(source,'w') as new:
+                for name in original.namelist():
+                    data=original.read(name)
+                    if name=='ppt/slides/slide2.xml':
+                        data=data.replace(b'<p:timing>',b'<p:transition advTm="4000" advClick="1"><p:fade/></p:transition><p:timing>',1)
+                    new.writestr(name,data)
+            before=source.read_bytes()
+            self.assertEqual(make_powerpoint_show(source,target,use_timings=True,hold_last=True),(2,0))
+            self.assertEqual(source.read_bytes(),before)
+            with zipfile.ZipFile(source) as original,zipfile.ZipFile(target) as show:
+                self.assertIsNone(show.testzip())
+                last=minidom.parseString(show.read('ppt/slides/slide2.xml'))
+                transition=last.getElementsByTagName('p:transition')[0]
+                self.assertEqual(transition.getAttribute('advClick'),'0')
+                self.assertFalse(transition.hasAttribute('advTm'))
+                self.assertEqual(len(transition.getElementsByTagName('p:fade')),1)
+                orig=minidom.parseString(original.read('ppt/slides/slide2.xml'))
+                self.assertEqual(last.getElementsByTagName('p:timing')[0].toxml(),orig.getElementsByTagName('p:timing')[0].toxml())
+                for name in original.namelist():
+                    if name not in ('[Content_Types].xml','ppt/presProps.xml','ppt/slides/slide2.xml'):
+                        self.assertEqual(original.read(name),show.read(name),name)
+                self.assertIn(b'loop="0"',show.read('ppt/presProps.xml'))
+                self.assertIn(b'useTimings="1"',show.read('ppt/presProps.xml'))
+
+    def test_final_visible_slide_when_last_is_hidden(self):
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/'Hidden.pptx';target=Path(d)/'Show.ppsx'
+            with zipfile.ZipFile(FIXTURE) as original,zipfile.ZipFile(source,'w') as new:
+                for name in original.namelist():
+                    data=original.read(name)
+                    if name=='ppt/slides/slide2.xml':data=data.replace(b'<p:sld ',b'<p:sld show="0" ',1)
+                    new.writestr(name,data)
+            self.assertEqual(make_powerpoint_show(source,target,hold_last=True),(1,0))
+            with zipfile.ZipFile(source) as original,zipfile.ZipFile(target) as show:
+                self.assertIn(b'advClick="0"',show.read('ppt/slides/slide1.xml'))
+                self.assertEqual(original.read('ppt/slides/slide2.xml'),show.read('ppt/slides/slide2.xml'))
+
+    def test_explicit_show_range_and_custom_order_hold_actual_last_slide(self):
+        with tempfile.TemporaryDirectory() as d:
+            for selection,custom,expected in (
+                ('<p:sldRg st="1" end="1"/>','',(1,0)),
+                ('<p:custShow id="17"/>',
+                 '<p:custShowLst><p:custShow name="Reverse" id="17"><p:sldLst><p:sld r:id="rId8"/><p:sld r:id="rId7"/></p:sldLst></p:custShow></p:custShowLst>',(1,2))
+            ):
+                source=Path(d)/'Source.pptx';target=Path(d)/'Show.ppsx'
+                with zipfile.ZipFile(FIXTURE) as original,zipfile.ZipFile(source,'w') as new:
+                    for name in original.namelist():
+                        data=original.read(name)
+                        if name=='ppt/presProps.xml':
+                            data=('<p:presentationPr xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+                                  '<p:showPr><p:present/>'+selection+'</p:showPr></p:presentationPr>').encode()
+                        elif name=='ppt/presentation.xml' and custom:
+                            data=data.replace(b'</p:presentation>',custom.encode()+b'</p:presentation>')
+                        new.writestr(name,data)
+                self.assertEqual(make_powerpoint_show(source,target,hold_last=True),expected)
+                with zipfile.ZipFile(source) as original,zipfile.ZipFile(target) as show:
+                    self.assertIn(b'advClick="0"',show.read('ppt/slides/slide1.xml'))
+                    self.assertEqual(original.read('ppt/slides/slide2.xml'),show.read('ppt/slides/slide2.xml'))
+
     def test_macro_or_signed_deck_not_repackaged(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ('ppt/vbaProject.bin','_xmlsignatures/sig1.xml'):

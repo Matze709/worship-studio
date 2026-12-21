@@ -32,10 +32,17 @@ class PresentationModeTests(unittest.TestCase):
             session.prepare()
             self.assertEqual(session.path.suffix,'.ppsx')
             with zipfile.ZipFile(FIXTURE) as source,zipfile.ZipFile(session.path) as show:
-                original_parts=set(source.namelist())-{'[Content_Types].xml','ppt/presProps.xml'}
+                original_parts=set(source.namelist())-{'[Content_Types].xml','ppt/presProps.xml','ppt/slides/slide2.xml'}
                 for name in original_parts:self.assertEqual(source.read(name),show.read(name),name)
                 self.assertIn(b'presentationml.slideshow.main+xml',show.read('[Content_Types].xml'))
                 self.assertIn(b'browse',show.read('ppt/presProps.xml'))
+                from xml.dom import minidom
+                original_slide=minidom.parseString(source.read('ppt/slides/slide2.xml'))
+                held_slide=minidom.parseString(show.read('ppt/slides/slide2.xml'))
+                transition=held_slide.getElementsByTagName('p:transition')[0]
+                self.assertEqual(transition.getAttribute('advClick'),'0')
+                transition.parentNode.removeChild(transition)
+                self.assertEqual(original_slide.documentElement.toxml(),held_slide.documentElement.toxml())
             with zipfile.ZipFile(stored) as z:
                 slide=z.read('ppt/slides/slide1.xml')
                 self.assertIn(b'<p:transition',slide);self.assertIn(b'clickEffect',slide)
@@ -230,4 +237,15 @@ class PresentationModeTests(unittest.TestCase):
                     time.sleep(1.5)
                     self.assertEqual(session.command('status'),0)
                     self.assertTrue(session.path.exists())
+                # Exercise the actual Office boundary, not just a mocked runner.
+                for _ in range(session.count*4):
+                    if position==session.count-1:break
+                    position=session.command('next')
+                    time.sleep(.5)
+                self.assertEqual(position,session.count-1)
+                for _ in range(3):
+                    self.assertEqual(session.command('next'),session.count-1)
+                    self.assertEqual(session.command('status'),session.count-1)
+                self.assertTrue(session.path.exists())
+                self.assertEqual(session.command('previous'),session.count-2)
             finally:session.command('stop')

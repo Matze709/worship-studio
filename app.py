@@ -1623,6 +1623,7 @@ class App(NativePowerPointUI, StudioUI):
         if getattr(self,'native_session',None) is not None:
             if self.native_session.row is row:return self.native_retry_start()
             if not self.stop_native(self.go):return
+        self.native_held_row=None
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
@@ -1693,15 +1694,18 @@ class App(NativePowerPointUI, StudioUI):
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
     def next(self):
         if getattr(self,'native_session',None) is not None:return self.native_submit('next')
+        if getattr(self,'native_held_row',None) is not None:return
         sel=self.parts.curselection()
         if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.parts.see(sel[0]+1);self.preview_slide();self.go()
     def previous(self):
         if getattr(self,'native_session',None) is not None:return self.native_submit('previous')
+        if getattr(self,'native_held_row',None) is not None:return
         sel=self.parts.curselection()
         if sel and sel[0]>0:
             index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
     def black(self):
         if not self.stop_native(self.black):return
+        self.native_held_row=None
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():

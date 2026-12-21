@@ -84,11 +84,15 @@ def build_native_previews(row,home):
 PENDING = 'pending'
 MISSING = 'missing'
 APP_CLOSED = 'app-closed'
+IDLE_DOCUMENT = 'idle-document'
+SHOW_ENDED = 'show-ended'
 SCRIPT = r'''
 on run argv
     set actionName to item 1 of argv
     set docName to item 2 of argv
     set docStem to text 1 thru -6 of docName
+    set terminalIndex to (item 3 of argv) as integer
+    set customEndPosition to (item 4 of argv) as integer
     if actionName is "start" then
         -- Give LaunchServices and the native show time to initialize before
         -- sending any Apple Events to Office.
@@ -159,6 +163,7 @@ on run argv
             return "ended"
         end if
         if ownedWindow is missing value then
+            if actionName is "status" and matchedName is not missing value then return "idle-document"
             if actionName is "status" and matchedName is missing value and windowCount is 0 then return "missing"
             if actionName is "start" or actionName is "status" then return "pending"
             error "PowerPoint-Bildschirmpräsentation noch nicht erreichbar"
@@ -175,14 +180,14 @@ on run argv
         end if
         -- Bounds are sent until the first placement attempt succeeds.
         set placementWarning to false
-        if (count argv) >= 7 then
+        if (count argv) >= 8 then
             try
-                set left position of ownedWindow to (item 4 of argv) as integer
-                set top of ownedWindow to (item 5 of argv) as integer
-                set width of ownedWindow to (item 6 of argv) as integer
-                set height of ownedWindow to (item 7 of argv) as integer
-                set targetX to (item 4 of argv) as integer
-                set targetY to (item 5 of argv) as integer
+                set left position of ownedWindow to (item 5 of argv) as integer
+                set top of ownedWindow to (item 6 of argv) as integer
+                set width of ownedWindow to (item 7 of argv) as integer
+                set height of ownedWindow to (item 8 of argv) as integer
+                set targetX to (item 5 of argv) as integer
+                set targetY to (item 6 of argv) as integer
                 set actualX to left position of ownedWindow
                 set actualY to top of ownedWindow
                 if actualX < targetX - 100 or actualX > targetX + 100 or actualY < targetY - 100 or actualY > targetY + 100 then set placementWarning to true
@@ -190,8 +195,20 @@ on run argv
                 set placementWarning to true
             end try
         end if
-        if actionName is "next" then
-            go to next slide showView
+        -- Re-read the actual Office slide for every navigation command.
+        -- A Tk-side cached index can be stale after a native click or a build.
+        set heldAtEnd to false
+        if actionName is "next" or actionName is "status" then
+            set indexBefore to positionBefore
+            try
+                set indexBefore to slide index of slide of showView
+            end try
+            if customEndPosition > 0 then
+                set heldAtEnd to (positionBefore >= customEndPosition)
+            else
+                set heldAtEnd to (indexBefore >= terminalIndex)
+            end if
+            if actionName is "next" and not heldAtEnd then go to next slide showView
         else if actionName is "previous" then
             go to previous slide showView
         end if
@@ -204,6 +221,7 @@ on run argv
             end try
         end try
         if positionAfter is missing value then return "pending"
+        if heldAtEnd then set positionAfter to "held:" & positionAfter
         if placementWarning then return "placement-warning:" & positionAfter
         return positionAfter
     end tell
@@ -232,13 +250,19 @@ class PowerPointSession:
         self.open_requested = False
         self.open_dispatched = False
         self.missing_polls = 0
+        self.idle_polls = 0
+        self.last_index = None
+        self.held_at_end = False
+        self.terminal_index = 0
+        self.custom_end_position = 0
 
     def prepare(self):
         if self.prepared:return
         try:
             self.count = slide_count(self.source)
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            make_powerpoint_show(self.source,self.path,use_timings=self.use_timings)
+            terminal=make_powerpoint_show(self.source,self.path,use_timings=self.use_timings,hold_last=True)
+            self.terminal_index,self.custom_end_position=terminal or (self.count,0)
             if slide_count(self.path,session_show=True) != self.count:
                 raise ValueError('Präsentation wurde während der Vorbereitung verändert.')
         except OSError as exc:
@@ -297,7 +321,8 @@ class PowerPointSession:
                 return None
             raise ValueError('PowerPoint wurde noch nicht gestartet.')
         try:
-            args=['/usr/bin/osascript','-e',SCRIPT,action,self.path.name,str(self.path)]
+            args=['/usr/bin/osascript','-e',SCRIPT,action,self.path.name,
+                  str(self.terminal_index),str(self.custom_end_position)]
             placing=bool(self.bounds and not self.placement_attempted and action in ('start','status'))
             if placing:args.extend(map(str,self.bounds))
             result = self.runner(args,capture_output=True,text=True,timeout=60 if action == 'start' else 8)
@@ -331,6 +356,15 @@ class PowerPointSession:
             self.placement_attempted=True
             self.record_event('Fensterposition von PowerPoint nicht bestätigt')
             value=value.split(':',1)[1]
+        if value == IDLE_DOCUMENT and action == 'status':
+            # A native Escape / keyboard advance can leave the editor open.
+            # An open document is normal during launch, not after confirmed
+            # playback. Wait for two observations to avoid closing on a glitch.
+            self.idle_polls += 1
+            if self.last_index is not None and self.idle_polls >= 2:
+                return SHOW_ENDED
+            return PENDING
+        self.idle_polls = 0
         if value == MISSING and action == 'status':
             # Wait for consecutive successful document-list queries before
             # considering a manually closed document gone. Never close it here.
@@ -344,12 +378,19 @@ class PowerPointSession:
         if value == 'ended':
             self.path.unlink(missing_ok=True)
             return None
+        held=value.startswith('held:')
+        if held:value=value.split(':',1)[1]
         try:
             index = int(value) - 1
         except ValueError as exc:
             raise ValueError('PowerPoint meldet keine gültige Folienposition.') from exc
         if not 0 <= index < self.count:
+            if (action in ('status','next') and index>=self.count
+                    and self.last_index is not None and self.last_index+1==self.terminal_index):
+                return SHOW_ENDED
             if action in ('start','status'):return PENDING
             raise ValueError('PowerPoint meldet eine ungültige Foliennummer.')
+        self.last_index=index
+        self.held_at_end=held or (not self.custom_end_position and index+1==self.terminal_index)
         if placing:self.placement_attempted=True
         return index
