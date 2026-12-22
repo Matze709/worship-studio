@@ -574,7 +574,8 @@ class App(NativePowerPointUI, StudioUI):
         if p:self.open_path(p,churchtools)
     def open_path(self,p,churchtools=None):
         def run():
-            rows=json.loads(Path(p).read_text(encoding='utf8')) if p.lower().endswith('.json') else import_path(p,churchtools=churchtools)
+            from plan_transfer import load_plan
+            rows=load_plan(p,self.data_home,churchtools=churchtools)
             if not isinstance(rows,list) or any(not isinstance(x,dict) or 'kind' not in x for x in rows):raise ValueError('Ungültiger Ablauf')
             recovered=0
             if missing_songs(rows) and self.cfg.get('song_folder'):
@@ -591,14 +592,29 @@ class App(NativePowerPointUI, StudioUI):
             headings=sum(row.get('kind')=='heading' for row in rows)
             merged=sum(len(row.get('merged_properties',[])) for row in rows if row.get('kind')=='heading')
             self.status.set(f'{len(rows)} Positionen geladen'+(f' · {headings} Überschriften · {merged} Dopplungen zusammengefasst' if headings else '')+(f' · {recovered} Lieder aus Liederordner ergänzt' if recovered else ''))
+            from plan_transfer import row_tree
+            media_warnings=[f"{row.get('title','Programmpunkt')}: {row['warning']}" for row in row_tree(rows)
+                            if row.get('warning') and (row.get('missing_media') or row['warning'].startswith('Datei fehlt oder ist mehrdeutig: '))]
+            if media_warnings:
+                self.status.set(f'{len(media_warnings)} Position(en) mit fehlenden Mediendateien')
+                mb.showwarning('Ablauf unvollständig','Die folgenden Dateien fehlen oder konnten nicht eindeutig zugeordnet werden.\n\n'+'\n'.join(media_warnings[:20])+
+                    ('\n…' if len(media_warnings)>20 else '')+'\n\nBitte das vollständige Ablaufpaket verwenden.',parent=self.r)
             missing=missing_songs(rows)
             if missing:
                 self.status.set(f'{len(missing)} Lieddatei(en) fehlen'+(f' · {recovered} aus Liederordner ergänzt' if recovered else '')+' · Rechtsklick zum Zuordnen')
                 self.missing_song_dialog(missing)
         self.guarded(run)
     def save(self):
-        p=fd.asksaveasfilename(defaultextension='.json')
-        if p:self.guarded(lambda:atomic(Path(p),self.rows))
+        p=fd.asksaveasfilename(parent=self.r,title='Ablauf speichern',defaultextension='.zip',
+                filetypes=[('Portables Ablaufpaket mit Liedern und Medien','*.zip'),('Nur Ablaufplan (lokal)','*.json')])
+        if p:
+            def run():
+                if Path(p).suffix.lower()=='.zip':
+                    from plan_transfer import save_package
+                    save_package(p,self.rows)
+                    self.status.set('Ablaufpaket inklusive Liedern und Medien gespeichert')
+                else:atomic(Path(p),self.rows)
+            self.guarded(run)
     def remove(self):
         i=self.idx()
         if i is not None:

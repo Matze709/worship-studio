@@ -1,3 +1,10 @@
+## Unveröffentlicht – portable Ablaufpakete
+
+- ZIP-Import erkennt Worship-Studio-JSON und SongBeamer/ChurchTools-COL; macOS-AppleDouble-Metadaten werden ignoriert. Mehrere echte Ablaufpläne werden klar gemeldet.
+- Relative und alte macOS-/Windows-Dateipfade werden anhand eindeutiger mitgelieferter Dateien aufgelöst. Bilder, Audio/Video, Präsentationen und Liedhintergründe werden übernommen; ZIP-Dateien werden nicht in fremde Pfade entpackt.
+- Speichern als portables ZIP mit eingebetteten Liedtexten und Medien; JSON bleibt für lokale Abläufe möglich. Fehlende Dateien werden gemeldet statt ungeprüft zugeordnet.
+- Lokale Regression: 300 Tests, 270 bestanden, 30 übersprungen; Windows-Testworkflow ohne Installer eingerichtet.
+
 ## Version 0.17.33 (macOS arm64 / Windows x64 Preview)
 
 - PowerPoint: Klickanimationen auf der letzten Folie nicht mehr durch den Haltemodus unterdrücken. Statische Endfolien bleiben stehen, Originaldateien und Timing-Bäume bleiben erhalten.

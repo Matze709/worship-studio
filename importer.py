@@ -186,7 +186,7 @@ def churchtools_headings(entries):
     """
     result=[];seen={}
     for entry in entries:
-        if entry['kind'] in ('song','bible_reference'):
+        if entry['kind'] in ('song','bible_reference','image','presentation','native_presentation') or (entry['kind']=='media' and entry.get('path')) or entry.get('missing_media'):
             result.append(entry);seen.clear();continue
         row=dict(entry)
         title=row.get('title','').strip() or 'Unbenannter Programmpunkt'
@@ -202,27 +202,9 @@ def churchtools_headings(entries):
     return result
 
 def import_path(path, churchtools=None):
-    """Auto-detect ChurchTools Schedule.col; allow explicit override."""
-
-    path=Path(path)
-    if path.suffix.lower()=='.zip':
-        with zipfile.ZipFile(path) as z:
-            files=[i for i in z.infolist() if not i.is_dir()]
-            if len(files)>10000 or sum(i.file_size for i in files)>512*1024**2: raise ValueError('Archiv überschreitet Prototyp-Limit')
-            cols=[i for i in files if i.filename.lower().endswith('.col')]
-            if len(cols)!=1: raise ValueError('Genau ein Ablaufplan erforderlich')
-            def lookup(name):
-                matches=[i for i in files if basename(i.filename)==basename(name)]
-                return z.read(matches[0]) if len(matches)==1 else None
-            ct=basename(cols[0].filename)=='schedule.col' if churchtools is None else churchtools
-            rows=schedule(z.read(cols[0]),lookup,churchtools=ct)
-            return churchtools_headings(rows) if ct else rows
-    def lookup(name):
-        matches=[p for p in path.parent.rglob('*') if p.is_file() and basename(p.name)==basename(name)]
-        return matches[0].read_bytes() if len(matches)==1 else None
-    ct=path.name.casefold()=='schedule.col' if churchtools is None else churchtools
-    rows=schedule(path.read_bytes(),lookup,churchtools=ct)
-    return churchtools_headings(rows) if ct else rows
+    """Auto-detect portable JSON/COL archives and ignore OS metadata."""
+    from plan_transfer import load_plan
+    return load_plan(path,churchtools=churchtools)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('path'); args=p.parse_args(); print(json.dumps(import_path(args.path),ensure_ascii=False,indent=2))

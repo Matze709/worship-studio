@@ -1,9 +1,9 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: "${{ github.ref_name == 'feature/song-settings' && 'Worship Studio – Countdown-Gestaltung' || 'Worship Studio 0.17.14 – Editierbarer Wochenplan' }}"
+run-name: "Worship Studio – Windows-Regression (Ablaufpakete und bestehende Funktionen)"
 on:
   push:
-    branches: [feature/license-management, feature/song-settings]
-    paths: ['.github/workflows/windows-tests.yml']
+    branches: [feature/license-management, feature/song-settings, release/0.17.16-macos]
+    paths: ['.github/workflows/windows-tests.yml', 'plan_transfer.py', 'test_plan_transfer.py']
   workflow_dispatch:
 permissions:
   contents: read
