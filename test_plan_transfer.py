@@ -16,6 +16,43 @@ end>"""
 SNG='#Title=Grüße\n---\nVers 1\nEin Lied'
 
 class TransferTests(unittest.TestCase):
+    def test_songbeamer_wrapped_filename_col_and_zip(self):
+        col=r"""object AblaufPlanItems: TAblaufPlanItems
+ items = <
+ item
+  Caption = 'Vers 1'
+  Color = clGreen
+  Props = []
+  FileName = '..\..\..\Desktop\Weihnachtsmusical 2026\Bilder\Vers 1.jpg'
+ end
+ item
+  Caption = '03 - T'#252'r zu T'#252'r'
+  Color = clBlue
+  Props = []
+  FileName =
+    '..\..\..\Desktop\Weihnachtsmusical 2026\Weihnachtsmusical_2026_S' +
+    'ongBeamer_sichtbar\03 - T'#252'r zu T'#252'r.s' +
+    'ng'
+ end>
+end"""
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);source=root/'source';source.mkdir();home=root/'home'
+            files={'Ablauf.col':col.encode('ascii'),
+                   'Bilder/Vers 1.jpg':b'image bytes',
+                   'Weihnachtsmusical_2026_SongBeamer_sichtbar/03 - Tür zu Tür.sng':SNG.encode('utf-8')}
+            z=root/'plan.zip'
+            with zipfile.ZipFile(z,'w') as archive:
+                for name,data in files.items():
+                    archive.writestr('Musical/'+name,data)
+                    target=source/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+            for path in (source/'Ablauf.col',z):
+                rows=load_plan(path,home)
+                self.assertEqual([row['kind'] for row in rows],['image','song'])
+                self.assertEqual(rows[1]['title'],'03 - Tür zu Tür')
+                self.assertEqual(rows[1]['song']['sections'][0]['text'],'Ein Lied')
+                self.assertNotIn('warning',rows[1])
+                self.assertEqual(Path(rows[0]['path']).read_bytes(),b'image bytes')
+
     def test_mac_zip_metadata_and_windows_col_paths(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);z=root/'ablauf.zip';home=root/'home'

@@ -23,6 +23,33 @@ class Tests(unittest.TestCase):
     def test_song(self):
         s=song(b'#Title=Test\n#VerseOrder=Chorus,Vers 1,Chorus\n---\nChorus\nRefrain:\nText\n---\nVers 1\nVers 1:\nWorte')
         self.assertEqual(s['sections'][0]['text'],'Text'); self.assertEqual(len(s['order']),3)
+    def test_delphi_concatenated_properties(self):
+        self.assertEqual(property_value("'A+B' +\n ' Gr'#252'ße.s' +\r\n 'ng'"),'A+B Grüße.sng')
+        self.assertEqual(property_value("'A' ++ 'B'"),"'A' ++ 'B'")
+        self.assertEqual(property_value("'A' +"),"'A' +")
+        col="""item
+ Caption =
+   'Lied: T'#252'r' +
+   ' zu T'#252'r'
+ Color = clBlue
+ Props = []
+ FileName =
+   'Songs\\Weihnachtsmusical_2026_S' +
+   'ongBeamer_sichtbar\\T'#252'r.s' +
+   'ng'
+end
+item
+ Caption = 'Weiterer Punkt'
+end>"""
+        for line_end in ('\n','\r\n'):
+            calls=[]
+            rows=schedule(col.replace('\n',line_end).encode('ascii'),lambda name:calls.append(name))
+            self.assertEqual(calls,['Songs\\Weihnachtsmusical_2026_SongBeamer_sichtbar\\Tür.sng'])
+            self.assertEqual(rows[0]['title'],'Lied: Tür zu Tür')
+            self.assertEqual(rows[0]['kind'],'song')
+            self.assertIn('warning',rows[0])
+            self.assertEqual(rows[0]['properties']['Color'],'clBlue')
+            self.assertEqual(rows[1]['kind'],'note')
     def test_double_dash_named_sections(self):
         from importer import normalize_song_sections, section_pages
         raw=b'#Title=Test\n---\nVers 1\nZeile A\nZeile B\n--\nVers 2\nZeile C\n--\nRefrain\nZeile D\n--\nVers 3\nZeile E'

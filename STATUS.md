@@ -1,3 +1,8 @@
+## Unveröffentlicht – umgebrochene SongBeamer-Dateipfade
+
+- Mehrzeilige Delphi-Strings mit `+` und Zeichenkodes wie `#252` korrekt zusammensetzen, selbst wenn `.sng` über zwei Zeilen verteilt ist. Kurze Bildpfade und bisherige einzeilige Angaben bleiben kompatibel.
+- Regression für originale COL-Struktur, ZIP, entpackte Ordner, Umlaute und CRLF. Lokale Tests: 302 ausgeführt, 272 bestanden, 30 übersprungen.
+
 ## Version 0.17.34 (macOS arm64 / Windows x64 Preview) – portable Ablaufpakete
 
 - ZIP-Import erkennt Worship-Studio-JSON und SongBeamer/ChurchTools-COL; macOS-AppleDouble-Metadaten werden ignoriert. Mehrere echte Ablaufpläne werden klar gemeldet.

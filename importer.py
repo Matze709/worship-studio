@@ -32,12 +32,15 @@ def decode(data):
     return normalize_text(text)
 
 def property_value(value):
-    """Delphi text-form string literals: 'Gr'#252#223'e' or plain tokens."""
+    """Delphi text-form strings, including + concatenation across lines."""
+    value=value.strip()
     if not value.startswith(("'",'#')):return value
     tokens=re.compile(r"'(?:''|[^'])*'|#(?:\$[0-9A-Fa-f]+|\d+)")
     parts=[];pos=0
     for m in tokens.finditer(value):
-        if value[pos:m.start()].strip():return value
+        gap=value[pos:m.start()].strip()
+        # A plus between literals joins them; a plus inside a literal is text.
+        if gap and (gap!='+' or not parts):return value
         token=m.group()
         if token.startswith("'"):parts.append(token[1:-1].replace("''","'"))
         else:
@@ -152,8 +155,15 @@ def schedule(data, lookup, churchtools=False):
     text=decode(data); entries=[]
     for block in re.findall(r'^\s*item\s*\n(.*?)^\s*end\s*>?\s*$',text,re.M|re.S):
         props={}
-        for k,v in re.findall(r'^\s*(\w+)\s*=\s*(.*?)\s*$',block,re.M):
-            props[k]=property_value(v)
+        # Delphi wraps long strings (even their extensions) across lines.
+        # Bound each value by the next property, not the next newline.
+        fields=list(re.finditer(r'^[ \t]*(\w+)[ \t]*=[ \t]*',block,re.M))
+        for index,field in enumerate(fields):
+            end=fields[index+1].start() if index+1<len(fields) else len(block)
+            value=block[field.end():end].strip()
+            if value and not value.startswith(("'",'#')):
+                value=value.splitlines()[0].strip()
+            props[field.group(1)]=property_value(value)
         title=props.get('Caption',''); filename=props.get('FileName',''); row={'title':title,'properties':props,'kind':'note'}
         if title.casefold().startswith('bibel:'):
             row.update(kind='bible_reference',reference=title.split(':',1)[1].strip(),status='Bibeltext noch nicht aufgelöst')
