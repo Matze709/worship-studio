@@ -1,23 +1,25 @@
-## Unveröffentlicht – Vorschau oberhalb der Live-Ausgabe
+## Version 0.17.38 (macOS arm64 / Windows x64 Preview)
+
+### Vorschau oberhalb der Live-Ausgabe
 
 - Rechte Monitorleiste: Vorschau mit Überschrift und Ausgabezuordnung oben, Live-Bild mit Live-Status und zugehöriger Audio-/Mediensteuerung unten. Beide Bildflächen behalten dieselbe Größenverteilung; Bildregie und tatsächliche Ausgaben bleiben unverändert.
 - Lokale Regression: 332 Tests, 296 bestanden, 36 umgebungsbedingt übersprungen; Reihenfolge und Zuordnung der Widgets werden zusätzlich im Windows-GUI-Test geprüft.
 
-## Unveröffentlicht – Audio und Lied-Playback
+### Audio und Lied-Playback
 
 - Audio (MP3, WAV, M4A, AAC, OGG, FLAC) ohne Bildschirmausgabe abspielen. Eigene Start-, Pause-/Weiter- und Stopp-Tasten, Lautstärke und Loop; keine Veränderung der sichtbaren Folie durch den Audiotransport.
 - Rechtsklick auf Lied: Playback aus Ablauf, Medienbibliothek oder Datei zuordnen. Rechtsklick auf Audio: mit Lied kombinieren. Ersetzen/Trennen stellt das bisherige Audio als Einzelposition wieder her. Playback bleibt im gespeicherten Ablauf und ZIP-Paket enthalten.
 - Lied live schalten bereitet Playback vor; Start bewusst manuell. Folienwechsel innerhalb desselben Liedes startet oder stoppt den Ton nicht. Wechsel zu einer anderen Live-Position, Schwarz oder Programmende beendet laufendes Audio.
 - Regression: 332 lokale Tests, 296 bestanden, 36 plattform-/GUI-/Decoder-bedingt übersprungen; Windows-GUI und echter FFpyplayer-Decoder über Actions. Physische Tonausgabe auf Endkundengeräten nicht lokal verifiziert.
 
-## Unveröffentlicht – kompakte Folienübersicht bei mehreren Ausgaben
+### kompakte Folienübersicht bei mehreren Ausgaben
 
 - Eine Liedkachel pro Folie, auch bei unterschiedlicher Schriftgröße, Position, Überschrift oder sonstiger Darstellung je Bildschirm; Beamer bevorzugt, bei ausschließlich Stagemonitor dessen Layout.
 - Bildregie: Vorschauen nur nach tatsächlichem Hauptinhalt gruppieren (Liedtext, Bild, Bild mit Liedtext, Schwarz, keine Ausgabe). Identische Inhalte zusammenfassen, nicht zugewiesene Ausgaben nicht zusätzlich zeichnen. Vererbte Bilder und Rückkehr zum Liedtext pro Folie berücksichtigen.
 - Live-/Ausgabevorschau und tatsächliche Ausgabeformatierung unverändert; die kompakte Darstellung betrifft die mittlere Folienübersicht.
 - Regression: 326 lokale Tests, 291 bestanden, 35 plattform-/GUI-bedingt übersprungen; Windows-GUI-Prüfung über Actions. Vorherige Windows-Regression für die Einstellungspersistenz und Kontextmenüs erfolgreich.
 
-## Unveröffentlicht – Einstellungen bei Updates erhalten
+### Einstellungen bei Updates erhalten
 
 - Unveränderte versionenunabhängige Benutzerablage: ~/.worship-studio (Windows und macOS), getrennt von den Installationsdateien. Bibliothek, Medien, Ablauf und ChurchTools-Verbindung bleiben dort; Lizenzdatei bleibt am bisherigen Ort.
 - Speichern erhält auch zusätzliche Einstellungsfelder. Primäre Einstellungen und aktuelle Sicherung werden atomar geschrieben; beschädigte Dateien werden bei Wiederherstellung archiviert. Ohne lesbare Sicherung kein stilles Zurücksetzen.
@@ -25,7 +27,7 @@
 - Windows-Kontextmenü: eigener Grid-Bereich für die Scrollleiste und erneute Messung nach dem Einblenden; vorheriger Windows-GUI-Test meldete eine nicht sichtbare Scrollleiste.
 - Regression: 324 lokale Tests, 290 bestanden, 34 plattform-/GUI-bedingt übersprungen; erneute Windows-GUI-Prüfung über Actions.
 
-## Unveröffentlicht – sichtbares Kontextmenü auch am Bildschirmrand
+### sichtbares Kontextmenü auch am Bildschirmrand
 
 - Rechtsklick im Ablauf und in der Liedbibliothek: Menü innerhalb des nutzbaren Arbeitsbereiches des angeklickten Monitors positionieren (Windows-Taskleiste, macOS Dock/Menüleiste, negative Monitorpositionen).
 - Bei Bedarf nach oben oder links öffnen. Lange Menüs werden auf die verfügbare Höhe begrenzt und bleiben scrollbar; Titelbearbeitung passt die Menügröße erneut an.
