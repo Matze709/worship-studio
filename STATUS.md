@@ -1,3 +1,9 @@
+## Unveröffentlicht – sichtbares Kontextmenü auch am Bildschirmrand
+
+- Rechtsklick im Ablauf und in der Liedbibliothek: Menü innerhalb des nutzbaren Arbeitsbereiches des angeklickten Monitors positionieren (Windows-Taskleiste, macOS Dock/Menüleiste, negative Monitorpositionen).
+- Bei Bedarf nach oben oder links öffnen. Lange Menüs werden auf die verfügbare Höhe begrenzt und bleiben scrollbar; Titelbearbeitung passt die Menügröße erneut an.
+- Regression: 317 lokale Tests, 284 bestanden, 33 plattform-/GUI-bedingt übersprungen; Windows-GUI und native Monitorabfrage über Actions.
+
 ## Version 0.17.37 (macOS arm64 / Windows x64 Preview) – Überschriften je Liedausgabe
 
 - Lied-Einstellungen: direkte Zeilen für alle konfigurierten Ausgaben (Beamer, Stage, Zusatz und weitere), mit Ein/Aus, Standard-Vererbung und Anzeige der tatsächlich wirksamen Abschnittsüberschrift.

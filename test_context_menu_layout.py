@@ -1,0 +1,90 @@
+"""Regression tests for the menu at the bottom of the operator's monitor."""
+import sys
+import tkinter as tk
+from tkinter import ttk
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock,patch
+
+from context_menu_layout import context_anchor,fit_menu,menu_available_size,menu_work_area
+
+
+class ContextMenuLayoutTests(unittest.TestCase):
+    def assert_inside(self,rect,area):
+        x,y,w,h=rect;l,t,r,b=area
+        self.assertGreaterEqual(x,l+6)
+        self.assertGreaterEqual(y,t+6)
+        self.assertLessEqual(x+w,r-6)
+        self.assertLessEqual(y+h,b-6)
+
+    def test_lower_plan_row_opens_upwards_above_taskbar(self):
+        area=(0,0,1920,1040) # 40px taskbar reservation
+        rect=fit_menu((560,980),(400,620),area)
+        self.assertEqual(rect,(560,361,400,620))
+        self.assert_inside(rect,area)
+
+    def test_right_edge_and_negative_monitor_positions(self):
+        area=(-1920,-200,0,840)
+        anchor=(-50,790)
+        rect=fit_menu(anchor,(400,650),area)
+        self.assertEqual(rect,(-449,141,400,650))
+        self.assert_inside(rect,area)
+        event=SimpleNamespace(x_root=-1100,y_root=-42,type=tk.EventType.ButtonPress)
+        self.assertEqual(context_anchor(event,Mock()),(-1100,-42))
+
+    def test_menu_larger_than_work_area_has_bounded_viewport(self):
+        area=(100,60,800,400)
+        rect=fit_menu((780,380),(940,900),area)
+        self.assertEqual(rect,(106,66,*menu_available_size(area)))
+        self.assert_inside(rect,area)
+
+    def test_keyboard_menu_anchor(self):
+        widget=Mock();widget.winfo_rootx.return_value=-600;widget.winfo_rooty.return_value=120
+        self.assertEqual(context_anchor(SimpleNamespace(type=tk.EventType.KeyPress,x_root=0,y_root=0),widget),(-580,140))
+
+    def test_native_monitor_work_area_not_virtual_desktop(self):
+        widget=Mock()
+        with patch('context_menu_layout.sys.platform','win32'),patch('context_menu_layout.windows_work_area',return_value=(-1280,0,0,984)) as native:
+            self.assertEqual(menu_work_area(widget,-100,900),(-1280,0,0,984))
+            native.assert_called_once_with(-100,900)
+            widget.winfo_vrootwidth.assert_not_called()
+
+    @unittest.skipUnless(sys.platform=='win32','Windows native work area')
+    def test_real_windows_monitor_work_area(self):
+        from context_menu_layout import windows_work_area
+        area=windows_work_area(0,0)
+        self.assertGreater(area[2],area[0]);self.assertGreater(area[3],area[1])
+
+    def test_long_real_menu_stays_visible_and_scrolls(self):
+        from editing_tools import EditingTools
+        from workspace_style import palette
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('500x300+20+20');root.update_idletasks()
+            panel=tk.Frame(root);panel.pack(fill='both',expand=True);root.update_idletasks()
+            area=(0,0,min(800,root.winfo_screenwidth()),min(420,root.winfo_screenheight()))
+            anchor=(area[2]-25,area[3]-20)
+            app=Mock();app.context_window=None;app.ui_palette=palette('light')
+            app.output_profiles=[{'id':'Beamer','name':'Beamer'},{'id':'Stage','name':'Stagemonitor'}]
+            row={'kind':'song','title':'Lied am unteren Rand'};app.row_outputs.return_value=['Stage']
+            items=[('Bearbeiten',f'Aktion {i}',Mock()) for i in range(25)]
+            event=SimpleNamespace(type=tk.EventType.ButtonPress,x_root=anchor[0],y_root=anchor[1])
+            with patch('editing_tools.menu_work_area',return_value=area):
+                EditingTools.modern_menu(app,event,panel,items,title=row['title'],output_row=row)
+            w=app.context_window;root.update_idletasks()
+            self.assert_inside((w.winfo_rootx(),w.winfo_rooty(),w.winfo_width(),w.winfo_height()),area)
+            def walk(parent):
+                for child in parent.winfo_children():
+                    yield child
+                    yield from walk(child)
+            bar=next(c for c in walk(w) if isinstance(c,ttk.Scrollbar))
+            self.assertTrue(bar.winfo_ismapped())
+            canvas=next(c for c in walk(w) if isinstance(c,tk.Canvas))
+            canvas.yview_moveto(1);root.update_idletasks()
+            self.assertGreaterEqual(canvas.yview()[1],.98)
+            last=next(c for c in walk(w) if isinstance(c,tk.Label) and c.cget('text')=='›  Aktion 24')
+            self.assertLess(last.winfo_rooty(),w.winfo_rooty()+w.winfo_height())
+            self.assertGreater(last.winfo_rooty()+last.winfo_height(),canvas.winfo_rooty())
+            w.destroy()
+        finally:root.destroy()

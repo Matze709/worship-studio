@@ -7,6 +7,7 @@ from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb
 from pathlib import Path
 from importer import normalize_song_sections, section_key, section_pages
+from context_menu_layout import context_anchor,menu_work_area,menu_available_size,fit_menu,place_menu,correct_windows_position
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
 SECTION_NAMES={'verse':'Vers / Strophe','chorus':'Refrain / Chorus','bridge':'Bridge','prechorus':'Pre-Chorus','intro':'Intro','outro':'Outro / Schluss','other':'Sonstige'}
@@ -71,9 +72,7 @@ def bind_context(widget, callback):
     widget.bind('<Shift-F10>',callback)
 
 def popup(menu,event,widget):
-    x=getattr(event,'x_root',-1);y=getattr(event,'y_root',-1)
-    if getattr(event,'type',None)==tk.EventType.KeyPress or x<0 or y<0:
-        x=widget.winfo_rootx()+20;y=widget.winfo_rooty()+20
+    x,y=context_anchor(event,widget)
     try:menu.tk_popup(x,y)
     finally:menu.grab_release()
     return 'break'
@@ -112,11 +111,15 @@ class EditingTools:
         p=self.ui_palette
         w=tk.Toplevel(widget.winfo_toplevel());self.context_window=w
         w.withdraw();w.overrideredirect(True)
+        anchor=context_anchor(event,widget)
+        area=menu_work_area(widget,*anchor)
+        available_width,available_height=menu_available_size(area)
         w.configure(bg=p['edge'])
         shell=tk.Frame(w,bg=p['panel']);shell.pack(fill='both',expand=True,padx=1,pady=1)
         header=tk.Frame(shell,bg=p['panel'],padx=12,pady=8);header.pack(fill='x')
         title_line=tk.Frame(header,bg=p['panel']);title_line.pack(fill='x')
         title_label=tk.Label(title_line,text=title[:55],bg=p['panel'],fg=p['ink'],anchor='w',font=('TkDefaultFont',11,'bold'),padx=4,pady=4)
+        title_label.configure(wraplength=max(80,available_width-90))
         title_label.pack(side='left',fill='x',expand=True)
         editing=[False]
         if output_row is not None:
@@ -135,18 +138,18 @@ class EditingTools:
                 title_var.set(output_row.get('title',''));title_error.set('')
                 title_line.pack_forget();edit_area.pack(fill='x')
                 error_label.pack(fill='x')
-                title_entry.focus_set();title_entry.selection_range(0,'end')
+                relayout_menu();title_entry.focus_set();title_entry.selection_range(0,'end')
             def cancel_title():
                 editing[0]=False
                 edit_area.pack_forget();error_label.pack_forget()
-                title_line.pack(fill='x');w.focus_set()
+                title_line.pack(fill='x');relayout_menu();w.focus_set()
                 return 'break'
             def save_title():
                 try:self.rename_plan_title(output_row,title_var.get())
                 except ValueError as exc:
-                    title_error.set(str(exc));title_entry.focus_set();return 'break'
+                    title_error.set(str(exc));relayout_menu();title_entry.focus_set();return 'break'
                 except Exception as exc:
-                    title_error.set('Titel konnte nicht gespeichert werden.');title_entry.focus_set();return 'break'
+                    title_error.set('Titel konnte nicht gespeichert werden.');relayout_menu();title_entry.focus_set();return 'break'
                 close()
                 return 'break'
             title_label.configure(cursor='hand2')
@@ -205,11 +208,11 @@ class EditingTools:
                 cancel_pending()
                 if self.context_window is w:self.context_window=None
         w.bind('<Destroy>',destroyed,add='+')
-        def activate(i):
+        def activate(i,ensure_visible=True):
             current[0]=i
             for j,(label,fg) in enumerate(rows):
                 label.configure(bg=p['selected'] if j==i else p['panel'],fg=fg)
-            if rows and canvas.winfo_height()>1:
+            if ensure_visible and rows and canvas.winfo_height()>1:
                 top=rows[i][0].winfo_y();bottom=top+rows[i][0].winfo_height()
                 first=canvas.canvasy(0);height=canvas.winfo_height()
                 total=max(1,frame.winfo_height())
@@ -274,21 +277,32 @@ class EditingTools:
             direction=-1 if getattr(e,'num',0)==4 or delta>0 else 1
             canvas.yview_scroll(direction*2,'units');return 'break'
         w.bind('<MouseWheel>',wheel);w.bind('<Button-4>',wheel);w.bind('<Button-5>',wheel)
-        w.update_idletasks()
-        full_height=frame.winfo_reqheight()
-        max_height=max(120,w.winfo_screenheight()-shell.winfo_reqheight()+holder.winfo_reqheight()-100)
-        canvas.configure(width=max(320,frame.winfo_reqwidth()),height=min(full_height,max_height),yscrollincrement=18)
-        if full_height>max_height:
-            bar=ttk.Scrollbar(holder,orient='vertical',command=canvas.yview)
-            bar.pack(side='right',fill='y');canvas.configure(yscrollcommand=bar.set)
-        w.update_idletasks()
-        x=getattr(event,'x_root',-1);y=getattr(event,'y_root',-1)
-        if getattr(event,'type',None)==tk.EventType.KeyPress or x<0 or y<0:x=widget.winfo_rootx()+20;y=widget.winfo_rooty()+20
-        # Use the clicked monitor's virtual screen coordinates where supported.
-        x=max(w.winfo_vrootx(),min(x,w.winfo_vrootx()+w.winfo_vrootwidth()-w.winfo_reqwidth()-6))
-        y=max(w.winfo_vrooty(),min(y,w.winfo_vrooty()+w.winfo_vrootheight()-w.winfo_reqheight()-6))
-        w.geometry(f'+{max(0,x)}+{max(0,y)}')
-        w.deiconify();w.lift();w.update_idletasks();w.grab_set();w.focus_force();activate(0)
+        bar=ttk.Scrollbar(holder,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set,yscrollincrement=18)
+        def relayout_menu():
+            # Measure the actual title and menu content, cap the scrollable
+            # body to the monitor work area (not the whole virtual desktop).
+            w.update_idletasks()
+            full_height=frame.winfo_reqheight()
+            chrome=header.winfo_reqheight()+2
+            max_body=max(1,available_height-chrome)
+            scroll=full_height>max_body
+            if scroll:bar.pack(side='right',fill='y')
+            else:bar.pack_forget()
+            bar_width=bar.winfo_reqwidth() if scroll else 0
+            desired=max(320,frame.winfo_reqwidth()+bar_width,header.winfo_reqwidth())+2
+            width=min(available_width,desired)
+            canvas.configure(width=max(1,width-bar_width-2),height=min(full_height,max_body))
+            w.update_idletasks()
+            rect=fit_menu(anchor,(width,chrome+min(full_height,max_body)),area)
+            place_menu(w,rect)
+            if w.winfo_viewable():
+                w.update_idletasks();correct_windows_position(w,rect)
+            return rect
+        rect=relayout_menu()
+        w.deiconify();w.lift();w.update_idletasks()
+        correct_windows_position(w,rect)
+        w.grab_set();w.focus_force();activate(0,False)
         pointer_start[0]=w.winfo_pointerxy()
         pending['pointer']=w.after(100,watch_pointer)
         return 'break'
