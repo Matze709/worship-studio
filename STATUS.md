@@ -1,8 +1,8 @@
-## Unveröffentlicht – schnellerer Folienwechsel bei getrennter Bild-/Liedausgabe
+## Version 0.17.36 (macOS arm64 / Windows x64 Preview) – schnellerer Folienwechsel bei getrennter Bild-/Liedausgabe
 
 - Statische Bilder werden zwischen Beamer, Vorschau und Liedfolien wiederverwendet; Änderungen an der Bilddatei invalidieren den begrenzten Cache. Ein unverändertes Beamerbild bleibt stehen.
 - Liedtext wird nur für Ausgaben berechnet, die ihn anzeigen. Schriftmessungen werden innerhalb derselben Tk-Instanz wiederverwendet. Live-Ausgaben werden vor der Vorschau aktualisiert; bei Folienwechseln werden nur Auswahl- und Live-Markierungen statt sämtlicher Folienkacheln gezeichnet.
-- Regressionstests für Bildcache, getrennte Ausgaben, Schriftmessung, Live-Priorität und Kachelmarkierungen; Windows-GUI-Test über GitHub Actions, ohne Installer. Reale Latenz am Windows-Mehrmonitorplatz noch nicht gemessen.
+- Regressionstests für Bildcache, getrennte Ausgaben, Schriftmessung, Live-Priorität und Kachelmarkierungen; Lokale Regression: 308 Tests, 277 bestanden, 31 ohne grafische Umgebung übersprungen. Beide Installer führen die Regressionstests erneut aus. Reale Latenz am Windows-Mehrmonitorplatz noch nicht gemessen.
 
 ## Version 0.17.35 (macOS arm64 / Windows x64 Preview) – umgebrochene SongBeamer-Dateipfade
 
