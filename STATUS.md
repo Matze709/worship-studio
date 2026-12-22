@@ -1,4 +1,4 @@
-## Unveröffentlicht – portable Ablaufpakete
+## Version 0.17.34 (macOS arm64 / Windows x64 Preview) – portable Ablaufpakete
 
 - ZIP-Import erkennt Worship-Studio-JSON und SongBeamer/ChurchTools-COL; macOS-AppleDouble-Metadaten werden ignoriert. Mehrere echte Ablaufpläne werden klar gemeldet.
 - Relative und alte macOS-/Windows-Dateipfade werden anhand eindeutiger mitgelieferter Dateien aufgelöst. Bilder, Audio/Video, Präsentationen und Liedhintergründe werden übernommen; ZIP-Dateien werden nicht in fremde Pfade entpackt.
