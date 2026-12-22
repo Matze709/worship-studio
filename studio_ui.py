@@ -427,13 +427,13 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         from rich_notes import InlineNoteEditor
         self.inline_note_editor=InlineNoteEditor(work,self)
 
-        # Keep the actual output visually distinct from the operator workspace.
+        # Preview first, live output second; both surfaces retain equal grid weight.
         monitor.grid_columnconfigure(0,weight=1);monitor.grid_rowconfigure(1,weight=1,uniform='monitor');monitor.grid_rowconfigure(4,weight=1,uniform='monitor')
         self.live_monitor_title=tk.StringVar(value='Live · '+self.output_name(self.monitor_output))
-        tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=0,column=0,sticky='w',pady=(0,10))
-        self.live_frame=tk.Frame(monitor,bg=p['edge'],padx=3,pady=3);self.live_frame.grid(row=1,column=0,sticky='nsew')
+        tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=3,column=0,sticky='w',pady=(6,10))
+        self.live_frame=tk.Frame(monitor,bg=p['edge'],padx=3,pady=3);self.live_frame.grid(row=4,column=0,sticky='nsew')
         self.live=SlideSurface(self.live_frame,preview=True,width=245,height=115);self.live.pack(fill='both',expand=True);self.live.clear()
-        live_info=tk.Frame(monitor,bg=PANEL);live_info.grid(row=2,column=0,sticky='ew',pady=(7,12))
+        live_info=tk.Frame(monitor,bg=PANEL);live_info.grid(row=5,column=0,sticky='ew',pady=(7,0))
         self.live_status_label=tk.Label(live_info,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.pack(anchor='w')
         self.live_format_text=tk.StringVar(master=self.r,value='')
         tk.Label(live_info,textvariable=self.live_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
@@ -468,8 +468,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Scale(audio_volume,from_=0,to=1,variable=self.audio_volume,command=self.set_audio_volume).pack(side='left',fill='x',expand=True,padx=4)
         ttk.Checkbutton(audio_volume,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='right')
         self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
-        tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',13,'bold')).grid(row=3,column=0,sticky='w',pady=(6,8))
-        self.preview_frame=tk.Frame(monitor,bg=PANEL,padx=3,pady=3);self.preview_frame.grid(row=4,column=0,sticky='nsew')
+        tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',13,'bold')).grid(row=0,column=0,sticky='w',pady=(0,8))
+        self.preview_frame=tk.Frame(monitor,bg=PANEL,padx=3,pady=3);self.preview_frame.grid(row=1,column=0,sticky='nsew')
         self.preview=SlideSurface(self.preview_frame,preview=True,width=240,height=95);self.preview.pack(fill='both',expand=True);self.preview.clear('Vorschau')
         self.direction_panels={}
         self.direction_format_text={}
@@ -489,7 +489,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.direction_live=False
         # Routing is edited in the plan context menu; keep only a quiet status.
         self.output_summary=tk.StringVar(value='Position auswählen')
-        tk.Label(monitor,textvariable=self.output_summary,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9),anchor='w',justify='left',wraplength=240).grid(row=5,column=0,sticky='ew',pady=(8,0))
+        tk.Label(monitor,textvariable=self.output_summary,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9),anchor='w',justify='left',wraplength=240).grid(row=2,column=0,sticky='ew',pady=(7,12))
 
         # Persistent transport bar: only the three important live actions.
         transport=tk.Frame(root,bg=PANEL,padx=12,pady=9);transport.grid(row=3,column=0,sticky='ew',pady=(12,0))

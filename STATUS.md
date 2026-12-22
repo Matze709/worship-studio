@@ -1,3 +1,8 @@
+## Unveröffentlicht – Vorschau oberhalb der Live-Ausgabe
+
+- Rechte Monitorleiste: Vorschau mit Überschrift und Ausgabezuordnung oben, Live-Bild mit Live-Status und zugehöriger Audio-/Mediensteuerung unten. Beide Bildflächen behalten dieselbe Größenverteilung; Bildregie und tatsächliche Ausgaben bleiben unverändert.
+- Lokale Regression: 332 Tests, 296 bestanden, 36 umgebungsbedingt übersprungen; Reihenfolge und Zuordnung der Widgets werden zusätzlich im Windows-GUI-Test geprüft.
+
 ## Unveröffentlicht – Audio und Lied-Playback
 
 - Audio (MP3, WAV, M4A, AAC, OGG, FLAC) ohne Bildschirmausgabe abspielen. Eigene Start-, Pause-/Weiter- und Stopp-Tasten, Lautstärke und Loop; keine Veränderung der sichtbaren Folie durch den Audiotransport.

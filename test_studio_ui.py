@@ -801,6 +801,18 @@ class StudioFeatures(unittest.TestCase):
                 with patch.object(app,'HOME',Path(d)),patch.object(app.App,'data_home',Path(d)):
                     a=app.App(root)
                     self.assertIsInstance(a.list,PlanBrowser)
+                    # Preview above live (including labels, routing and controls).
+                    monitor=a.preview_frame.master
+                    self.assertEqual(int(a.preview_frame.grid_info()['row']),1)
+                    self.assertEqual(int(a.live_frame.grid_info()['row']),4)
+                    self.assertEqual(int(a.live_status_label.master.grid_info()['row']),5)
+                    self.assertIs(a.audio_controls.master,a.live_status_label.master)
+                    self.assertIs(a.media_controls.master,a.live_status_label.master)
+                    for variable,grid_row in ((a.preview_format_text,0),(a.output_summary,2),(a.live_monitor_title,3)):
+                        label=next(w for w in monitor.winfo_children() if isinstance(w,tk.Label) and str(w.cget('textvariable'))==str(variable))
+                        self.assertEqual(int(label.grid_info()['row']),grid_row)
+                    self.assertEqual(monitor.grid_rowconfigure(1)['weight'],monitor.grid_rowconfigure(4)['weight'])
+
                     self.assertEqual(a.appearance,'light')
                     self.assertEqual(a.parts.mode,'grid')
                     self.assertFalse(hasattr(a,'slide_mode'))
