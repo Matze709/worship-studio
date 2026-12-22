@@ -121,6 +121,25 @@ def set_scope(raw,output,patch):
         else:result.pop('outputs',None)
     return result
 
+def scope_patch(raw,output):
+    settings=song_settings(raw)
+    return dict(settings.get('global',{}) if output is None else settings.get('outputs',{}).get(output,{}))
+
+def set_section_scope(raw,output,section):
+    """Edit just one scope's heading, retaining all other display settings."""
+    patch=scope_patch(raw,output)
+    if section is None:patch.pop('section',None)
+    elif section in CHOICES['section']:patch['section']=section
+    else:raise ValueError('Ungültige Überschrift-Einstellung.')
+    return set_scope(raw,output,patch)
+
+def section_visible(section,legacy_header,legacy_override='Standard'):
+    # Explicit settings are authoritative. Old per-position heading flags
+    # are respected only while the new setting follows the screen standard.
+    if section in ('on','off'):return section=='on'
+    if legacy_override in ('Ein','Aus'):return legacy_override=='Ein'
+    return bool(legacy_header)
+
 def _visible(mode,index,count):
     return mode=='always' or (mode=='first' and index==0) or (mode=='last' and index==count-1)
 
@@ -143,8 +162,7 @@ def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legac
     """
     patch=effective_patch(cfg,row,output)
     style=resolve_song_style(cfg,row,output)
-    section=legacy_header if style['section']=='inherit' else style['section']=='on'
-    if legacy_override in ('Ein','Aus'):section=legacy_override=='Ein'
+    section=section_visible(style['section'],legacy_header,legacy_override)
     heading=[]
     if _visible(style['title'],index,len(slides)):
         title=song_title(row)

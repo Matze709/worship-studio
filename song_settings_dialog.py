@@ -4,7 +4,7 @@ from tkinter import ttk, colorchooser, font as tkfont
 import math
 import re
 from song_settings import (song_settings, resolve_song_style, style_diff, set_scope,
-                           song_payload)
+                           song_payload,scope_patch,set_section_scope,section_visible)
 from slide_layout import output_preview_rects, draw_text_region
 from output_layouts import draw_clock
 
@@ -56,7 +56,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     ttk.Label(navigation,textvariable=position).pack(side='left',padx=8)
     ttk.Button(navigation,text='›',width=4,command=lambda:move(1)).pack(side='left')
     ttk.Label(navigation,text=('Beispielinhalt' if sample_row is DEMO_ROW else 'Liedinhalt')+' · keine Live-Ausgabe',style='DialogMuted.TLabel').pack(side='right')
-    ttk.Label(left,text='Die Überschrift-Schnellwahl im Ablauf (Ein / Aus) überschreibt die Abschnittsbezeichnung. Bei Standard gilt die Lied-Einstellung. Beamer und Stage können getrennte Werte erhalten.',style='DialogMuted.TLabel',wraplength=450,justify='left').pack(anchor='w',pady=(10,0))
+    ttk.Label(left,text='Überschriften direkt pro Ausgabe einstellen. Die laufende Live-Ausgabe bleibt unverändert.',style='DialogMuted.TLabel',wraplength=450,justify='left').pack(anchor='w',pady=(10,0))
 
     tabs=ttk.Notebook(right);tabs.pack(fill='both',expand=True)
     def scroll_tab(name):
@@ -103,10 +103,26 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         ttk.Button(controls,textvariable=display,command=pick).pack(side='left',fill='x',expand=True)
         if design:
             ttk.Button(controls,text='Design',command=lambda:v.set('')).pack(side='left',padx=(4,0))
+    # Headings are an independent group for every output, regardless of
+    # the scope chosen for the remaining typography settings.
+    heading_frame=ttk.LabelFrame(sty,text='Überschrift (Vers / Refrain)',padding=(8,4))
+    heading_frame.grid(row=slot(sty),column=0,columnspan=2,sticky='ew',pady=(0,8))
+    heading_frame.columnconfigure(1,weight=1)
+    heading_choices={'Standard übernehmen':None,'Bildschirmstandard':'inherit','Ein':'on','Aus':'off'}
+    heading_vars={};heading_status={}
+    for number,(output,label) in enumerate([(None,'Alle Ausgaben (Standard)')]+[(p['id'],p['name']) for p in profiles]):
+        variable=tk.StringVar(master=w);heading_vars[output]=variable
+        ttk.Label(heading_frame,text=label,wraplength=125).grid(row=number,column=0,sticky='w',pady=3,padx=(0,6))
+        control=ttk.Combobox(heading_frame,textvariable=variable,values=list(heading_choices),state='readonly',width=19)
+        control.grid(row=number,column=1,sticky='ew',pady=3)
+        control.bind('<<ComboboxSelected>>',lambda event,n=output:change_heading(n))
+        if output is not None:
+            status=tk.StringVar(master=w);heading_status[output]=status
+            ttk.Label(heading_frame,textvariable=status,style='DialogMuted.TLabel',width=4).grid(row=number,column=2,padx=(6,0))
+    hint(sty,'Ein/Aus gilt für die gewählte Ausgabe. „Standard übernehmen“ verwendet die übergeordnete Einstellung; rechts steht, ob die Überschrift tatsächlich sichtbar ist.')
     color(sty,'text_color','Liedtextfarbe',design=True)
     color(sty,'next.color','Vorschautextfarbe (nächste Folie)')
     choice(sty,'title','Liedtitel anzeigen',{'Nie':'never','Erste Folie':'first','Jede Folie':'always'})
-    choice(sty,'section','Vers / Refrain anzeigen',{'Bildschirmstandard':'inherit','Ein':'on','Aus':'off'})
     font_options={'Standard (Design)':''}
     current_font=app.font.get();families={name for name in tkfont.families(root=w) if name and not name.startswith('@')}
     families.add(current_font)
@@ -164,8 +180,35 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     def inherited(output):
         cfg,item=sources(set_scope(draft[0],output,{}))
         return resolve_song_style(cfg,item,output)
-    def edited_settings():return set_scope(draft[0],current[0],style_diff(read_fields(),inherited(current[0])))
+    def edited_settings():
+        patch=style_diff(read_fields(),inherited(current[0]))
+        # Heading controls edit the draft directly, not the current style
+        # form scope. Keep their explicit values, including equal-to-parent.
+        previous=scope_patch(draft[0],current[0])
+        if 'section' in previous:patch['section']=previous['section']
+        return set_scope(draft[0],current[0],patch)
     def store_scope():draft[0]=edited_settings()
+    def legacy_heading(output):
+        header=app.headers.get(output)
+        default=header.get() if header is not None else output=='Stage'
+        return default,row.get('heading','Standard') if row is not None else 'Standard'
+    def load_heading_controls():
+        cfg,item=sources(draft[0])
+        for output,variable in heading_vars.items():
+            value=scope_patch(draft[0],output).get('section')
+            variable.set(next(label for label,setting in heading_choices.items() if setting==value))
+            if output is not None:
+                default,override=legacy_heading(output)
+                visible=section_visible(resolve_song_style(cfg,item,output)['section'],default,override)
+                heading_status[output].set('Ein' if visible else 'Aus')
+    def change_heading(output):
+        value=heading_choices[heading_vars[output].get()]
+        try:store_scope()
+        except (ValueError,tk.TclError) as exc:
+            load_heading_controls();error.set(str(exc));return
+        draft[0]=set_section_scope(draft[0],output,value)
+        if output is not None:preview_name.set(next(p['name'] for p in profiles if p['id']==output))
+        load_scope(current[0])
     def load_scope(output):
         loading[0]=True;current[0]=output
         cfg,item=sources(draft[0]);values=resolve_song_style(cfg,item,output)
@@ -182,7 +225,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
                 value=next((label for label,v in options.items() if v==value),next(iter(options)))
             elif key in ('next.x','next.y'):value=value*100
             var.set(value)
-        loading[0]=False;error.set('');paint()
+        load_heading_controls();loading[0]=False;error.set('');paint()
     def paint(event=None):
         if loading[0] or not w.winfo_exists():return
         try:settings=edited_settings()
@@ -191,9 +234,8 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         output=ids[preview_name.get()]
         cfg,item=sources(settings);item={**sample_row,**({'song_settings':item.get('song_settings',{})} if row is not None else {})}
         i=sample_index[0];head,body=sample_slides[i]
-        header=app.headers.get(output);default=header.get() if header is not None else output=='Stage'
+        default,override=legacy_heading(output)
         bg,fg=app.colors() if row is not None else (app.bg.get(),app.fg.get())
-        override=app.override.get() if row is not None else 'Standard'
         payload=song_payload(cfg,item,sample_slides,i,head,body,bg,fg,output,default,override,app.font.get(),app.size.get())
         _,rect=output_preview_rects(canvas.winfo_width(),canvas.winfo_height(),app.output_format_size(output));x,y,cw,ch=rect
         if cw<10 or ch<10:return

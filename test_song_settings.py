@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from song_settings import (song_patch, song_settings, resolve_song_style, set_scope,
                            song_payload, without_next_slide, style_diff, multiple_song_styles, song_line_warnings,
-                           overlay_text_color)
+                           overlay_text_color,set_section_scope,scope_patch)
 from output_layouts import next_slide_text
 from output_profiles import load_outputs
 from app import App
@@ -65,13 +65,65 @@ class SongSettingsTests(unittest.TestCase):
         cfg={'song_settings':{'global':{'title':'first','section':'on','header_size':30,'credits':'last','credit_size':18}}}
         self.assertEqual(payload(cfg)[0],'Liedtitel · Vers 1')
         self.assertEqual(payload(cfg,i=1)[0],'Refrain')
-        self.assertEqual(payload(cfg,override='Aus')[0],'Liedtitel')
+        self.assertEqual(payload(cfg,override='Aus')[0],'Liedtitel · Vers 1') # explicit settings beat legacy heading flags
         self.assertNotIn('credit_text',payload(cfg)[-1]['song_style'])
         final=payload(cfg,i=2)[-1]
         self.assertIn('CCLI: 1234',final['song_style']['credit_text'])
         self.assertIn('Text: Autor',final['song_style']['credit_text'])
         self.assertEqual(next_slide_text(final),'')
         self.assertEqual(final['song_style']['credit_size'],18)
+
+    def test_independent_explicit_headings_and_legacy_fallback(self):
+        raw={'global':{'size':62},'outputs':{'Stage':{'next':{'enabled':True}}}}
+        raw=set_section_scope(raw,'Beamer','on')
+        raw=set_section_scope(raw,'Stage','off')
+        self.assertEqual(scope_patch(raw,'Stage'),{'next':{'enabled':True},'section':'off'})
+        cfg={'song_settings':raw}
+        # Older imported plans may still carry an explicit heading flag.
+        for legacy in ('Ein','Aus','Standard'):
+            self.assertEqual(payload(cfg,n='Beamer',override=legacy)[0],'Vers 1')
+            self.assertEqual(payload(cfg,n='Stage',override=legacy)[0],'')
+        raw=set_section_scope(raw,None,'on')
+        self.assertEqual(payload({'song_settings':raw},n='Stage')[0],'')
+        self.assertEqual(payload({'song_settings':raw},n='Zusatz')[0],'Vers 1')
+        raw=set_section_scope(raw,'Stage',None)
+        self.assertEqual(payload({'song_settings':raw},n='Stage',override='Aus')[0],'Vers 1')
+        self.assertEqual(scope_patch(raw,'Stage'),{'next':{'enabled':True}})
+        raw=set_section_scope(raw,None,None)
+        self.assertEqual(payload({'song_settings':raw},n='Stage',override='Aus')[0],'')
+        self.assertEqual(payload({'song_settings':raw},n='Stage')[0],'Vers 1')
+        # Per-song changes remain independent and override app-wide settings.
+        row=copy.deepcopy(ROW)
+        row['song_settings']=set_section_scope({},'Beamer','off')
+        self.assertEqual(payload(cfg,row,n='Beamer',override='Ein')[0],'')
+        self.assertEqual(payload(cfg,row,n='Stage')[0],'')
+        self.assertEqual(raw['global']['size'],62)
+
+    def test_heading_selection_drives_real_live_and_preview_routing(self):
+        from test_song_routing_integration import SongRoutingTests
+        app=SongRoutingTests().make_app()
+        app.output_profiles=load_outputs({});app.targets={p['id']:Mock() for p in app.output_profiles}
+        app.cfg['song_settings']={'outputs':{'Beamer':{'section':'on'},'Stage':{'section':'off'}}}
+        row=copy.deepcopy(ROW);app.rows=[row];app.idx.return_value=0
+        app.parts.curselection.return_value=(0,);app.monitor_output='Beamer'
+        app.colors.return_value=('#000000','#FFFFFF');app.row_outputs.return_value=['Beamer','Stage']
+        app.override.get.return_value='Aus'
+        views={n:Mock() for n in ('Beamer','Stage')}
+        def display(key,primary,others,paint):
+            for n in views:paint(views[n],n)
+        app.show_monitor_choices.side_effect=display
+        App.preview_slide(app)
+        App.go_song(app,row,*app.slides[0],0,['Beamer','Stage'],'#000000','#FFFFFF')
+        for n,expected in [('Beamer','Vers 1'),('Stage','')]:
+            self.assertEqual(views[n].text_slide.call_args.args[0],expected)
+            self.assertEqual(app.windows[n][1].text_slide.call_args.args[0],expected)
+        app.cfg['song_settings']={'outputs':{'Beamer':{'section':'off'},'Stage':{'section':'on'}}}
+        app.override.get.return_value='Ein';app.parts.curselection.return_value=(1,)
+        App.preview_slide(app)
+        App.go_song(app,row,*app.slides[1],1,['Beamer','Stage'],'#000000','#FFFFFF')
+        for n,expected in [('Beamer',''),('Stage','Vers 2')]:
+            self.assertEqual(views[n].text_slide.call_args.args[0],expected)
+            self.assertEqual(app.windows[n][1].text_slide.call_args.args[0],expected)
 
     def test_next_slide_per_output_and_combination_without_next(self):
         cfg={'song_settings':{'global':{'weight':'bold','next':{'enabled':False}},'outputs':{'Stage':{'next':{'enabled':True,'full_text':True,'size':29}}}}}
@@ -197,16 +249,38 @@ class SongSettingsTests(unittest.TestCase):
                 for child in parent.winfo_children():yield child;yield from walk(child)
             def button(w,label):return next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')==label)
             def combo(w,option):return next(x for x in walk(w) if isinstance(x,ttk.Combobox) and option in x.cget('values'))
+            def header_choice(w,label):
+                box=next(x for x in walk(w) if isinstance(x,ttk.LabelFrame) and x.cget('text')=='Überschrift (Vers / Refrain)')
+                item=next(x for x in box.winfo_children() if isinstance(x,ttk.Label) and x.cget('text')==label)
+                return next(x for x in box.grid_slaves(row=item.grid_info()['row'],column=1) if isinstance(x,ttk.Combobox))
+            def set_header(w,label,value):
+                control=header_choice(w,label);control.set(value)
+                control.event_generate('<<ComboboxSelected>>');root.update()
             open_song_settings_dialog(a);w=windows[-1];root.update()
             title=combo(w,'Jede Folie');title.set('Jede Folie');root.update()
             scope=combo(w,'Ausgabe: Stage');scope.set('Ausgabe: Stage');scope.event_generate('<<ComboboxSelected>>');root.update()
-            section=combo(w,'Bildschirmstandard');section.set('Aus');root.update()
+            def preview_has_section():
+                surface=next(x for x in walk(w) if isinstance(x,tk.Canvas))
+                return any('VERS 1' in surface.itemcget(i,'text') for i in surface.find_all() if surface.type(i)=='text')
+            set_header(w,'Stage','Aus')
+            self.assertFalse(preview_has_section())
+            set_header(w,'Beamer','Ein')
+            self.assertTrue(preview_has_section())
             button(w,'Speichern').invoke();root.update()
             result=a.save_song_settings.call_args.args[0]
-            self.assertEqual(result,{'global':{'title':'always'},'outputs':{'Stage':{'section':'off'}}})
+            self.assertEqual(result,{'global':{'title':'always'},'outputs':{'Stage':{'section':'off'},'Beamer':{'section':'on'}}})
+            a.cfg={'song_settings':result}
             open_song_settings_dialog(a);w=windows[-1];root.update()
-            combo(w,'Jede Folie').set('Erste Folie');button(w,'Abbrechen').invoke();root.update()
-            self.assertEqual(a.save_song_settings.call_count,1)
+            self.assertEqual(header_choice(w,'Stage').get(),'Aus')
+            self.assertEqual(header_choice(w,'Beamer').get(),'Ein')
+            set_header(w,'Alle Ausgaben (Standard)','Ein')
+            set_header(w,'Stage','Standard übernehmen')
+            button(w,'Speichern').invoke();root.update()
+            self.assertEqual(a.save_song_settings.call_args.args[0],{'global':{'title':'always','section':'on'},'outputs':{'Beamer':{'section':'on'}}})
+            a.cfg={}
+            open_song_settings_dialog(a);w=windows[-1];root.update()
+            combo(w,'Jede Folie').set('Erste Folie');set_header(w,'Beamer','Aus');button(w,'Abbrechen').invoke();root.update()
+            self.assertEqual(a.save_song_settings.call_count,2)
             open_song_settings_dialog(a);w=windows[-1];root.update()
             def color_button(label):
                 widget=next(x for x in walk(w) if isinstance(x,ttk.Label) and x.cget('text')==label)
