@@ -1,5 +1,6 @@
 """Resolution-independent 16:9 slide layout shared by thumbnails and output."""
 import re
+from collections import OrderedDict
 import tkinter.font as tkfont
 from rich_notes import render_rich
 from importer import normalize_text
@@ -68,7 +69,21 @@ def wrap_lines(text,font,width):
     return lines
 
 def fit_body(canvas,body,family,size,width,height,weight='normal',spacing=1.0,shrink=True):
-    """Measure once at design resolution; no thumbnail-specific reflow."""
+    """Reuse shared design-resolution measurements within this Tk interpreter."""
+    root=canvas._root()
+    if not hasattr(root,'_slide_fit_cache'):root._slide_fit_cache=OrderedDict()
+    cache=root._slide_fit_cache
+    key=(body,family,size,width,height,weight,spacing,shrink,str(root.tk.call('tk','scaling')))
+    if key in cache:
+        cache.move_to_end(key)
+        lines,px,lineheight=cache[key]
+        return list(lines),px,lineheight
+    lines,px,lineheight=_fit_body_uncached(canvas,body,family,size,width,height,weight,spacing,shrink)
+    cache[key]=(tuple(lines),px,lineheight)
+    if len(cache)>512:cache.popitem(last=False)
+    return lines,px,lineheight
+
+def _fit_body_uncached(canvas,body,family,size,width,height,weight,spacing,shrink):
     font=tkfont.Font(root=canvas,family=family,size=-max(7,int(size)),weight=weight)
     sizes=range(max(7,int(size)),6,-1) if shrink else (max(7,int(size)),)
     for px in sizes:

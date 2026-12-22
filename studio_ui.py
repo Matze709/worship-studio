@@ -148,6 +148,9 @@ class SlideSurface(tk.Canvas):
     def clear(self,placeholder=''):
         self.text_slide('',placeholder,'#000000','#a5a5bf','Arial',24,'note')
     def image_slide(self,image):
+        # An inherited static projector image is already on screen. Resize
+        # and Map events still repaint it, and clocks update independently.
+        if self.mode=='image' and self.original is image and not self.camera_image:return
         self.mode='image';self.original=image;self.camera_image=False;self.draw()
     def camera_frame(self,image):
         # A live frame is not a new slide: keep the canvas items (including

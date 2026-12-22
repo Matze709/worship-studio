@@ -1269,7 +1269,8 @@ class App(NativePowerPointUI, StudioUI):
                     view.set_output_clock(None if mode=='none' else self.output_clock_layout(n))
                     try:
                         if path and path not in images:images[path]=self.combo_image({'path':path})
-                        self.paint_song_output(view,mode,images.get(path),self.slide_payload(row,h,t,bg,fg,n,sel[0]),row.get('rich_runs'),preview=True)
+                        payload=self.slide_payload(row,h,t,bg,fg,n,sel[0]) if mode in ('lyrics','both','background') else None
+                        self.paint_song_output(view,mode,images.get(path),payload,row.get('rich_runs'),preview=True)
                     except Exception as exc:
                         view.clear('Vorschau nicht verfügbar');self.status.set(str(exc))
                 self.show_monitor_choices('preview',primary,[n for n in ids if n!=primary],paint)
@@ -1447,9 +1448,24 @@ class App(NativePowerPointUI, StudioUI):
         if self.cam_stop is not None:self.cam_stop.set();self.cam_stop=None
     format_combo_timer=staticmethod(format_timer)
     def combo_image(self,visual):
+        from collections import OrderedDict
         from PIL import Image,ImageOps
-        with Image.open(visual['path']) as im:
+        path=Path(visual['path']).absolute()
+        stat=path.stat()
+        key=(path,stat.st_mtime_ns,stat.st_size,stat.st_ctime_ns)
+        if not hasattr(self,'_static_image_cache'):self._static_image_cache=OrderedDict()
+        cache=self._static_image_cache
+        if key in cache:
+            cache.move_to_end(key);return cache[key]
+        with Image.open(path) as im:
             result=ImageOps.exif_transpose(im).convert('RGB');result.thumbnail((4096,4096))
+        # Share decoded, read-only originals across the projector, preview
+        # and successive song slides. Bound memory, and invalidate edited files.
+        for old in list(cache):
+            if old[0]==path:del cache[old]
+        cache[key]=result
+        while len(cache)>1 and (len(cache)>8 or sum(im.width*im.height*3 for im in cache.values())>64*1024*1024):
+            cache.popitem(last=False)
         return result
     def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None,index=0):
         from song_settings import without_next_slide
@@ -1541,14 +1557,16 @@ class App(NativePowerPointUI, StudioUI):
         except Exception as e:
             self.status.set('Bildregie / Ausgabe: '+str(e));return
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
-        for w,_ in prepared.values():w.update_idletasks()
+        # Map/Configure repaint new surfaces. Do not drain queued thumbnail
+        # work before painting existing live outputs.
         for n in self.targets:
             if n not in prepared:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
                 continue
             _,v=prepared[n]
             mode,path=specs[n]
-            self.paint_song_output(v,mode,images.get(path),self.slide_payload(row,head,body,bg,fg,n,index),row.get('rich_runs'))
+            payload=self.slide_payload(row,head,body,bg,fg,n,index) if mode in ('lyrics','both','background') else None
+            self.paint_song_output(v,mode,images.get(path),payload,row.get('rich_runs'))
         self.song_live_ids=list(active)
         monitors={n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()}
         self.sync_song_live_monitors(monitors,active)
@@ -1712,13 +1730,22 @@ class App(NativePowerPointUI, StudioUI):
         if getattr(self,'native_session',None) is not None:return self.native_submit('next')
         if getattr(self,'native_held_row',None) is not None:return
         sel=self.parts.curselection()
-        if sel and sel[0]+1<len(self.slides):self.parts.selection_clear(0,'end');self.parts.selection_set(sel[0]+1);self.parts.see(sel[0]+1);self.preview_slide();self.go()
+        if sel and sel[0]+1<len(self.slides):self.step_live(sel[0]+1)
     def previous(self):
         if getattr(self,'native_session',None) is not None:return self.native_submit('previous')
         if getattr(self,'native_held_row',None) is not None:return
         sel=self.parts.curselection()
         if sel and sel[0]>0:
-            index=sel[0]-1;self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index);self.preview_slide();self.go()
+            self.step_live(sel[0]-1)
+    def step_live(self,index):
+        self.parts.selection_clear(0,'end');self.parts.selection_set(index);self.parts.see(index)
+        self.go()
+        # Only the newest selection needs a preview during rapid stepping.
+        if getattr(self,'_live_preview_job',None) is None:
+            def refresh():
+                self._live_preview_job=None
+                if not self.close_pending:self.preview_slide()
+            self._live_preview_job=self.r.after_idle(refresh)
     def black(self):
         if not self.stop_native(self.black):return
         self.native_held_row=None
@@ -2329,8 +2356,8 @@ class App(NativePowerPointUI, StudioUI):
         if hasattr(self,'global_presenter'):cleanup(self.global_presenter.stop)
         for action in (self.stop_media,self.stop_camera,self.stop_speech_bible,self.stop_timer):
             cleanup(action)
-        for name in ('display_watch_job','countdown_preview_job','reopen_job'):
-            job=getattr(self,name,None)
+        for name in ('display_watch_job','countdown_preview_job','reopen_job','_live_preview_job'):
+            job=vars(self).get(name)
             if job is not None:
                 cleanup(lambda:self.r.after_cancel(job));setattr(self,name,None)
         for job in self.startup_jobs:cleanup(lambda:self.r.after_cancel(job))

@@ -65,6 +65,7 @@ class SlideBrowser(tk.Frame):
         self.mode='grid'
         self.target=175
         self.pending=None
+        self.full_dirty=True;self.tile_markers={}
         self.live_row=None
         self.live_index=None
         self.photo=None
@@ -111,10 +112,10 @@ class SlideBrowser(tk.Frame):
     def insert(self,*a):
         self.native.insert(*a);self.schedule()
     def selection_set(self,*a):
-        self.native.selection_set(*a);self.schedule()
+        self.native.selection_set(*a);self.schedule(markers_only=True)
         if self.curselection():self.see(self.curselection()[0])
     def selection_clear(self,*a):
-        self.native.selection_clear(*a);self.schedule()
+        self.native.selection_clear(*a);self.schedule(markers_only=True)
     def curselection(self):
         return self.native.curselection()
     def directed_row(self):
@@ -136,22 +137,26 @@ class SlideBrowser(tk.Frame):
         active=row is not None and index is not None
         self.app.live_frame.configure(bg=self.p['red'] if active else self.p['edge'])
         self.app.live_status_label.configure(fg=self.p['red'] if active else self.p['muted'])
-        self.schedule()
-    def schedule(self):
+        self.schedule(markers_only=True)
+    def schedule(self,markers_only=False):
+        if not markers_only:self.full_dirty=True
         if self.pending is None:self.pending=self.after_idle(self.run_scheduled_render)
     def run_scheduled_render(self):
         self.pending=None
-        self.render()
+        if self.full_dirty:self.render()
+        else:self.refresh_markers()
     def cancel_render(self,event=None):
         if self.pending is not None:
             self.after_cancel(self.pending);self.pending=None
     def _notify(self,e=None):
         self.event_generate('<<ListboxSelect>>')
-        self.schedule()
+        self.schedule(markers_only=True)
     def _select(self,i):
         if not 0<=i<self.native.size():return False
-        self.native.selection_clear(0,'end');self.native.selection_set(i)
-        self.see(i);self._notify();return True
+        if self.curselection()!=(i,):
+            self.native.selection_clear(0,'end');self.native.selection_set(i)
+            self.see(i);self._notify()
+        return True
     def _at(self,e):
         tags=self.canvas.gettags('current')
         for tag in tags:
@@ -227,15 +232,38 @@ class SlideBrowser(tk.Frame):
                 payload=self.app.slide_payload(row,h,t,bg,fg,n,i)
                 if mode in ('both','background'):payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
                 self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode not in ('both','background'),tags=(tag,)))
-    def render(self):
-        # A direct render also consumes any previously queued redraw.
-        self.cancel_render()
+    def refresh_native_markers(self,current):
         p=self.p
-        rowidx=self.app.idx()
-        current=self.app.rows[rowidx] if rowidx is not None else None
         for i in range(self.native.size()):
             live=current is not None and current is self.live_row and i==self.live_index
             self.native.itemconfigure(i,background=p['danger'] if live else p['well'],foreground=p['red'] if live else p['ink'],selectbackground=p['red'] if live else p['active'],selectforeground=p['white'])
+    def refresh_markers(self):
+        rowidx=self.app.idx()
+        row=self.app.rows[rowidx] if rowidx is not None else None
+        self.refresh_native_markers(row)
+        if self.mode!='grid':return
+        selected=self.curselection()
+        p=self.p;c=self.canvas
+        for i,(background,x,y,tile,bottom,row_bottom,label,bar,tag,was_selected,was_live) in self.tile_markers.items():
+            sel=bool(selected and selected[0]==i)
+            live=row is not None and row is self.live_row and i==self.live_index
+            if (sel,live)==(was_selected,was_live):continue
+            c.itemconfigure(background,fill=p['danger'] if live else p['selected'] if sel else p['well'],
+                outline=p['red'] if live else p['accent'] if sel else p['edge'],width=3 if live else 2 if sel else 1)
+            if live!=was_live:
+                for item in c.find_withtag(tag):
+                    if any(t in c.gettags(item) for t in ('section-bar','section-label','live-badge','live-badge-text')):
+                        c.delete(item)
+                draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,self.label_font,tag)
+            self.tile_markers[i]=(background,x,y,tile,bottom,row_bottom,label,bar,tag,sel,live)
+    def render(self):
+        # A direct render also consumes any previously queued redraw.
+        self.cancel_render()
+        self.full_dirty=False;self.tile_markers={}
+        p=self.p
+        rowidx=self.app.idx()
+        current=self.app.rows[rowidx] if rowidx is not None else None
+        self.refresh_native_markers(current)
         if self.mode!='grid':return
         c=self.canvas;c.delete('all')
         width=c.winfo_width()
@@ -293,7 +321,7 @@ class SlideBrowser(tk.Frame):
             tag='slide-'+str(i);live=row is not None and row is self.live_row and i==self.live_index
             sel=bool(selected and selected[0]==i)
             outline=p['red'] if live else p['accent'] if sel else p['edge']
-            rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
+            background=rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
             if directed:
                 self.draw_direction_tile(row,i,h,t,bg,fg,x,y,tile,rh,tag)
             else:
@@ -356,3 +384,4 @@ class SlideBrowser(tk.Frame):
             bar=section_color(h,self.app.cfg.get('section_colors',{}))
             label=f'{i+1:02d}  {h or "Folie"}'
             draw_slide_footer(c,x,y,tile,bottom,y+rh,label,bar,live,p,self.label_font,tag)
+            self.tile_markers[i]=(background,x,y,tile,bottom,y+rh,label,bar,tag,sel,live)

@@ -1,3 +1,9 @@
+## Unveröffentlicht – schnellerer Folienwechsel bei getrennter Bild-/Liedausgabe
+
+- Statische Bilder werden zwischen Beamer, Vorschau und Liedfolien wiederverwendet; Änderungen an der Bilddatei invalidieren den begrenzten Cache. Ein unverändertes Beamerbild bleibt stehen.
+- Liedtext wird nur für Ausgaben berechnet, die ihn anzeigen. Schriftmessungen werden innerhalb derselben Tk-Instanz wiederverwendet. Live-Ausgaben werden vor der Vorschau aktualisiert; bei Folienwechseln werden nur Auswahl- und Live-Markierungen statt sämtlicher Folienkacheln gezeichnet.
+- Regressionstests für Bildcache, getrennte Ausgaben, Schriftmessung, Live-Priorität und Kachelmarkierungen; Windows-GUI-Test über GitHub Actions, ohne Installer. Reale Latenz am Windows-Mehrmonitorplatz noch nicht gemessen.
+
 ## Version 0.17.35 (macOS arm64 / Windows x64 Preview) – umgebrochene SongBeamer-Dateipfade
 
 - Mehrzeilige Delphi-Strings mit `+` und Zeichenkodes wie `#252` korrekt zusammensetzen, selbst wenn `.sng` über zwei Zeilen verteilt ist. Kurze Bildpfade und bisherige einzeilige Angaben bleiben kompatibel.

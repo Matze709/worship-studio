@@ -1,9 +1,9 @@
 name: Worship Studio – Windows Tests (kein Installer)
-run-name: "Worship Studio – Windows-Regression (Ablaufpakete und bestehende Funktionen)"
+run-name: "Worship Studio – Windows-Regression (Bildregie, Ablaufpakete und bestehende Funktionen)"
 on:
   push:
     branches: [feature/license-management, feature/song-settings, release/0.17.16-macos]
-    paths: ['.github/workflows/windows-tests.yml', 'plan_transfer.py', 'test_plan_transfer.py']
+    paths: ['.github/workflows/windows-tests.yml', 'plan_transfer.py', 'test_plan_transfer.py', 'test_live_performance.py']
   workflow_dispatch:
 permissions:
   contents: read
