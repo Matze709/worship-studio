@@ -10,7 +10,8 @@ from tkinter import ttk,messagebox as mb
 from bible_import import installed_versions
 from bible_speech import ReferenceDetector,confirmed_reference
 from speech_runtime import (AudioDevice,SpeechSession,SpeechCancelled,audio_devices,
-                            model_directory,model_ready,download_model,MODEL_REPO,MODEL_LIMIT)
+                            model_directory,model_ready,download_model,MODEL_REPO,MODEL_LIMIT,
+                            audio_input_preference,audio_input_choice,audio_input_record)
 
 
 def use_suggestion(app,reference,version,live=False):
@@ -134,10 +135,11 @@ class SpeechBibleDialog:
         self.device_box.grid(row=0,column=1,sticky='ew',pady=3)
         self.refresh_button=ttk.Button(settings,text='Aktualisieren',command=self.scan_devices)
         self.refresh_button.grid(row=0,column=2,padx=(6,0))
-        self.device_box.bind('<<ComboboxSelected>>',lambda e:self.update_channels())
+        self.device_box.bind('<<ComboboxSelected>>',lambda e:(self.update_channels(),self.remember_audio_input()))
         ttk.Label(settings,text='Eingangskanal').grid(row=1,column=0,sticky='w',pady=3)
         self.channel_box=ttk.Combobox(settings,textvariable=self.channel,values=['1'],state='readonly',width=8)
         self.channel_box.grid(row=1,column=1,sticky='w')
+        self.channel_box.bind('<<ComboboxSelected>>',lambda e:self.remember_audio_input())
         ttk.Label(settings,textvariable=self.model_status,style='DialogMuted.TLabel',wraplength=390).grid(row=2,column=0,columnspan=2,sticky='w',pady=(5,3))
         self.download_button=ttk.Button(settings,text='Modell herunterladen …',command=self.install_model)
         self.download_button.grid(row=2,column=2,sticky='e')
@@ -225,6 +227,22 @@ class SpeechBibleDialog:
         if not self.channel.get().isdigit() or not 1<=int(self.channel.get())<=channels:self.channel.set('1')
         self.update_controls()
 
+    def remember_audio_input(self):
+        index=self.device_box.current()
+        if not 0<=index<len(self.devices):return
+        cfg=self.app.cfg
+        if not isinstance(cfg,dict):return
+        mode='lyrics' if self.lyrics else 'bible'
+        saved=audio_input_record(self.devices[index],self.channel.get())
+        if saved==audio_input_preference(cfg,mode):return
+        old=cfg.get('speech_inputs')
+        cfg['speech_inputs']={**(old if isinstance(old,dict) else {}),mode:saved}
+        try:self.app.prefs()
+        except Exception as exc:
+            if old is None:cfg.pop('speech_inputs',None)
+            else:cfg['speech_inputs']=old
+            self.status.set('Audioquelle gewählt, aber nicht gespeichert: '+str(exc))
+
     def install_model(self):
         if self.closed or self.busy() or model_ready(self.path):return
         if not mb.askyesno('Sprachmodell herunterladen?',
@@ -250,6 +268,7 @@ class SpeechBibleDialog:
         if self.closed or self.busy() or not model_ready(self.path):return
         i=self.device_box.current()
         if not 0<=i<len(self.devices):return
+        self.remember_audio_input()
         self.recent_sentences=[];self.latest_reference=''
         self.session_error=False;self.set_transcript('');self.level.configure(value=0);self.level_text.set('Warte auf Audio …')
         self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),(type('NoReferences',(),{'detect':lambda self,text: []})() if self.lyrics else ReferenceDetector(self.app.bible_books)))
@@ -347,9 +366,12 @@ class SpeechBibleDialog:
                 kind,value=self.events.get_nowait()
                 if kind=='devices':
                     self.devices,default=value;self.device_box.configure(values=[d.label for d in self.devices])
-                    if self.devices:self.device_box.current(next((i for i,d in enumerate(self.devices) if d.index==default),0))
+                    saved=audio_input_preference(self.app.cfg,'lyrics' if self.lyrics else 'bible')
+                    index,channel,missing=audio_input_choice(self.devices,default,saved)
+                    if index>=0:self.device_box.current(index);self.channel.set(str(channel))
                     else:self.device_box.set('')
-                    self.status.set('Spracherkennung aus' if self.devices else 'Keine Audioquelle gefunden')
+                    self.status.set('Gespeicherte Audioquelle nicht verfügbar · bitte Quelle prüfen' if missing and self.devices else
+                                    'Spracherkennung aus' if self.devices else 'Keine Audioquelle gefunden')
                     self.update_channels()
                 elif kind=='device-error':
                     self.devices=[];self.device_box.configure(values=[]);self.device_box.set('')

@@ -1,5 +1,7 @@
 #define AppName "Worship Studio"
 #define AppVersion "0.17.37"
+; Keep AppId stable. Per-user preferences and libraries are outside {app},
+; in the existing user home .worship-studio directory; never delete them.
 [Setup]
 AppId=WorshipStudio.Prototype
 AppName={#AppName}

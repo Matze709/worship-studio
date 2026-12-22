@@ -72,7 +72,8 @@ class ContextMenuLayoutTests(unittest.TestCase):
             event=SimpleNamespace(type=tk.EventType.ButtonPress,x_root=anchor[0],y_root=anchor[1])
             with patch('editing_tools.menu_work_area',return_value=area):
                 EditingTools.modern_menu(app,event,panel,items,title=row['title'],output_row=row)
-            w=app.context_window;root.update_idletasks()
+            w=app.context_window;root.update()
+            self.assertTrue(w.winfo_ismapped())
             self.assert_inside((w.winfo_rootx(),w.winfo_rooty(),w.winfo_width(),w.winfo_height()),area)
             def walk(parent):
                 for child in parent.winfo_children():

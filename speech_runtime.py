@@ -99,6 +99,25 @@ class AudioDevice:
     def label(self):
         return f'{self.name} · {self.host_name} ({self.index})'
 
+def audio_input_preference(cfg,mode):
+    raw=cfg.get('speech_inputs',{}) if isinstance(cfg,dict) else {}
+    choice=raw.get(mode,{}) if isinstance(raw,dict) else {}
+    return choice if isinstance(choice,dict) else {}
+
+def audio_input_choice(devices,default,saved):
+    """Match the device name and host API, not a renumbered PortAudio index."""
+    matches=[i for i,d in enumerate(devices) if d.name==saved.get('name') and d.host_name==saved.get('host')]
+    if len(matches)==1:index=matches[0]
+    else:index=next((i for i in matches if devices[i].index==saved.get('index')),None)
+    restored=index is not None
+    if not restored:index=next((i for i,d in enumerate(devices) if d.index==default),0 if devices else -1)
+    channel=saved.get('channel',1) if restored else 1
+    if type(channel) is not int or index<0 or not 1<=channel<=devices[index].channels:channel=1
+    return index,channel,bool(saved) and not restored
+
+def audio_input_record(device,channel):
+    return {'name':device.name,'host':device.host_name,'index':device.index,'channel':int(channel)}
+
 def audio_devices():
     import sounddevice as sd
     devices=sd.query_devices()

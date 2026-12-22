@@ -290,7 +290,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         p=self.ui_palette
         self.r.title('Worship Studio 0.17.37')
         sw,sh=self.r.winfo_screenwidth(),self.r.winfo_screenheight()
-        self.r.geometry(f'{min(1480,max(1040,sw-72))}x{min(920,max(660,sh-90))}')
+        layout=self.cfg.get('workspace_layout',{})
+        layout=layout if isinstance(layout,dict) else {}
+        width,height=min(1480,max(1040,sw-72)),min(920,max(660,sh-90))
+        saved=layout.get('size')
+        if isinstance(saved,(list,tuple)) and len(saved)==2 and all(type(v) is int and v>0 for v in saved):
+            # Keep the restored workspace usable if a smaller display is
+            # connected after the update.
+            width=max(1000,min(saved[0],max(1000,sw-32)))
+            height=max(620,min(saved[1],max(620,sh-60)))
+        self.r.geometry(f'{width}x{height}')
         self.r.minsize(1000,620)
         # Native system font, with a consistent type scale across controls.
         try:
@@ -351,11 +360,26 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
         # Resizable workspace, with the content as the main visual focus.
         body=ttk.Panedwindow(root,orient='horizontal');body.grid(row=2,column=0,sticky='nsew')
+        self.workspace_panes=body
         plan=tk.Frame(body,bg=PANEL,padx=14,pady=14)
         work=tk.Frame(body,bg=PANEL,padx=16,pady=14)
         monitor=tk.Frame(body,bg=PANEL,padx=14,pady=14)
         body.add(plan,weight=1);body.add(work,weight=4);body.add(monitor,weight=2)
         plan.configure(width=235);work.configure(width=440);monitor.configure(width=300)
+        restored=[False]
+        def restore_sashes(event=None):
+            if restored[0] or body.winfo_width()<300:return
+            restored[0]=True
+            positions=layout.get('sashes')
+            if isinstance(positions,(list,tuple)) and len(positions)==2 and all(type(v) in (float,int) for v in positions) and .05<positions[0]<positions[1]<.95:
+                span=body.winfo_width()
+                first=max(100,min(round(span*positions[0]),span-200))
+                second=max(first+100,min(round(span*positions[1]),span-100))
+                body.sashpos(0,first);body.sashpos(1,second)
+        body.bind('<Configure>',restore_sashes,add='+')
+        if layout.get('maximized') is True and sys.platform=='win32':
+            try:self.r.state('zoomed')
+            except tk.TclError:pass
         tk.Label(plan,text='Ablauf',bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold')).pack(anchor='w')
         tk.Label(plan,textvariable=self.plan_count,bg=PANEL,fg=MUTED).pack(anchor='w',pady=(3,14))
         drop_hint=tk.Label(plan,text='Zum Sortieren ziehen und ablegen',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9),wraplength=205,justify='left')

@@ -1,3 +1,11 @@
+## Unveröffentlicht – Einstellungen bei Updates erhalten
+
+- Unveränderte versionenunabhängige Benutzerablage: ~/.worship-studio (Windows und macOS), getrennt von den Installationsdateien. Bibliothek, Medien, Ablauf und ChurchTools-Verbindung bleiben dort; Lizenzdatei bleibt am bisherigen Ort.
+- Speichern erhält auch zusätzliche Einstellungsfelder. Primäre Einstellungen und aktuelle Sicherung werden atomar geschrieben; beschädigte Dateien werden bei Wiederherstellung archiviert. Ohne lesbare Sicherung kein stilles Zurücksetzen.
+- Fenstergröße, maximierter Zustand (Windows), Spaltenbreiten und Audioquelle/Eingangskanal je Sprachassistent bleiben erhalten. Fehlende Audiogeräte werden nicht still durch neue gespeicherte Zuordnungen ersetzt; keine automatische Mikrofonaktivierung.
+- Windows-Kontextmenü: eigener Grid-Bereich für die Scrollleiste und erneute Messung nach dem Einblenden; vorheriger Windows-GUI-Test meldete eine nicht sichtbare Scrollleiste.
+- Regression: 324 lokale Tests, 290 bestanden, 34 plattform-/GUI-bedingt übersprungen; erneute Windows-GUI-Prüfung über Actions.
+
 ## Unveröffentlicht – sichtbares Kontextmenü auch am Bildschirmrand
 
 - Rechtsklick im Ablauf und in der Liedbibliothek: Menü innerhalb des nutzbaren Arbeitsbereiches des angeklickten Monitors positionieren (Windows-Taskleiste, macOS Dock/Menüleiste, negative Monitorpositionen).

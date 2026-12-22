@@ -158,7 +158,8 @@ class EditingTools:
             title_entry.bind('<Escape>',lambda e:cancel_title())
         holder=tk.Frame(shell,bg=p['panel']);holder.pack(fill='both',expand=True)
         canvas=tk.Canvas(holder,bg=p['panel'],highlightthickness=0,borderwidth=0)
-        canvas.pack(side='left',fill='both',expand=True)
+        holder.columnconfigure(0,weight=1);holder.rowconfigure(0,weight=1)
+        canvas.grid(row=0,column=0,sticky='nsew')
         frame=tk.Frame(canvas,bg=p['panel'],padx=7,pady=4)
         content_id=canvas.create_window(0,0,window=frame,anchor='nw')
         canvas.bind('<Configure>',lambda e:canvas.itemconfigure(content_id,width=e.width))
@@ -287,8 +288,8 @@ class EditingTools:
             chrome=header.winfo_reqheight()+2
             max_body=max(1,available_height-chrome)
             scroll=full_height>max_body
-            if scroll:bar.pack(side='right',fill='y')
-            else:bar.pack_forget()
+            if scroll:bar.grid(row=0,column=1,sticky='ns')
+            else:bar.grid_remove()
             bar_width=bar.winfo_reqwidth() if scroll else 0
             desired=max(320,frame.winfo_reqwidth()+bar_width,header.winfo_reqwidth())+2
             width=min(available_width,desired)
@@ -301,6 +302,8 @@ class EditingTools:
             return rect
         rect=relayout_menu()
         w.deiconify();w.lift();w.update_idletasks()
+        # Re-measure once the native window is mapped (particularly on Tk/Windows).
+        rect=relayout_menu()
         correct_windows_position(w,rect)
         w.grab_set();w.focus_force();activate(0,False)
         pointer_start[0]=w.winfo_pointerxy()

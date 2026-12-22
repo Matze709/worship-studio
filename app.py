@@ -27,6 +27,7 @@ from image_direction_tools import direction_enabled, direction_content, directio
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
+from settings_store import load_settings,save_settings,SettingsError
 from countdown_layout import countdown_layout, countdown_image
 
 HOME=Path.home()/'.worship-studio'
@@ -173,11 +174,12 @@ class App(NativePowerPointUI, StudioUI):
         if not versions:error.set('Keine Bibelübersetzungen installiert.')
     def __init__(self,r):
         self.r=r; self.close_pending=False; self.display_watch_job=None; HOME.mkdir(exist_ok=True)
+        self.cfg,recovered_settings=load_settings(HOME/'settings.json')
         self.countdown_preview_job=None;self.startup_jobs=[];self.reopen_job=None
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); self.cfg=load_json(HOME/'settings.json',{}); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]
+        self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]
         r.title('Worship Studio 0.17.37 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
@@ -209,6 +211,12 @@ class App(NativePowerPointUI, StudioUI):
         if self.cfg.get('song_folder'):self.queue_startup_job(self.refresh_song_folder)
         self.queue_startup_job(self.open_startup_clock_outputs)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
+        if recovered_settings:
+            try:
+                self.prefs()
+                mb.showwarning('Einstellungen wiederhergestellt','Die letzte gültige Sicherung der Einstellungen wurde wiederhergestellt.',parent=self.r)
+            except OSError as exc:
+                mb.showwarning('Einstellungen aus Sicherung geladen','Die Sicherung wurde geladen, konnte aber noch nicht zurückgespeichert werden: '+str(exc),parent=self.r)
     def queue_startup_job(self,callback):
         def run():
             self.startup_jobs.remove(job)
@@ -233,7 +241,27 @@ class App(NativePowerPointUI, StudioUI):
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
     def autosave(self):atomic(HOME/'autosave.json',self.rows)
     def prefs(self):
-        atomic(HOME/'settings.json',{'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'global_presenter':bool(self.cfg.get('global_presenter',False)),'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        # Keep settings unknown to this release instead of dropping them on
+        # the next save. Runtime Tk variables still supply their current values.
+        snapshot=dict(self.cfg)
+        snapshot.update({'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'global_presenter':bool(self.cfg.get('global_presenter',False)),'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        layout=snapshot.get('workspace_layout',{})
+        layout=dict(layout) if isinstance(layout,dict) else {}
+        if self.r.winfo_ismapped():
+            state=self.r.state()
+            if state in ('normal','zoomed'):
+                layout['maximized']=state=='zoomed'
+                if state=='normal' and self.r.winfo_width()>100 and self.r.winfo_height()>100:
+                    layout['size']=[self.r.winfo_width(),self.r.winfo_height()]
+                pane=getattr(self,'workspace_panes',None)
+                if pane is not None and pane.winfo_width()>300:
+                    try:
+                        positions=[pane.sashpos(i)/pane.winfo_width() for i in (0,1)]
+                        if .05<positions[0]<positions[1]<.95:layout['sashes']=positions
+                    except tk.TclError:pass
+        if layout:snapshot['workspace_layout']=layout
+        save_settings(HOME/'settings.json',snapshot)
+        self.cfg.update(snapshot)
     def idx(self):return self.list.curselection()[0] if self.list.curselection() else None
     def refresh(self,i=None):
         normalize_plan_songs(self.rows)
@@ -2378,6 +2406,10 @@ if __name__=='__main__':
     from license_gate import authorize
     root=tk.Tk();root.withdraw()
     if authorize(root):
-        root.deiconify();App(root);root.mainloop()
+        root.deiconify()
+        try:App(root)
+        except SettingsError as exc:
+            mb.showerror('Einstellungen konnten nicht geladen werden',str(exc),parent=root);root.destroy()
+        else:root.mainloop()
     else:
         root.destroy()
