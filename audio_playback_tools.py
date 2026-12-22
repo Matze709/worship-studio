@@ -111,45 +111,67 @@ class AudioPlaybackTools:
         ttk.Button(box,text='Kombinieren',style='Accent.TButton',command=lambda:self.guarded(save)).pack(anchor='e',pady=8)
         listing.bind('<Double-Button-1>',lambda e:self.guarded(save))
 
+    def sync_audio_selection(self,row):
+        # Preparing a different item must not cut off a running playback.
+        self.audio_selected=row
+        if getattr(self,'audio_session',None) is not None:return
+        track=(row if is_audio(row) else playback_track(row)) if row else None
+        if track is None:
+            self.clear_audio()
+        elif getattr(self,'audio_owner',None) is not row or self.audio_track!=track:
+            self.arm_audio(row,track)
+
     def arm_audio(self,owner,track):
         self.clear_audio()
         self.audio_owner=owner;self.audio_track=copy.deepcopy(track)
         volume,loop=playback_options(track)
         self.audio_volume.set(volume);self.audio_loop.set(loop)
         self.audio_title.set('Playback · '+str(track.get('title','Audio')) if owner.get('kind')=='song' else str(track.get('title','Audio')))
-        self.audio_controls.pack(fill='x',pady=(4,0))
+        self.audio_elapsed.set('00:00');self.audio_meter['value']=0;self.audio_device.set('System-Tonausgabe')
+        self.audio_controls.pack(fill='x',pady=(0,8),before=self.parts)
         self.audio_state('Bereit')
 
     def audio_state(self,message):
         session=getattr(self,'audio_session',None)
         self.audio_status.set(message)
-        self.audio_start_button.configure(state='disabled' if session is not None else 'normal')
-        self.audio_pause_button.configure(state='normal' if session is not None else 'disabled',
-                                          text='Weiter' if session is not None and session.paused else 'Pause')
-        self.audio_stop_button.configure(state='normal' if session is not None else 'disabled')
+        self.audio_start_button.set_enabled(session is None)
+        self.audio_pause_button.set_enabled(session is not None)
+        self.audio_pause_button.set_text('Weiter' if session is not None and session.paused else 'Pause')
+        self.audio_stop_button.set_enabled(session is not None)
+        if session is None or session.paused:self.audio_meter['value']=0
 
     def start_audio(self):
         track=getattr(self,'audio_track',None)
         if not track or getattr(self,'audio_session',None) is not None:return
-        from media_playback import MediaPlayback
+        from audio_output import AudioPlayback
+        if getattr(self,'media_playback',None) is not None:self.stop_media(keep_audio=True)
         session=None
         def finished(error):
             if self.audio_session is not session:return
             self.audio_session=None
             self.audio_state('Fehler: '+str(error) if error else 'Beendet')
             self.status.set('Audiofehler: '+str(error) if error else 'Audiowiedergabe beendet')
+            if not error and getattr(self,'audio_selected',self.audio_owner) is not self.audio_owner:
+                self.sync_audio_selection(self.audio_selected)
         try:
-            session=MediaPlayback(self.r,track,lambda image:None,finished,volume=self.audio_volume.get(),loop=self.audio_loop.get())
+            session=AudioPlayback(self.r,track,finished,progress=self.audio_progress,volume=self.audio_volume.get(),loop=self.audio_loop.get())
             self.audio_session=session
             session.start()
-            self.audio_state('Wird abgespielt')
-            self.status.set('Audio läuft: '+str(track.get('title','Audio')))
+            self.audio_state('Audiogerät wird geöffnet …')
         except Exception as exc:
             self.audio_session=None
             if session is not None:
                 try:session.close()
                 except Exception:pass
             self.audio_state('Fehler: '+str(exc));self.status.set('Audiofehler: '+str(exc))
+
+    def audio_progress(self,session):
+        if self.audio_session is not session:return
+        seconds=int(session.position)
+        self.audio_elapsed.set(f'{seconds//60:02d}:{seconds%60:02d}')
+        if session.device:self.audio_device.set('Ausgabe: '+session.device)
+        self.audio_meter['value']=0 if session.paused else min(100,round(session.peak*100))
+        if session.started and not session.paused:self.audio_status.set('Wird abgespielt')
 
     def pause_audio(self):
         session=getattr(self,'audio_session',None)
@@ -161,17 +183,20 @@ class AudioPlaybackTools:
             except Exception as exc:
                 self.stop_audio();self.audio_state('Fehler: '+str(exc));self.status.set('Audiofehler: '+str(exc))
 
-    def stop_audio(self):
+    def stop_audio(self,follow_selection=True):
         session=getattr(self,'audio_session',None)
         self.audio_session=None
         try:
             if session is not None:
                 session.close();self.status.set('Audiowiedergabe gestoppt')
         except Exception as exc:self.status.set('Audiofehler: '+str(exc))
-        if getattr(self,'audio_owner',None) is not None:self.audio_state('Gestoppt')
+        if getattr(self,'audio_owner',None) is not None:
+            self.audio_state('Gestoppt');self.audio_elapsed.set('00:00')
+        if follow_selection and getattr(self,'audio_selected',self.audio_owner) is not self.audio_owner:
+            self.sync_audio_selection(self.audio_selected)
 
     def clear_audio(self):
-        self.stop_audio()
+        self.stop_audio(follow_selection=False)
         self.audio_owner=None;self.audio_track=None
         if hasattr(self,'audio_controls'):self.audio_controls.pack_forget()
 

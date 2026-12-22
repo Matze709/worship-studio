@@ -4,6 +4,8 @@ import unittest
 import wave
 from pathlib import Path
 from unittest.mock import Mock,patch
+from audio_output import AudioPlayback
+import contextlib,threading,time
 from audio_playback_tools import AudioPlaybackTools,associate_playback,detach_playback,playback_track
 from app import App
 from plan_transfer import save_package,load_plan
@@ -21,11 +23,19 @@ def song_row():
 class AudioHarness(AudioPlaybackTools):
     def __init__(self):
         self.r=Scheduler();self.audio_owner=None;self.audio_track=None;self.audio_session=None
-        for key in ('audio_title','audio_status','audio_controls','audio_start_button','audio_pause_button','audio_stop_button','status','live','parts','audio_volume','audio_loop'):
+        for key in ('audio_title','audio_status','audio_device','audio_elapsed','audio_controls','audio_start_button','audio_pause_button','audio_stop_button','status','live','parts','audio_volume','audio_loop'):
             setattr(self,key,Mock())
         self.audio_volume.get.return_value=.7;self.audio_loop.get.return_value=False
-        self.media_playback=None
+        self.media_playback=None;self.audio_meter={}
     stop_media=App.stop_media
+
+class DummyAudio:
+    def __init__(self,root,row,finished,**kw):
+        self.finished=finished;self.paused=False;self.closed=False;self.volume=kw['volume']
+    def start(self):pass
+    def pause(self):self.paused=not self.paused;return self.paused
+    def set_volume(self,value):self.volume=value
+    def close(self):self.closed=True
 
 class AudioPlaybackTests(unittest.TestCase):
     def test_combine_move_replace_detach_and_package(self):
@@ -55,29 +65,27 @@ class AudioPlaybackTests(unittest.TestCase):
     def test_audio_transport_never_changes_visual_output_and_can_restart(self):
         with tempfile.TemporaryDirectory() as d:
             track=audio_file(d);row=song_row();row['playback']=track
-            a=AudioHarness();factory=Mock()
-            factory.return_value.get_frame.return_value=(None,.02)
-            with patch('media_playback.player_factory',return_value=factory):
+            a=AudioHarness();factory=Mock(side_effect=DummyAudio)
+            with patch('audio_output.AudioPlayback',factory):
                 a.arm_audio(row,track);factory.assert_not_called()
                 a.start_audio();first=a.audio_session
                 a.start_audio();self.assertIs(a.audio_session,first);factory.assert_called_once()
                 a.pause_audio();self.assertTrue(first.paused)
                 a.pause_audio();self.assertFalse(first.paused)
-                a.set_audio_volume(.4);factory.return_value.set_volume.assert_called_with(.4)
+                a.set_audio_volume(.4);self.assertEqual(first.volume,.4)
                 a.stop_media(keep_audio=True);self.assertIs(a.audio_session,first)
                 a.stop_audio();self.assertIsNone(a.audio_session);self.assertFalse(a.r.pending)
                 self.assertIs(a.audio_owner,row)
                 a.start_audio();self.assertEqual(factory.call_count,2)
-                factory.return_value.get_frame.return_value=(None,'eof')
-                a.r.step();self.assertIsNone(a.audio_session)
+                a.audio_session.finished(None);self.assertIsNone(a.audio_session)
                 a.audio_status.set.assert_called_with('Beendet')
                 a.stop_media();self.assertIsNone(a.audio_owner)
             a.live.assert_not_called();a.parts.assert_not_called()
 
     def test_standalone_audio_no_output_and_no_restart_when_live_clicked_again(self):
         with tempfile.TemporaryDirectory() as d:
-            track=audio_file(d);a=AudioHarness();factory=Mock()
-            with patch('media_playback.player_factory',return_value=factory):
+            track=audio_file(d);a=AudioHarness();factory=Mock(side_effect=DummyAudio)
+            with patch('audio_output.AudioPlayback',factory):
                 a.go_audio(track);a.go_audio(track)
                 factory.assert_called_once()
                 self.assertIs(a.audio_owner,track)
@@ -118,9 +126,10 @@ class AudioPlaybackTests(unittest.TestCase):
                     row=song_row();track=audio_file(d);row['playback']=track
                     a.live.text_slide('Vers 1','Liedtext','#101820','#FFFFFF','Arial',48,'song','')
                     payload=a.live.payload
-                    factory=Mock();factory.return_value.get_frame.return_value=(None,.02)
-                    with patch('media_playback.player_factory',return_value=factory):
-                        a.arm_audio(row,track)
+                    factory=Mock(side_effect=DummyAudio)
+                    with patch('audio_output.AudioPlayback',factory):
+                        a.rows=[row];a.refresh(0)
+                        self.assertIs(a.audio_owner,row)
                         self.assertEqual(a.audio_controls.winfo_manager(),'pack')
                         a.audio_start_button.invoke()
                         self.assertIsNotNone(a.audio_session)
@@ -141,3 +150,77 @@ class AudioPlaybackTests(unittest.TestCase):
             else:
                 try:root.destroy()
                 except tk.TclError:pass
+
+    def test_selection_prepares_audio_without_start_and_keeps_running_track(self):
+        with tempfile.TemporaryDirectory() as d:
+            first=audio_file(d);second=audio_file(d,'Andere.wav')
+            a=AudioHarness();factory=Mock(side_effect=DummyAudio)
+            with patch('audio_output.AudioPlayback',factory):
+                a.sync_audio_selection(first)
+                factory.assert_not_called();self.assertIs(a.audio_owner,first)
+                a.start_audio();session=a.audio_session
+                a.sync_audio_selection(second)
+                self.assertIs(a.audio_session,session);self.assertIs(a.audio_owner,first)
+                a.stop_audio()
+                self.assertTrue(session.closed);self.assertIs(a.audio_owner,second)
+                factory.assert_called_once()
+
+    def test_pcm_stream_writes_nonzero_samples_and_reports_device(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d);scheduler=Scheduler();finished=Mock();progress=Mock()
+            stream=Mock()
+            @contextlib.contextmanager
+            def backend(path):
+                yield stream,iter([np.full((100,2),.5,dtype='float32')]),1000,'Test-Lautsprecher'
+            session=AudioPlayback(scheduler,track,finished,progress,volume=.6,backend=backend)
+            session.start();session.thread.join(2);scheduler.step()
+            self.assertTrue(session.started)
+            self.assertEqual(session.device,'Test-Lautsprecher')
+            self.assertAlmostEqual(session.position,.1)
+            self.assertAlmostEqual(session.peak,.3,places=5)
+            self.assertEqual(sum(len(c.args[0]) for c in stream.write.call_args_list),100)
+            self.assertTrue(all(np.allclose(c.args[0],.3) for c in stream.write.call_args_list))
+            finished.assert_called_once_with(None)
+
+    def test_missing_device_and_empty_file_are_errors_not_success(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d)
+            @contextlib.contextmanager
+            def failure(path):
+                raise ValueError('Kein Audiogerät verfügbar')
+                yield
+            @contextlib.contextmanager
+            def empty(path):
+                yield Mock(),iter([]),1000,'Test'
+            for backend,message in ((failure,'Kein Audiogerät'),(empty,'keine abspielbaren Samples')):
+                scheduler=Scheduler();finished=Mock()
+                session=AudioPlayback(scheduler,track,finished,backend=backend)
+                session.start();session.thread.join(2);scheduler.step()
+                self.assertIn(message,finished.call_args.args[0])
+                self.assertFalse(session.started)
+
+    def test_real_pyav_decode_to_portaudio_sink(self):
+        import os,numpy as np
+        try:import av
+        except ImportError:
+            if os.environ.get('GITHUB_ACTIONS')=='true':self.fail('PyAV missing from CI')
+            self.skipTest('PyAV not installed')
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d);path=Path(track['path'])
+            samples=(np.sin(np.arange(4000)*2*np.pi*440/8000)*10000).astype('<i2')
+            with wave.open(str(path),'wb') as out:
+                out.setnchannels(1);out.setsampwidth(2);out.setframerate(8000);out.writeframes(samples.tobytes())
+            sink=Mock();sink.__enter__=Mock(return_value=sink);sink.__exit__=Mock(return_value=False)
+            sd=Mock();sd.query_devices.return_value={'default_samplerate':48000,'max_output_channels':2,'name':'USB Audio'}
+            sd.OutputStream.return_value=sink
+            scheduler=Scheduler();finished=Mock()
+            with patch('audio_output.audio_dependencies',return_value=(av,sd,np)):
+                session=AudioPlayback(scheduler,track,finished)
+                session.start();session.thread.join(5);scheduler.step()
+            finished.assert_called_once_with(None)
+            self.assertEqual(session.device,'USB Audio')
+            self.assertGreater(session.position,.45)
+            self.assertGreater(max(float(abs(c.args[0]).max()) for c in sink.write.call_args_list),.1)
+            sd.OutputStream.assert_called_once_with(samplerate=48000,channels=2,dtype='float32',latency='low')

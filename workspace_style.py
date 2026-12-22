@@ -117,12 +117,19 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         line(*(points+points[:2]));oval(8.5,8.5,15.5,15.5)
     elif name=='check':
         rect(4,4,20,21);line(8,12,11,15,17,9)
+    elif name=='play':
+        canvas.create_polygon(*coords((7,4,20,12,7,20)),fill=color,outline='')
+    elif name=='pause':
+        rect(7,4,10,20);rect(14,4,17,20)
+    elif name=='stop':
+        rect(5,5,19,19)
+
 
 class Action(tk.Canvas):
     """Rounded, keyboard-operable toolbar/control button."""
     def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None):
         super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,takefocus=True,height=height,cursor='hand2')
-        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon
+        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon;self.enabled=True
         self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold' if variant=='primary' else 'normal')
         self.configure(width=width or self.f.measure(text)+30+(22 if icon else 0))
         self.bind('<Configure>',lambda e:self.draw())
@@ -132,13 +139,21 @@ class Action(tk.Canvas):
         self.bind('<Return>',self.press);self.bind('<space>',self.press)
     def set_hover(self,b):self.hover=b;self.draw()
     def set_focus(self,b):self.focused=b;self.draw()
+    def set_enabled(self,enabled):
+        self.enabled=bool(enabled);self.configure(cursor='hand2' if self.enabled else 'arrow');self.draw()
+    def set_text(self,text):
+        self.text=text;self.draw()
+    def invoke(self):
+        if self.enabled:return self.command()
     def press(self,e=None):
-        self.focus_set();self.command();return 'break'
+        if self.enabled:self.focus_set();self.invoke()
+        return 'break'
     def draw(self):
         self.delete('all');w=self.winfo_width();h=self.winfo_height()
         if w<4 or h<4:return
         p=self.p
-        if self.variant=='primary':bg=p['active'] if self.hover else p['accent'];fg=p['white']
+        if not self.enabled:bg=p['well'];fg=p['muted']
+        elif self.variant=='primary':bg=p['active'] if self.hover else p['accent'];fg=p['white']
         elif self.variant=='danger':bg=p['danger_hover'] if self.hover else p['danger'];fg=p['red']
         else:bg=p['raised'] if self.hover else p['well'];fg=p['ink']
         rounded(self,2,2,w-2,h-2,9,fill=bg,outline=p['accent'] if self.focused else bg,width=2 if self.focused else 1)

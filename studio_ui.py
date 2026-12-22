@@ -53,8 +53,8 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                     track=playback_track(row)
                     if track is None:raise ValueError('Ungültiges Playback')
                     from media_library import validate_av
-                    from media_playback import player_factory
-                    validate_av(track);player_factory()
+                    from audio_output import audio_dependencies
+                    validate_av(track);audio_dependencies()
             elif kind=='native_presentation':
                 from native_powerpoint import native_slides,powerpoint_available
                 native_slides(row)
@@ -71,7 +71,11 @@ def check_plan(rows, resolve_bible, key, profiles=None):
             elif kind=='media':
                 from media_library import validate_av
                 from media_playback import player_factory
-                validate_av(row);player_factory()
+                validate_av(row)
+                if row.get('media_type')=='audio':
+                    from audio_output import audio_dependencies
+                    audio_dependencies()
+                else:player_factory()
             elif kind not in KINDS: raise ValueError('Unbekannter Programmpunkt')
             from image_direction_tools import direction_active_outputs
             from audio_playback_tools import is_audio
@@ -405,6 +409,33 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
         tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
         Action(h,'Bearbeiten',self.edit_selected,p,height=30).pack(side='left',padx=6)
+        self.audio_controls=tk.Frame(work,bg=WELL,padx=12,pady=10)
+        self.audio_title=tk.StringVar(master=self.r,value='')
+        self.audio_status=tk.StringVar(master=self.r,value='')
+        self.audio_elapsed=tk.StringVar(master=self.r,value='00:00')
+        self.audio_device=tk.StringVar(master=self.r,value='System-Tonausgabe')
+        audio_head=tk.Frame(self.audio_controls,bg=WELL);audio_head.pack(fill='x')
+        tk.Label(audio_head,textvariable=self.audio_title,bg=WELL,fg=INK,font=('TkDefaultFont',11,'bold'),anchor='w',wraplength=390,justify='left').pack(side='left',fill='x',expand=True)
+        tk.Label(audio_head,textvariable=self.audio_elapsed,bg=WELL,fg=MUTED,font=('TkDefaultFont',11,'bold')).pack(side='right')
+        audio_buttons=tk.Frame(self.audio_controls,bg=WELL);audio_buttons.pack(fill='x',pady=(7,5))
+        self.audio_start_button=Action(audio_buttons,'Start',self.start_audio,p,'primary',width=90,height=36,icon='play')
+        self.audio_start_button.pack(side='left')
+        self.audio_pause_button=Action(audio_buttons,'Pause',self.pause_audio,p,width=94,height=36,icon='pause')
+        self.audio_pause_button.pack(side='left',padx=5)
+        self.audio_stop_button=Action(audio_buttons,'Stopp',self.stop_audio,p,'danger',width=91,height=36,icon='stop')
+        self.audio_stop_button.pack(side='left')
+        audio_volume=tk.Frame(self.audio_controls,bg=WELL);audio_volume.pack(fill='x')
+        self.audio_volume=tk.DoubleVar(master=self.r,value=1.0)
+        self.audio_loop=tk.BooleanVar(master=self.r,value=False)
+        tk.Label(audio_volume,text='Lautstärke',bg=WELL,fg=MUTED).pack(side='left')
+        ttk.Scale(audio_volume,from_=0,to=1,variable=self.audio_volume,command=self.set_audio_volume).pack(side='left',fill='x',expand=True,padx=6)
+        ttk.Checkbutton(audio_volume,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='right')
+        audio_level=tk.Frame(self.audio_controls,bg=WELL);audio_level.pack(fill='x',pady=(5,0))
+        tk.Label(audio_level,text='Pegel',bg=WELL,fg=MUTED).pack(side='left')
+        self.audio_meter=ttk.Progressbar(audio_level,maximum=100,mode='determinate')
+        self.audio_meter.pack(side='left',fill='x',expand=True,padx=6)
+        tk.Label(self.audio_controls,textvariable=self.audio_device,bg=WELL,fg=MUTED,anchor='w',wraplength=360,justify='left').pack(fill='x',pady=(3,0))
+        tk.Label(self.audio_controls,textvariable=self.audio_status,bg=WELL,fg=INK,anchor='w',wraplength=360,justify='left').pack(fill='x')
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
         self.parts.bind('<<ListboxSelect>>',self.preview_slide)
         for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
@@ -449,24 +480,6 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Label(volume,text='Lautstärke').pack(side='left')
         self.media_volume=tk.DoubleVar(master=self.r,value=1.0)
         ttk.Scale(volume,from_=0,to=1,variable=self.media_volume,command=self.set_media_volume).pack(side='left',fill='x',expand=True,padx=4)
-        self.audio_controls=ttk.Frame(live_info)
-        self.audio_title=tk.StringVar(master=self.r,value='')
-        self.audio_status=tk.StringVar(master=self.r,value='')
-        ttk.Label(self.audio_controls,textvariable=self.audio_title,wraplength=230).pack(anchor='w')
-        audio_buttons=ttk.Frame(self.audio_controls);audio_buttons.pack(fill='x',pady=(3,0))
-        self.audio_start_button=ttk.Button(audio_buttons,text='Start',command=self.start_audio)
-        self.audio_start_button.pack(side='left')
-        self.audio_pause_button=ttk.Button(audio_buttons,text='Pause',command=self.pause_audio)
-        self.audio_pause_button.pack(side='left',padx=3)
-        self.audio_stop_button=ttk.Button(audio_buttons,text='Stopp',command=self.stop_audio)
-        self.audio_stop_button.pack(side='left')
-        ttk.Label(self.audio_controls,textvariable=self.audio_status,wraplength=230).pack(anchor='w')
-        audio_volume=ttk.Frame(self.audio_controls);audio_volume.pack(fill='x')
-        self.audio_volume=tk.DoubleVar(master=self.r,value=1.0)
-        self.audio_loop=tk.BooleanVar(master=self.r,value=False)
-        ttk.Label(audio_volume,text='Lautstärke').pack(side='left')
-        ttk.Scale(audio_volume,from_=0,to=1,variable=self.audio_volume,command=self.set_audio_volume).pack(side='left',fill='x',expand=True,padx=4)
-        ttk.Checkbutton(audio_volume,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='right')
         self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
         tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',13,'bold')).grid(row=0,column=0,sticky='w',pady=(0,8))
         self.preview_frame=tk.Frame(monitor,bg=PANEL,padx=3,pady=3);self.preview_frame.grid(row=1,column=0,sticky='nsew')

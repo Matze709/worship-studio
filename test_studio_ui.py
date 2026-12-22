@@ -806,7 +806,7 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(int(a.preview_frame.grid_info()['row']),1)
                     self.assertEqual(int(a.live_frame.grid_info()['row']),4)
                     self.assertEqual(int(a.live_status_label.master.grid_info()['row']),5)
-                    self.assertIs(a.audio_controls.master,a.live_status_label.master)
+                    self.assertIs(a.audio_controls.master,a.parts.master)
                     self.assertIs(a.media_controls.master,a.live_status_label.master)
                     for variable,grid_row in ((a.preview_format_text,0),(a.output_summary,2),(a.live_monitor_title,3)):
                         label=next(w for w in monitor.winfo_children() if isinstance(w,tk.Label) and str(w.cget('textvariable'))==str(variable))

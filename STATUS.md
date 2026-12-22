@@ -1,3 +1,10 @@
+## Unveröffentlicht – Audio-Bedienung und direkte Tonausgabe
+
+- Steuerung im mittleren Präsentationsbereich, schon beim Auswählen eines Audios oder eines Liedes mit Playback sichtbar. Abgerundete Start-/Pause-/Stopp-Schaltflächen im Worship-Studio-Stil; Laufzeit, Pegel, Lautstärke, Loop und tatsächlich verwendetes System-Ausgabegerät.
+- Reine Audiodateien werden nicht mehr mit dem Video-Player abgespielt. PyAV dekodiert PCM, PortAudio/sounddevice gibt die Samples über das Standard-Ausgabegerät aus. Geräte-/Decoderfehler werden als Fehler angezeigt; keine scheinbar erfolgreiche Wiedergabe ohne Samples.
+- Audio bleibt bei bloßer Auswahl und Folienwechsel erhalten. Start ist vor dem Live-Schalten möglich; keine Änderung der sichtbaren Folie. Andere Live-Positionen stoppen den Ton weiterhin.
+- Regression: 337 lokale Tests, 300 bestanden, 37 umgebungsbedingt übersprungen; echter PyAV-Decoder mit messbarem PCM-Signal und simuliertem Audio-Gerät über Windows Actions. Physische Tonausgabe am Zielgerät nicht überprüfbar.
+
 ## Version 0.17.38 (macOS arm64 / Windows x64 Preview)
 
 - macOS-Kontextmenü: tatsächliche Position nach Aqua-Map berücksichtigen, Scrollbereich bei Verschiebung unter die Menüleiste begrenzen; GUI-Test benutzt den real nutzbaren Arbeitsbereich.

@@ -180,7 +180,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None
+        self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
         r.title('Worship Studio 0.17.38 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
@@ -846,6 +846,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
                 if previous is not None:self.list.selection_set(previous);self.list.see(previous)
                 return
             editor.select_row(next_row)
+        self.sync_audio_selection(next_row)
         self.direction_monitor_layout('preview',False)
         self.preview_output_id=self.monitor_output
         self.update_preview_clocks()
@@ -1610,7 +1611,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         if track is not None and not keep_audio:self.arm_audio(row,track)
 
     def stop_media(self,keep_audio=False):
-        if not keep_audio and getattr(self,'audio_owner',None) is not None:self.clear_audio()
+        if not keep_audio and getattr(self,'audio_owner',None) is not None:
+            self.clear_audio()
+            if not getattr(self,'close_pending',False) and getattr(self,'audio_selected',None) is not None:self.sync_audio_selection(self.audio_selected)
         session=getattr(self,'media_playback',None)
         self.media_playback=None;self.media_outputs=[]
         if session is not None:
