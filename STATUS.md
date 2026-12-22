@@ -1,3 +1,10 @@
+## Unveröffentlicht – kompakte Folienübersicht bei mehreren Ausgaben
+
+- Eine Liedkachel pro Folie, auch bei unterschiedlicher Schriftgröße, Position, Überschrift oder sonstiger Darstellung je Bildschirm; Beamer bevorzugt, bei ausschließlich Stagemonitor dessen Layout.
+- Bildregie: Vorschauen nur nach tatsächlichem Hauptinhalt gruppieren (Liedtext, Bild, Bild mit Liedtext, Schwarz, keine Ausgabe). Identische Inhalte zusammenfassen, nicht zugewiesene Ausgaben nicht zusätzlich zeichnen. Vererbte Bilder und Rückkehr zum Liedtext pro Folie berücksichtigen.
+- Live-/Ausgabevorschau und tatsächliche Ausgabeformatierung unverändert; die kompakte Darstellung betrifft die mittlere Folienübersicht.
+- Regression: 326 lokale Tests, 291 bestanden, 35 plattform-/GUI-bedingt übersprungen; Windows-GUI-Prüfung über Actions. Vorherige Windows-Regression für die Einstellungspersistenz und Kontextmenüs erfolgreich.
+
 ## Unveröffentlicht – Einstellungen bei Updates erhalten
 
 - Unveränderte versionenunabhängige Benutzerablage: ~/.worship-studio (Windows und macOS), getrennt von den Installationsdateien. Bibliothek, Medien, Ablauf und ChurchTools-Verbindung bleiben dort; Lizenzdatei bleibt am bisherigen Ort.

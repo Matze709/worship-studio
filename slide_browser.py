@@ -31,6 +31,30 @@ def direction_tile_info(row,index,output='Beamer'):
     inherited=bool(image_capable and value and not mapping.get(str(index)))
     return mode,path or (value if image_capable and value in DIRECTION_LABELS else ''),inherited
 
+def song_tile_groups(row,index,profiles,selected,preferred):
+    """Group configured outputs by main slide content, not by formatting.
+
+    Header, next-slide footer, font, positioning and output geometry are
+    intentionally not compared: the grid is a slide browser, not a monitor.
+    Only active/assigned outputs participate in the grouping.
+    """
+    groups={}
+    for profile in profiles:
+        if profile['id'] not in selected:continue
+        mode,path=direction_content(row,index,profile['id'])
+        key=('image+lyrics' if mode in ('both','background') else mode,path)
+        groups.setdefault(key,[]).append(profile)
+    # Choose the usual preview output within each group, when available.
+    return [sorted(group,key=lambda p:p['id']!=preferred) for group in groups.values()]
+
+def song_tile_panel_count(row,slide_count,profiles,selected,preferred):
+    if not direction_enabled(row):return 0
+    return max(1,max((len(song_tile_groups(row,i,profiles,selected,preferred))
+                      for i in range(slide_count)),default=0))
+
+def song_tile_output(row,selected,preferred):
+    return selected[0] if row and row.get('kind')=='song' and selected and preferred not in selected else preferred
+
 def direction_tile_rects(x,y,tile,rh,count=2):
     bottom=y+rh-42
     height=(bottom-y-22*count)/count
@@ -121,12 +145,16 @@ class SlideBrowser(tk.Frame):
     def directed_row(self):
         idx=self.app.idx()
         row=self.app.rows[idx] if idx is not None and 0<=idx<len(self.app.rows) else None
-        from song_settings import multiple_song_styles
-        return row if row and (direction_enabled(row) or multiple_song_styles(self.app.cfg,row,self.app.output_profiles)) else None
+        return row if row and direction_enabled(row) else None
+    def directed_count(self):
+        row=self.directed_row()
+        if row is None:return 0
+        return song_tile_panel_count(row,len(self.app.slides),self.app.output_profiles,
+                                     self.app.row_outputs(row),self.app.monitor_output)
     def see(self,index):
         self.native.see(index)
         if self.mode!='grid':return
-        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target,len(self.app.output_profiles) if self.directed_row() else 0)
+        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target,self.directed_count())
         total=max(1,math.ceil(self.native.size()/cols)*(rh+12)+12)
         top=12+(int(index)//cols)*(rh+12)
         cur=self.canvas.canvasy(0);height=self.canvas.winfo_height()
@@ -170,7 +198,7 @@ class SlideBrowser(tk.Frame):
         i=self._at(e)
         if i is not None and self._select(i):self.app.go()
     def _step(self,d,vertical):
-        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,len(self.app.output_profiles) if self.directed_row() else 0)
+        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,self.directed_count())
         sel=self.curselection()
         if self.native.size():self._select(max(0,min(self.native.size()-1,(sel[0] if sel else 0)+d*(cols if vertical else 1))))
         return 'break'
@@ -188,14 +216,18 @@ class SlideBrowser(tk.Frame):
         if overlay:im=blend_text_background(im,*overlay)
         photo=ImageTk.PhotoImage(im,master=self.canvas);self.tile_photos.append(photo)
         self.canvas.create_image(x+w/2,y+h/2,image=photo,tags=tag)
-    def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag):
+    def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag,count):
         from PIL import Image,ImageOps
         c=self.canvas;p=self.p
         profiles=self.app.output_profiles
         selected=self.app.row_outputs(row)
-        rects=direction_tile_rects(x,y,tile,rh,len(profiles))
-        for profile,rect in zip(profiles,rects):
-            n=profile['id']
+        groups=song_tile_groups(row,i,profiles,selected,self.app.monitor_output)
+        if not groups and profiles:
+            # Preserve a single planning placeholder when no output is assigned.
+            groups=[[next((p for p in profiles if p['id']==self.app.monitor_output),profiles[0])]]
+        rects=direction_tile_rects(x,y,tile,rh,count)
+        for group,rect in zip(groups,rects):
+            profile=group[0];n=profile['id']
             mode,value,inherited=direction_tile_info(row,i,n) if n in selected else ('none','',False)
             name={'black':'Schwarz','lyrics':'Liedtext','none':'Keine Ausgabe'}.get(mode,'')
             if value==NO_IMAGE:
@@ -204,7 +236,7 @@ class SlideBrowser(tk.Frame):
                 try:name=self.app.media_title(Path(value))
                 except Exception:name=Path(value).name
                 if mode in ('both','background'):name+=' + Liedtext'
-            caption=profile['name']+' · '+('wie zuvor · ' if inherited else '')+name
+            caption=' / '.join(p['name'] for p in group)+' · '+('wie zuvor · ' if inherited else '')+name
             rx,ry,rw,rh=rect
             c.create_text(rx+3,ry-10,anchor='w',text=ellipsis(caption,self.meta_font,rw-6),fill=p['ink'],font=self.meta_font,tags=tag)
             rounded(c,rx,ry,rx+rw,ry+rh,6,fill='#07070b',outline='',tags=tag)
@@ -268,7 +300,7 @@ class SlideBrowser(tk.Frame):
         c=self.canvas;c.delete('all')
         width=c.winfo_width()
         if width<45:return
-        directed=len(self.app.output_profiles) if self.directed_row() else 0
+        directed=self.directed_count()
         cols,tile,rh=grid_metrics(width,self.target,directed)
         n=self.native.size()
         height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)
@@ -280,6 +312,7 @@ class SlideBrowser(tk.Frame):
         rowidx=self.app.idx()
         row=self.app.rows[rowidx] if rowidx is not None else None
         bg,fg=self.app.colors()
+        output=song_tile_output(row,self.app.row_outputs(row) if row and row.get('kind')=='song' else [],self.app.monitor_output)
         self.photo=None
         self.rich_fonts=[];self.tile_photos=[]
         if not hasattr(self,'direction_cache'):self.direction_cache={}
@@ -323,7 +356,7 @@ class SlideBrowser(tk.Frame):
             outline=p['red'] if live else p['accent'] if sel else p['edge']
             background=rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
             if directed:
-                self.draw_direction_tile(row,i,h,t,bg,fg,x,y,tile,rh,tag)
+                self.draw_direction_tile(row,i,h,t,bg,fg,x,y,tile,rh,tag,directed)
             else:
                 rounded(c,x+6,y+6,x+tile-6,bottom,8,fill='#07070b',outline='',tags=tag)
             sx,sy,sw,sh=slide_rect(x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
@@ -356,7 +389,7 @@ class SlideBrowser(tk.Frame):
                     if image is None:c.create_text(sx+sw/2,sy+sh/2,text='Hintergrundbild fehlt',fill=p['red'],tags=tag)
                     else:
                         self.draw_tile_image(image,(sx,sy,sw,sh),True,tag)
-                        payload=self.app.slide_payload(row,h,t,bg,fg,self.app.monitor_output,i)
+                        payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
                         payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
                         self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),False,tags=(tag,)))
                 elif row.get('kind')=='combination':
@@ -379,7 +412,7 @@ class SlideBrowser(tk.Frame):
                         c.create_text(vx+vw/2,vy+vh/2,text='Kamera / Bild',fill='#a5a5bf',font=('TkDefaultFont',max(1,int(min(vw,vh)*.045))),width=max(1,vw-8),tags=tag)
                     self.rich_fonts.extend(draw_text_region(c,payload,*text_rect,scale,content.get('rich_runs'),transparency==0,tags=(tag,)))
                 else:
-                    payload=self.app.slide_payload(row,h,t,bg,fg,self.app.monitor_output,i)
+                    payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
                     self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),tags=(tag,)))
             bar=section_color(h,self.app.cfg.get('section_colors',{}))
             label=f'{i+1:02d}  {h or "Folie"}'

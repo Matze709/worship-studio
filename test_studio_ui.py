@@ -647,6 +647,72 @@ class StudioFeatures(unittest.TestCase):
         ]):
             self.assertEqual(direction_tile_info(row,index),expected)
         self.assertEqual(direction_tile_info({'image_direction':{'2':'/a.jpg'}},0),('lyrics','',False))
+    def test_song_tiles_ignore_formatting_and_group_only_distinct_content(self):
+        from slide_browser import song_tile_groups,song_tile_panel_count,song_tile_output
+        from song_settings import multiple_song_styles
+        profiles=[{'id':n,'name':n} for n in ('Stage','Beamer','Foyer')]
+        selected=['Stage','Beamer','Foyer']
+        row={'kind':'song','song_settings':{'outputs':{'Stage':{'size':72,'align':'left'},
+                                                       'Beamer':{'size':36,'align':'center'}}}}
+        self.assertTrue(multiple_song_styles({},row,profiles))
+        self.assertEqual(song_tile_panel_count(row,14,profiles,selected,'Beamer'),0)
+        def ids(i,selection=selected):
+            return [[p['id'] for p in group] for group in song_tile_groups(row,i,profiles,selection,'Beamer')]
+        self.assertEqual(ids(0),[['Beamer','Stage','Foyer']])
+        self.assertEqual(song_tile_output(row,['Stage'],'Beamer'),'Stage')
+        self.assertEqual(song_tile_output(row,selected,'Beamer'),'Beamer')
+        row['image_direction']={'1':'/first.jpg','3':':lyrics:'}
+        self.assertEqual(ids(0),[['Beamer','Stage','Foyer']])
+        self.assertEqual(ids(1),[['Stage','Foyer'],['Beamer']])
+        self.assertEqual(ids(2),ids(1)) # inherited image
+        self.assertEqual(ids(3),ids(0))
+        self.assertEqual(ids(1,['Stage','Foyer']),[['Stage','Foyer']])
+        self.assertEqual(song_tile_panel_count(row,4,profiles,selected,'Beamer'),2)
+        self.assertEqual(song_tile_panel_count(row,4,profiles,['Stage'],'Beamer'),1)
+        row['image_direction_outputs']={'Stage':'both','Foyer':'images'}
+        self.assertEqual(ids(1),[['Stage'],['Beamer','Foyer']])
+        row['song_background']='/first.jpg'
+        row['image_direction_outputs']['Beamer']='lyrics'
+        self.assertEqual(ids(1),[['Beamer','Stage'],['Foyer']])
+        row['image_direction_outputs']['Foyer']='black'
+        self.assertEqual(ids(1),[['Beamer','Stage'],['Foyer']])
+        self.assertEqual(ids(1,[]),[])
+
+    def test_song_grid_renders_one_preview_per_content_group(self):
+        from types import SimpleNamespace
+        from slide_browser import SlideBrowser
+        from PIL import Image
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('920x600')
+            row={'kind':'song','title':'Lied','song_settings':{'outputs':{'Stage':{'size':70}}}}
+            profiles=[{'id':n,'name':n} for n in ('Beamer','Stage')]
+            payload=Mock(side_effect=lambda row,h,t,bg,fg,n,i:(h,t,bg,fg,'Arial',48 if n=='Beamer' else 70,'song',''))
+            a=SimpleNamespace(ui_palette=palette('light'),rows=[row],idx=lambda:0,cfg={},
+                slides=[('Vers 1','Erste Zeile'),('Vers 2','Zweite Zeile')],
+                colors=lambda:('#000000','#FFFFFF'),monitor_output='Beamer',output_profiles=profiles,
+                row_outputs=lambda row:row.get('outputs',['Beamer','Stage']),slide_payload=payload,
+                media_title=lambda path:path.name,live_frame=Mock(),live_status_label=Mock(),go=Mock())
+            browser=SlideBrowser(root,a);browser.pack(fill='both',expand=True)
+            browser.insert('end','Vers 1');browser.insert('end','Vers 2');root.update()
+            payload.reset_mock();browser.render()
+            self.assertEqual([c.args[5] for c in payload.call_args_list],['Beamer','Beamer'])
+            row['outputs']=['Stage'];payload.reset_mock();browser.render()
+            self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Stage'])
+            with tempfile.TemporaryDirectory() as d:
+                image=Path(d)/'Bild.jpg';Image.new('RGB',(16,9),'red').save(image)
+                row['outputs']=['Beamer','Stage']
+                row['image_direction']={'0':str(image),'1':':lyrics:'}
+                payload.reset_mock();browser.render()
+                def captions(i):
+                    return [browser.canvas.itemcget(item,'text') for item in browser.canvas.find_withtag('slide-'+str(i))
+                            if browser.canvas.type(item)=='text' and ' · ' in browser.canvas.itemcget(item,'text')]
+                self.assertEqual(len(captions(0)),2)
+                self.assertEqual(len(captions(1)),1)
+                self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Beamer'])
+        finally:root.destroy()
+
     def test_direction_grid_geometry(self):
         from slide_browser import direction_tile_rects
         for width,target in ((600,200),(600,300),(150,300),(1200,200)):
