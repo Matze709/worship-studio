@@ -7,7 +7,7 @@ from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb
 from pathlib import Path
 from importer import normalize_song_sections, section_key, section_pages
-from context_menu_layout import context_anchor,menu_work_area,menu_available_size,fit_menu,place_menu,correct_windows_position
+from context_menu_layout import context_anchor,menu_work_area,menu_available_size,fit_menu,place_menu,correct_windows_position,mapped_menu_size
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
 SECTION_NAMES={'verse':'Vers / Strophe','chorus':'Refrain / Chorus','bridge':'Bridge','prechorus':'Pre-Chorus','intro':'Intro','outro':'Outro / Schluss','other':'Sonstige'}
@@ -299,6 +299,18 @@ class EditingTools:
             place_menu(w,rect)
             if w.winfo_viewable():
                 w.update_idletasks();correct_windows_position(w,rect)
+                if sys.platform=='darwin':
+                    # Aqua may move the popup below the native menu bar after
+                    # mapping. Re-measure using the actual content origin.
+                    width,height=mapped_menu_size((w.winfo_rootx(),w.winfo_rooty()),
+                                                  rect[2:],area)
+                    if (width,height)!=rect[2:]:
+                        scroll=full_height>max(1,height-chrome)
+                        if scroll:bar.grid(row=0,column=1,sticky='ns')
+                        canvas.configure(width=max(1,width-(bar.winfo_reqwidth() if scroll else 0)-2),
+                                         height=max(1,height-chrome))
+                        rect=(*rect[:2],width,height)
+                        place_menu(w,rect);w.update_idletasks()
             return rect
         rect=relayout_menu()
         w.deiconify();w.lift();w.update_idletasks()

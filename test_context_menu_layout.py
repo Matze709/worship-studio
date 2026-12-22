@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
 
-from context_menu_layout import context_anchor,fit_menu,menu_available_size,menu_work_area
+from context_menu_layout import context_anchor,fit_menu,menu_available_size,menu_work_area,mapped_menu_size
 
 
 class ContextMenuLayoutTests(unittest.TestCase):
@@ -38,6 +38,11 @@ class ContextMenuLayoutTests(unittest.TestCase):
         self.assertEqual(rect,(106,66,*menu_available_size(area)))
         self.assert_inside(rect,area)
 
+    def test_mapped_popup_shift_below_menu_bar_reduces_viewport(self):
+        area=(0,0,800,420)
+        self.assertEqual(mapped_menu_size((6,25),(788,408),area),(788,389))
+        self.assertEqual(mapped_menu_size((6,6),(788,408),area),(788,408))
+
     def test_keyboard_menu_anchor(self):
         widget=Mock();widget.winfo_rootx.return_value=-600;widget.winfo_rooty.return_value=120
         self.assertEqual(context_anchor(SimpleNamespace(type=tk.EventType.KeyPress,x_root=0,y_root=0),widget),(-580,140))
@@ -63,7 +68,14 @@ class ContextMenuLayoutTests(unittest.TestCase):
         try:
             root.geometry('500x300+20+20');root.update_idletasks()
             panel=tk.Frame(root);panel.pack(fill='both',expand=True);root.update_idletasks()
-            area=(0,0,min(800,root.winfo_screenwidth()),min(420,root.winfo_screenheight()))
+            # Choose a deliberately small but physically usable rectangle.
+            # On Aqua y=0 is inside the system menu bar; Tk correctly refuses
+            # to place a popup there. Use the actual work area's origin.
+            if sys.platform=='darwin':
+                l,t,r,b=menu_work_area(panel,root.winfo_rootx(),root.winfo_rooty())
+                area=(l,t,min(l+800,r),min(t+420,b))
+            else:
+                area=(0,0,min(800,root.winfo_screenwidth()),min(420,root.winfo_screenheight()))
             anchor=(area[2]-25,area[3]-20)
             app=Mock();app.context_window=None;app.ui_palette=palette('light')
             app.output_profiles=[{'id':'Beamer','name':'Beamer'},{'id':'Stage','name':'Stagemonitor'}]

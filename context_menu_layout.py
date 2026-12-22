@@ -99,3 +99,11 @@ def correct_windows_position(window,rect):
         if handle:user.SetWindowPos(handle,None,x,y,0,0,0x0015)
     except (AttributeError,OSError):
         pass
+
+
+def mapped_menu_size(origin,size,area,margin=6):
+    """Bound the viewport if the OS shifts a mapped popup (e.g. Aqua menu bar)."""
+    x,y=origin
+    _,_,right,bottom=area
+    return (max(1,min(size[0],right-margin-x)),
+            max(1,min(size[1],bottom-margin-y)))

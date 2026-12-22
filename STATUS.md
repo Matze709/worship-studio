@@ -1,5 +1,7 @@
 ## Version 0.17.38 (macOS arm64 / Windows x64 Preview)
 
+- macOS-Kontextmenü: tatsächliche Position nach Aqua-Map berücksichtigen, Scrollbereich bei Verschiebung unter die Menüleiste begrenzen; GUI-Test benutzt den real nutzbaren Arbeitsbereich.
+
 ### Vorschau oberhalb der Live-Ausgabe
 
 - Rechte Monitorleiste: Vorschau mit Überschrift und Ausgabezuordnung oben, Live-Bild mit Live-Status und zugehöriger Audio-/Mediensteuerung unten. Beide Bildflächen behalten dieselbe Größenverteilung; Bildregie und tatsächliche Ausgaben bleiben unverändert.
