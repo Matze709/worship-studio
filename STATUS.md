@@ -1,9 +1,9 @@
-## Unveröffentlicht – Überschriften je Liedausgabe
+## Version 0.17.37 (macOS arm64 / Windows x64 Preview) – Überschriften je Liedausgabe
 
 - Lied-Einstellungen: direkte Zeilen für alle konfigurierten Ausgaben (Beamer, Stage, Zusatz und weitere), mit Ein/Aus, Standard-Vererbung und Anzeige der tatsächlich wirksamen Abschnittsüberschrift.
 - Explizite Abschnittsüberschriften-Einstellungen haben Vorrang vor früher gespeicherten Ablauf-Überschrift-Flags; der Bildschirmstandard berücksichtigt die bestehenden Flags weiterhin. Liedtitel bleibt unabhängig einstellbar.
 - Vorschau und Live verwenden dieselbe Entscheidung. Bestehende laufende Ausgabe bleibt beim Speichern unverändert; Änderung greift beim nächsten Live-Schalten.
-- Regression für alte Ablauf-Einstellungen, Ausgabe-Vererbung, Speichern/Abbrechen und getrennte Vorschau/Live-Ausgaben. Lokal: 310 Tests, 279 bestanden, 31 ohne GUI übersprungen; Windows-GUI-Prüfung über Actions.
+- Regression für alte Ablauf-Einstellungen, Ausgabe-Vererbung, Speichern/Abbrechen und getrennte Vorschau/Live-Ausgaben. Lokal: 310 Tests, 279 bestanden, 31 ohne GUI übersprungen; Windows-GUI-Prüfung über Actions erfolgreich abgeschlossen.
 
 ## Version 0.17.36 (macOS arm64 / Windows x64 Preview) – schnellerer Folienwechsel bei getrennter Bild-/Liedausgabe
 
