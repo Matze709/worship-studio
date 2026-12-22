@@ -1,3 +1,10 @@
+## Unveröffentlicht – Audio und Lied-Playback
+
+- Audio (MP3, WAV, M4A, AAC, OGG, FLAC) ohne Bildschirmausgabe abspielen. Eigene Start-, Pause-/Weiter- und Stopp-Tasten, Lautstärke und Loop; keine Veränderung der sichtbaren Folie durch den Audiotransport.
+- Rechtsklick auf Lied: Playback aus Ablauf, Medienbibliothek oder Datei zuordnen. Rechtsklick auf Audio: mit Lied kombinieren. Ersetzen/Trennen stellt das bisherige Audio als Einzelposition wieder her. Playback bleibt im gespeicherten Ablauf und ZIP-Paket enthalten.
+- Lied live schalten bereitet Playback vor; Start bewusst manuell. Folienwechsel innerhalb desselben Liedes startet oder stoppt den Ton nicht. Wechsel zu einer anderen Live-Position, Schwarz oder Programmende beendet laufendes Audio.
+- Regression: 332 lokale Tests, 296 bestanden, 36 plattform-/GUI-/Decoder-bedingt übersprungen; Windows-GUI und echter FFpyplayer-Decoder über Actions. Physische Tonausgabe auf Endkundengeräten nicht lokal verifiziert.
+
 ## Unveröffentlicht – kompakte Folienübersicht bei mehreren Ausgaben
 
 - Eine Liedkachel pro Folie, auch bei unterschiedlicher Schriftgröße, Position, Überschrift oder sonstiger Darstellung je Bildschirm; Beamer bevorzugt, bei ausschließlich Stagemonitor dessen Layout.

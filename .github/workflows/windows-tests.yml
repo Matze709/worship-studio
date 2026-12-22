@@ -3,7 +3,7 @@ run-name: "Worship Studio – Windows-Regression (Bildregie, Ablaufpakete und be
 on:
   push:
     branches: [feature/license-management, feature/song-settings, release/0.17.16-macos]
-    paths: ['.github/workflows/windows-tests.yml', 'plan_transfer.py', 'test_plan_transfer.py', 'test_live_performance.py', 'test_song_settings.py', 'test_context_menu_layout.py', 'test_settings_persistence.py', 'slide_browser.py', 'test_studio_ui.py']
+    paths: ['.github/workflows/windows-tests.yml', 'plan_transfer.py', 'test_plan_transfer.py', 'test_live_performance.py', 'test_song_settings.py', 'test_context_menu_layout.py', 'test_settings_persistence.py', 'slide_browser.py', 'test_studio_ui.py', 'audio_playback_tools.py', 'test_audio_playback_tools.py', 'media_playback.py']
   workflow_dispatch:
 permissions:
   contents: read

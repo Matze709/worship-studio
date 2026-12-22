@@ -115,6 +115,8 @@ def row_tree(rows):
         yield row
         if row.get('kind')=='combination':
             yield from row_tree([row.get('visual'),row.get('content')])
+        if row.get('kind')=='song' and isinstance(row.get('playback'),dict):
+            yield from row_tree([row['playback']])
 
 def path_slots(row):
     """Only fields which represent local files; never rewrite lyrics, settings or URLs."""

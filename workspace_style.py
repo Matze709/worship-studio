@@ -388,6 +388,8 @@ class PlanBrowser(tk.Frame):
             desc=names.get(row.get('kind'),'Eintrag')
             if row.get('kind')=='song' and row.get('song_background'):desc='Lied · Hintergrundbild'
             if row.get('kind')=='song' and (row.get('image_direction') or row.get('image_direction_outputs')):desc='Lied · Bildregie aktiv'
+            if row.get('kind')=='song' and row.get('playback'):desc+=' · Playback'
+            if row.get('kind')=='media':desc='Audio' if row.get('media_type')=='audio' else 'Video' if row.get('media_type')=='video' else desc
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
             elif row.get('kind')=='combination':desc+=' · '+{'split':'Split-Screen','pip':'Bild-in-Bild','overlay':'Textoverlay'}.get(row.get('layout'),'Layout')
@@ -397,7 +399,7 @@ class PlanBrowser(tk.Frame):
                 left=40+indent
                 c.create_text(left,y+37,text='Lied',anchor='w',fill=fg,font=self.meta_font)
                 left+=self.meta_font.measure('Lied')+12
-                label=ellipsis('Bildregie aktiv',self.meta_font,max(0,w-left-38))
+                label=ellipsis('Bildregie aktiv · Playback' if row.get('playback') else 'Bildregie aktiv',self.meta_font,max(0,w-left-38))
                 if label:
                     right=left+self.meta_font.measure(label)+12
                     rounded(c,left-3,y+27,right,y+47,5,fill='#086C73',outline='')

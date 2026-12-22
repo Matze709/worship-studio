@@ -48,6 +48,13 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                 parts={key(p['label']):p['text'] for p in s['sections']}
                 if not s.get('order') or any(not parts.get(key(k),'').strip() for k in s['order']):
                     raise ValueError('Liedabschnitt oder Text fehlt')
+                from audio_playback_tools import playback_track
+                if row.get('playback') is not None:
+                    track=playback_track(row)
+                    if track is None:raise ValueError('Ungültiges Playback')
+                    from media_library import validate_av
+                    from media_playback import player_factory
+                    validate_av(track);player_factory()
             elif kind=='native_presentation':
                 from native_powerpoint import native_slides,powerpoint_available
                 native_slides(row)
@@ -67,7 +74,8 @@ def check_plan(rows, resolve_bible, key, profiles=None):
                 validate_av(row);player_factory()
             elif kind not in KINDS: raise ValueError('Unbekannter Programmpunkt')
             from image_direction_tools import direction_active_outputs
-            if not direction_active_outputs(row,selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
+            from audio_playback_tools import is_audio
+            if not is_audio(row) and not direction_active_outputs(row,selected_outputs(row,profiles) if profiles is not None else row.get('outputs',('Beamer','Stage','Zusatz'))): raise ValueError('Kein Ausgabebildschirm gewählt')
         except Exception as e:
             issues.append((i,str(e)))
     return issues
@@ -441,6 +449,24 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Label(volume,text='Lautstärke').pack(side='left')
         self.media_volume=tk.DoubleVar(master=self.r,value=1.0)
         ttk.Scale(volume,from_=0,to=1,variable=self.media_volume,command=self.set_media_volume).pack(side='left',fill='x',expand=True,padx=4)
+        self.audio_controls=ttk.Frame(live_info)
+        self.audio_title=tk.StringVar(master=self.r,value='')
+        self.audio_status=tk.StringVar(master=self.r,value='')
+        ttk.Label(self.audio_controls,textvariable=self.audio_title,wraplength=230).pack(anchor='w')
+        audio_buttons=ttk.Frame(self.audio_controls);audio_buttons.pack(fill='x',pady=(3,0))
+        self.audio_start_button=ttk.Button(audio_buttons,text='Start',command=self.start_audio)
+        self.audio_start_button.pack(side='left')
+        self.audio_pause_button=ttk.Button(audio_buttons,text='Pause',command=self.pause_audio)
+        self.audio_pause_button.pack(side='left',padx=3)
+        self.audio_stop_button=ttk.Button(audio_buttons,text='Stopp',command=self.stop_audio)
+        self.audio_stop_button.pack(side='left')
+        ttk.Label(self.audio_controls,textvariable=self.audio_status,wraplength=230).pack(anchor='w')
+        audio_volume=ttk.Frame(self.audio_controls);audio_volume.pack(fill='x')
+        self.audio_volume=tk.DoubleVar(master=self.r,value=1.0)
+        self.audio_loop=tk.BooleanVar(master=self.r,value=False)
+        ttk.Label(audio_volume,text='Lautstärke').pack(side='left')
+        ttk.Scale(audio_volume,from_=0,to=1,variable=self.audio_volume,command=self.set_audio_volume).pack(side='left',fill='x',expand=True,padx=4)
+        ttk.Checkbutton(audio_volume,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='right')
         self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
         tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',13,'bold')).grid(row=3,column=0,sticky='w',pady=(6,8))
         self.preview_frame=tk.Frame(monitor,bg=PANEL,padx=3,pady=3);self.preview_frame.grid(row=4,column=0,sticky='nsew')

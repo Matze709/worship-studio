@@ -318,7 +318,12 @@ class EditingTools:
             elif row.get('kind')=='combination':
                 items.append(('Kombination','Layout / zweite Position ändern …',lambda:self.combination_dialog(row)))
                 items.append(('Kombination','Kombination auflösen …',lambda:self.dissolve_combination(row)))
+            from audio_playback_tools import is_audio,playback_track
+            if is_audio(row):items.append(('Kombination','Mit Lied als Playback kombinieren …',lambda:self.guarded(lambda:self.combine_audio_dialog(row))))
             if row.get('kind')=='song':
+                if row.get('song'):
+                    items.append(('Kombination','Playback wechseln …' if playback_track(row) else 'Playback zuordnen …',lambda:self.guarded(lambda:self.playback_dialog(row))))
+                    if playback_track(row):items.append(('Kombination','Playback trennen (Audio als Einzelposition behalten)',lambda:self.guarded(lambda:self.remove_playback(row))))
                 if row.get('song'):items.append(('Bearbeiten','Liedtext und Reihenfolge bearbeiten …',lambda:self.edit_existing(row)))
                 if row.get('song'):
                     items.append(('Bearbeiten','Folienaufteilung …',lambda:self.song_pagination_dialog(row)))

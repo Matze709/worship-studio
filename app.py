@@ -22,6 +22,7 @@ from shortcuts import load_shortcuts, install_shortcuts
 from presenter import GlobalPresenter
 from native_powerpoint import native_slides
 from native_powerpoint_ui import NativePowerPointUI
+from audio_playback_tools import AudioPlaybackTools,is_audio,playback_track
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
 from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
@@ -98,7 +99,7 @@ def load_json(p,default):
     except (OSError,ValueError):return default
 def atomic(p,data):
     q=p.with_suffix('.tmp'); q.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8'); q.replace(p)
-class App(NativePowerPointUI, StudioUI):
+class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
     data_home=HOME
     bible_books=tuple(BOOKS)
     theme_names=tuple(THEMES)
@@ -179,7 +180,7 @@ class App(NativePowerPointUI, StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]
+        self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None
         r.title('Worship Studio 0.17.37 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
@@ -1396,6 +1397,7 @@ class App(NativePowerPointUI, StudioUI):
     def close_all_outputs(self,event=None):
         if not self.stop_native(self.close_all_outputs):return "break"
         for n in list(self.windows):self.close_output(n)
+        if getattr(self,'audio_owner',None) is not None:self.clear_audio()
         self.r.deiconify();self.r.lift()
         self.status.set('Alle Ausgabefenster geschlossen')
         return 'break'
@@ -1584,7 +1586,12 @@ class App(NativePowerPointUI, StudioUI):
             prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
         except Exception as e:
             self.status.set('Bildregie / Ausgabe: '+str(e));return
-        self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        track=playback_track(row)
+        keep_audio=track is not None and getattr(self,'audio_owner',None) is row and self.audio_track==track
+        self.combo_session=None
+        if keep_audio:self.stop_media(keep_audio=True)
+        else:self.stop_media()
+        self.stop_camera();self.stop_timer()
         # Map/Configure repaint new surfaces. Do not drain queued thumbnail
         # work before painting existing live outputs.
         for n in self.targets:
@@ -1600,8 +1607,10 @@ class App(NativePowerPointUI, StudioUI):
         self.sync_song_live_monitors(monitors,active)
         self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,index)
         self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
+        if track is not None and not keep_audio:self.arm_audio(row,track)
 
-    def stop_media(self):
+    def stop_media(self,keep_audio=False):
+        if not keep_audio and getattr(self,'audio_owner',None) is not None:self.clear_audio()
         session=getattr(self,'media_playback',None)
         self.media_playback=None;self.media_outputs=[]
         if session is not None:
@@ -1686,6 +1695,7 @@ class App(NativePowerPointUI, StudioUI):
             if self.native_session.row is row:return self.native_retry_start()
             if not self.stop_native(self.go):return
         self.native_held_row=None
+        if is_audio(row):return self.go_audio(row)
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
