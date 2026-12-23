@@ -42,7 +42,7 @@ def sequence_row_colors(label, colors=None, surface='#F3F6F7'):
     return dict(background=bg,foreground=contrast(bg),selectbackground=accent,selectforeground=contrast(accent))
 
 def validate_song(original, metadata, sections, order, key, *, confirm_duplicates=None):
-    """Preserve all lyrics; require consent before disambiguating duplicate labels."""
+    """Preserve all lyrics; require consent before grouping manually duplicated labels."""
     result=copy.deepcopy(original)
     if not metadata.get('Title','').strip():raise ValueError('Bitte einen Liedtitel eingeben.')
     if not sections:raise ValueError('Mindestens ein Liedabschnitt ist nötig.')
@@ -58,49 +58,24 @@ def validate_song(original, metadata, sections, order, key, *, confirm_duplicate
     if duplicates:
         if confirm_duplicates is None:raise ValueError('Abschnitt doppelt: '+duplicates[0][0])
         if not confirm_duplicates(duplicates):return None
-    # Name-based playback and SNG VerseOrder require unique section keys.
-    # Reserve existing names first so a generated suffix cannot overwrite one.
-    reserved=set(groups);used=set();names={};parts=[]
-    for part in sections:
-        label=part['label'].strip();k=key(label)
-        choices=names.setdefault(k,[])
-        name=label
-        if choices:
-            n=2
-            while key(f'{label} (Teil {n})') in reserved|used:n+=1
-            name=f'{label} (Teil {n})'
-        used.add(key(name));choices.append(name)
-        parts.append(dict(copy.deepcopy(part),label=name))
-    # A single reference to a split section includes every part. Where the
-    # order already lists each part by the same label, resolve in occurrence
-    # order and cycle for additional repeats. Never drop unreferenced parts
-    # of a referenced duplicate group merely because its name occurs fewer times.
-    totals={}
-    for v in order:totals[key(v)]=totals.get(key(v),0)+1
-    consumed={};sequence=[]
-    for v in order:
-        k=key(v);choices=names[k];index=consumed.get(k,0)
-        if totals[k]<len(choices) and index==totals[k]-1:
-            sequence.extend(choices[index:])
-        else:
-            sequence.append(choices[index%len(choices)])
-        consumed[k]=index+1
     result.setdefault('metadata',{}).update(metadata)
     result['metadata']['Title']=metadata['Title'].strip()
-    result['sections']=parts
-    result['order']=sequence
-    result['metadata']['VerseOrder']=','.join(sequence)
+    result['sections']=[dict(copy.deepcopy(part),label=part['label'].strip()) for part in sections]
+    result['order']=list(order)
+    result['metadata']['VerseOrder']=','.join(order)
     result.pop('warnings',None)
-    return normalize_song_sections(result)
+    result=normalize_song_sections(result)
+    if not result.get('warnings'):result.pop('warnings',None)
+    return result
 
 
 def confirm_duplicate_sections(parent,duplicates):
     details='\n'.join(f'• {label} ({count} Abschnitte)' for label,count in duplicates)
     return mb.askyesno('Gleichnamige Liedabschnitte',
         'Diese Abschnitte haben denselben Namen:\n\n'+details+
-        '\n\nSind das beabsichtigte, getrennte Liedteile? '
-        'Beim Speichern erhalten die weiteren Abschnitte einen eindeutigen Zusatz '
-        'wie „(Teil 2)“. Texte und Abspielreihenfolge bleiben erhalten.\n\n'
+        '\n\nGehören diese gleichnamigen Liedteile zusammen? '
+        'Zusammengehörige Folienteile werden zu einem Abschnitt zusammengefasst. '
+        'Wiederholungen bleiben in der Abspielreihenfolge erhalten.\n\n'
         'Ja: übernehmen und speichern.\nNein: zum Bearbeiten zurückkehren.',
         default='no',parent=parent)
 

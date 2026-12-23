@@ -1,5 +1,5 @@
 #define AppName "Worship Studio"
-#define AppVersion "0.17.40"
+#define AppVersion "0.17.41"
 ; Keep AppId stable. Per-user preferences and libraries are outside {app},
 ; in the existing user home .worship-studio directory; never delete them.
 [Setup]
@@ -12,7 +12,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\release
-OutputBaseFilename=Worship-Studio-Setup-0.17.40-Windows-x64
+OutputBaseFilename=Worship-Studio-Setup-0.17.41-Windows-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

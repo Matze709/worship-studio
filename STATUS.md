@@ -1,9 +1,11 @@
-## Unveröffentlicht – Gleichnamige Liedabschnitte bestätigen
+## Version 0.17.41 (Windows x64 Preview) – Build beauftragt
 
-- Statt eines blockierenden Fehlers beim Speichern eine gemeinsame Ja/Nein-Abfrage für gleichnamige Liedabschnitte. Bei Nein kein Speichern und keine Änderung am Entwurf.
-- Bei Ja eindeutige Zusätze wie „(Teil 2)“, kollisionsfrei zu vorhandenen Namen. Alle Texte, Abschnittsdaten und referenzierten Folien bleiben separat erhalten; Reihenfolge wird nach Vorkommen zugeordnet, einzelne Referenz auf mehrere Teile wird entsprechend erweitert. SNG-Export und Rückimport verwenden dieselben eindeutigen Namen. Nach erfolgreichem Speichern keine erneute Duplikatabfrage.
-- Gilt für Liededitor, neues Lied und lokale SNG-Zuordnung, vor der Wahl zwischen lokalem Speichern und ChurchTools.
-- Regression: 369 lokale Tests, 330 bestanden, 39 umgebungsbedingt übersprungen; 8 neue Tests einschließlich SNG-Roundtrip und verweigerter Bestätigung. Reale macOS-/Windows-GUI und ChurchTools-Upload müssen noch verifiziert werden.
+### Liedabschnitte und Abspielreihenfolge getrennt
+
+- SNG-Import und bereits gespeicherte Abläufe: aufeinanderfolgende verschiedenartige Textteile gleicher Überschrift werden in Originalreihenfolge zu einem vollständigen Abschnitt zusammengefasst. Identische Wiederholungen verwenden eine gemeinsame Textdefinition und bleiben als separate Einträge in der Abspielreihenfolge erhalten.
+- Liededitor zeigt jeden logischen Abschnitt einmal links; rechts lassen sich Wiederholungen weiterhin hinzufügen, entfernen und verschieben. Auch Live-/Vorschau, Kombinationen, Lied-Einstellungen und Bildregie nutzen die normalisierten Texte. Die individuelle maximale Zeilenzahl pro Folie bleibt wirksam.
+- Nicht eindeutig zusammengehörige, verschiedene Textvarianten gleicher Überschrift bleiben mit eindeutiger Variantenbezeichnung erhalten. Bereits absichtlich unterschiedlich benannte Abschnitte werden nicht umbenannt.
+- Regression: 372 Tests, 333 bestanden, 39 umgebungsbedingt übersprungen. Nachgestelltes Musical-Lied mit 4 Textabschnitten und 7 Abspielpositionen, SNG-Roundtrip, vollständige Texte, optionale Seitenteilung und explizite Wiederholungen geprüft. Original-SNG und native GUI nicht vorliegend/geprüft. Bestehende indexbasierte Bildregie-Zuordnungen bei geänderter Folienzahl kontrollieren. Windows-Setup beauftragt; keine neue macOS-DMG.
 
 ## Version 0.17.40 (macOS arm64 / Windows x64 Preview) – Build beauftragt
 

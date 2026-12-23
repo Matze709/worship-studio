@@ -57,11 +57,11 @@ def section_key(s):
     s=s.strip().rstrip(':').casefold()
     return re.sub(r'^(verse|strophe)\b','vers',re.sub(r'^chorus$','refrain',s))
 
-_SECTION_HEADING=re.compile(r'(?:Vers|Verse|Strophe|Refrain|Chorus|Bridge|Brücke|Pre[- ]?Chorus|Pre[- ]?Refrain|Teil|Part|Intro|Outro|Schluss|Zwischenspiel)(?:\s*\d+)?\s*:?',re.I)
+_SECTION_HEADING=re.compile(r'(?:Vers|Verse|Strophe|Refrain|Chorus|Bridge|Brücke|Pre[- ]?Chorus|Pre[- ]?Refrain|Teil|Part|Intro|Outro|Schluss|Zwischenspiel)(?:\s*\d+)?(?:\s+[-–—]\s+[^,]+)?\s*:?',re.I)
 _SEPARATOR=re.compile(r'-{2,3}')
 
 def normalize_song_sections(item):
-    """Repair legacy imports containing section headings after double-dash lines."""
+    """Separate lyric definitions from playback occurrences and repair legacy imports."""
     sections=[];expansions={};changed=False
     for part in item.get('sections',[]):
         lines=part.get('text','').splitlines()
@@ -80,11 +80,10 @@ def normalize_song_sections(item):
                     idx=following+1;changed=True;continue
             body.append(line);idx+=1
         emit()
-        expansions[section_key(part['label'])]=labels
-    if not changed:return item
+        if len(labels)>1:expansions[section_key(part['label'])]=labels
+    if not changed:sections=item.get('sections',[])
     # Keep an explicit complete playback order; expand legacy orders that
     # only refer to the first section of a formerly merged block.
-    keys={section_key(p['label']) for p in sections}
     original_order=item.get('order') or [p['label'] for p in item.get('sections',[])]
     listed={section_key(label) for label in original_order}
     order=[]
@@ -93,17 +92,58 @@ def normalize_song_sections(item):
         if len(expanded)>1 and any(section_key(v) not in listed for v in expanded[1:]):
             order.extend(v for n,v in enumerate(expanded) if n==0 or section_key(v) not in listed)
         else:order.append(label)
-    # A repeated heading can describe an identical repeated chorus. Do not
-    # silently discard conflicting lyrics under the same name.
-    unique={}
+    # Consecutive same-name blocks with distinct text are pages of one
+    # section. Identical blocks start a new occurrence (intentional repeats).
+    runs=[]
     for part in sections:
         key=section_key(part['label'])
-        if key in unique and unique[key]['text']!=part['text']:return item
-        unique.setdefault(key,part)
-    result=dict(item,sections=list(unique.values()),order=order)
+        if runs and runs[-1][0]==key and part['text'] not in [p['text'] for p in runs[-1][1]]:
+            runs[-1][1].append(part)
+        else:runs.append((key,[part]))
+    reserved={section_key(p['label']) for p in sections}
+    definitions={};unique=[];physical={};logical={}
+    for run_id,(key,parts) in enumerate(runs):
+        body='\n'.join(p['text'] for p in parts)
+        variants=definitions.setdefault(key,{})
+        if body not in variants:
+            label=parts[0]['label']
+            if variants:
+                # Non-adjacent, genuinely different lyrics cannot safely be
+                # assumed to be a continuation. Preserve their own definition.
+                n=2
+                while section_key(f'{label} (Variante {n})') in reserved:n+=1
+                label=f'{label} (Variante {n})'
+                reserved.add(section_key(label))
+            variants[body]=label
+            unique.append(dict(parts[0],label=label,text=body))
+        name=variants[body]
+        logical.setdefault(key,[]).append(name)
+        physical.setdefault(key,[]).extend([(run_id,name)]*len(parts))
+    from collections import Counter
+    counts=Counter(section_key(v) for v in order)
+    consumed=Counter()
+    sequence=[];previous_run=None
+    for v in order:
+        key=section_key(v);index=consumed[key];consumed[key]+=1
+        if key not in logical:
+            sequence.append(v);previous_run=None;continue
+        # A flattened order refers to each physical block once. Consolidate
+        # only adjacent references to the same run; otherwise respect the
+        # explicitly specified logical repetitions.
+        if len(physical[key])>len(logical[key]) and counts[key]==len(physical[key]):
+            run_id,name=physical[key][index]
+            if run_id!=previous_run:sequence.append(name)
+            previous_run=run_id
+        else:
+            choices=logical[key]
+            sequence.append(choices[index%len(choices)])
+            previous_run=None
+    if not changed and unique==item.get('sections',[]) and sequence==original_order:return item
+    result=dict(item,sections=unique,order=sequence)
     result['metadata']=dict(item.get('metadata',{}))
-    if 'VerseOrder' in result['metadata']:result['metadata']['VerseOrder']=','.join(order)
-    result['warnings']=[f'Unbekannter Abschnitt: {v}' for v in order if section_key(v) not in keys]
+    if 'VerseOrder' in result['metadata']:result['metadata']['VerseOrder']=','.join(sequence)
+    keys={section_key(p['label']) for p in unique}
+    result['warnings']=[f'Unbekannter Abschnitt: {v}' for v in sequence if section_key(v) not in keys]
     return result
 
 def section_pages(text, max_lines=0):

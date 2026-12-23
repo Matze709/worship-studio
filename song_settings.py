@@ -204,7 +204,7 @@ def song_line_warnings(rows,cfg,profiles):
     """Warn about long source slides, without repaginating the plan or changing
     verse indices (which may be bound to images in the image-direction editor).
     """
-    from importer import section_pages, section_key
+    from importer import section_pages, section_key, normalize_song_sections
     from output_profiles import selected_outputs
     from image_direction_tools import direction_active_outputs
     warnings=[]
@@ -212,7 +212,7 @@ def song_line_warnings(rows,cfg,profiles):
         row=container.get('content',{}) if container.get('kind')=='combination' else container
         if row.get('kind')!='song' or not row.get('song'):continue
         try:
-            data=row['song'];parts={section_key(p['label']):p['text'] for p in data['sections']}
+            data=normalize_song_sections(row['song']);parts={section_key(p['label']):p['text'] for p in data['sections']}
             longest=max((len(page.splitlines()) for key in data['order'] for page in section_pages(parts[section_key(key)])),default=0)
         except (KeyError,TypeError,AttributeError,ValueError):
             # The general preflight already reports missing/invalid song data.

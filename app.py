@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.40 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.41 preview. Independent offline desktop implementation."""
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
 # dependency that could start another process (including Whisper).
@@ -47,7 +47,7 @@ def paste(raw):
         l=l.strip()
         m=re.match(r'^(Titel|Text|Autor|Musik|Komponist|CCLI(?:-Nummer)?|Copyright|Verlag|Reihenfolge)\s*:\s*(.*)$',l,re.I)
         if m: meta[keys[m[1].casefold()]]=m[2]; continue
-        if re.fullmatch(r'(Vers|Verse|Strophe|Refrain|Chorus|Bridge|Pre-Chorus|Intro|Outro|Zwischenspiel)(?:\s*\d+)?(?:\s+[-–—]\s+[^,]+|\s+\(Teil \d+\))?\s*:?',l,re.I):
+        if re.fullmatch(r'(Vers|Verse|Strophe|Refrain|Chorus|Bridge|Pre-Chorus|Intro|Outro|Zwischenspiel)(?:\s*\d+)?(?:\s+[-–—]\s+[^,]+|\s+\((?:Teil|Variante) \d+\))?\s*:?',l,re.I):
             if sections:
                 previous=sections[-1]['text'].splitlines()
                 if previous and previous[-1].strip() in ('--','---'):sections[-1]['text']='\n'.join(previous[:-1])
@@ -182,7 +182,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
-        r.title('Worship Studio 0.17.40 – Testversion')
+        r.title('Worship Studio 0.17.41 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -892,7 +892,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme',self.cfg.get('presentation_theme','Studio')))
         try:
             if row.get('song'):
-                s=row['song'];parts={section_key(x['label']):x for x in s['sections']}
+                s=normalize_song_sections(row['song']);parts={section_key(x['label']):x for x in s['sections']}
                 for key in s['order']:
                     x=parts.get(section_key(key))
                     if not x:raise ValueError('Abschnitt fehlt: '+key)
@@ -1027,6 +1027,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from image_direction_tools import plan_image_choices,effective_direction,NO_IMAGE,DIRECTION_LABELS
         song=row.get('song')
         if not song:return
+        song=normalize_song_sections(song)
         parts={section_key(x['label']):x for x in song['sections']}
         w=self.dialog_window('Lied mit Bildregie','Ausgaben je Bildschirm einstellen und Bilder den Liedversen zuordnen.',(960,720))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)

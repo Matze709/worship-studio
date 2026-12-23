@@ -19,9 +19,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     # The complete draft lives in this dialog; cancel never writes to the app.
     sample_row=DEMO_ROW;sample_slides=list(DEMO_SLIDES)
     if row is not None and row.get('song'):
-        from importer import section_pages,section_key
+        from importer import section_pages,section_key,normalize_song_sections
         try:
-            data=row['song'];parts={section_key(p['label']):p for p in data['sections']}
+            data=normalize_song_sections(row['song']);parts={section_key(p['label']):p for p in data['sections']}
             actual=[(parts[section_key(k)]['label'],page) for k in data['order'] for page in section_pages(parts[section_key(k)]['text'])]
             if actual:sample_row=row;sample_slides=actual
         except (KeyError,TypeError,AttributeError,ValueError):pass
