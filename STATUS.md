@@ -1,3 +1,10 @@
+## Version 0.17.42 (macOS arm64 Preview) – Build beauftragt
+
+- Bibelmodule: ausgewählte lokal installierte Übersetzung über „Ausgewählte Übersetzung als XML exportieren …“ als UTF-8 Zefania-XML speichern; Dateiname und Zielordner frei wählbar. Kein Export anderer Module oder der Liedbibliothek.
+- Vollständige gespeicherte Buch-, Kapitel- und Versnummern sowie Texte, Originaltitel, Anzeigename und vorhandene Rechte-/Quelleninformationen. XML wird vor dem atomaren Speichern durch erneuten Import geprüft; fehlgeschlagene Exporte lassen vorhandene Dateien unverändert. Datenbank bleibt unverändert.
+- Regression: 376 Tests, 337 bestanden, 39 umgebungsbedingt übersprungen. Vier Exporttests inklusive 31.680 synthetischer Verse, Wiederimport, Altbestand ohne Metadaten und Fehlerfall. Original-Schlachter-2000-Daten und native Mac-Oberfläche lokal nicht geprüft.
+- Nur Mac Apple Silicon DMG beauftragt; enthält auch die Liedkorrekturen aus 0.17.41.
+
 ## Version 0.17.41 (Windows x64 Preview) – Build beauftragt
 
 ### Liedabschnitte und Abspielreihenfolge getrennt

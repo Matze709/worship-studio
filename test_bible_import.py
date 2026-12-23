@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
+from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 
 class BibleImportTests(unittest.TestCase):
     def test_import_and_reopen(self):
@@ -78,3 +78,52 @@ class BibleImportTests(unittest.TestCase):
         save_translation(db,'Alt',metadata,[(43,3,16,'Test')])
         self.assertEqual(installed_versions(db),['Alt'])
         db.close()
+
+
+class BibleExportTests(unittest.TestCase):
+    def setUp(self):
+        self.db=sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.execute('CREATE TABLE verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse))')
+        self.folder=tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path=Path(self.folder.name)/'Export.xml'
+
+    def test_roundtrip_selected_translation_preserves_attribution_and_order(self):
+        metadata={'title':'Original & Titel','copyright':'© Beispiel <Rechte>','source':'https://example.org/?a=1&b=2'}
+        verses=[(66,22,21,'Letzter Vers'),(1,1,1,'Grüße & <Text>'),(1,2,4,'Zeile eins\nZeile zwei'),(1,1,2,'„Text“')]
+        save_translation(self.db,'Meine Bibel',metadata,verses)
+        save_translation(self.db,'Andere',metadata,[(1,1,1,'Nicht exportieren')])
+        before=list(self.db.iterdump())
+        self.assertEqual(export_translation(self.db,'Meine Bibel',self.path),4)
+        self.assertEqual(list(self.db.iterdump()),before)
+        exported,rows=read_bible_xml(self.path)
+        self.assertEqual(exported,dict(metadata,name='Meine Bibel'))
+        self.assertEqual(rows,sorted(verses))
+        self.assertNotIn('Nicht exportieren',self.path.read_text(encoding='utf-8'))
+        self.assertIn("encoding='utf-8'",self.path.read_text(encoding='utf-8').splitlines()[0])
+        self.assertEqual(save_translation(self.db,'Wiederimport',exported,rows),4)
+        self.assertEqual(self.db.execute("SELECT text FROM verses WHERE version='Wiederimport' AND book=1 AND chapter=1 AND verse=1").fetchone()[0],'Grüße & <Text>')
+
+    def test_legacy_without_metadata(self):
+        self.db.execute("INSERT INTO verses VALUES('Alt',1,1,1,'Beispiel')")
+        self.assertEqual(export_translation(self.db,'Alt',self.path),1)
+        metadata,rows=read_bible_xml(self.path)
+        self.assertEqual(metadata,{'name':'Alt','title':'Alt','copyright':'','source':''})
+        self.assertEqual(rows,[(1,1,1,'Beispiel')])
+
+    def test_invalid_export_preserves_existing_file(self):
+        self.path.write_bytes(b'original')
+        with self.assertRaises(ValueError):export_translation(self.db,'Fehlt',self.path)
+        self.assertEqual(self.path.read_bytes(),b'original')
+        self.db.execute('INSERT INTO verses VALUES(?,?,?,?,?)',('Defekt',1,1,1,'A'+chr(1)))
+        with self.assertRaises(ValueError):export_translation(self.db,'Defekt',self.path)
+        self.assertEqual(self.path.read_bytes(),b'original')
+        self.assertEqual(list(Path(self.folder.name).iterdir()),[self.path])
+
+    def test_export_large_module(self):
+        verses=[(book,chapter,verse,f'Synthetischer Vers {book}-{chapter}-{verse}')
+                for book in range(1,67) for chapter in range(1,21) for verse in range(1,25)]
+        save_translation(self.db,'Testmodul',{'title':'Testmodul','copyright':'','source':''},verses)
+        self.assertEqual(export_translation(self.db,'Testmodul',self.path),31680)
+        self.assertEqual(read_bible_xml(self.path)[1],verses)

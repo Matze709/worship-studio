@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.41 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.42 preview. Independent offline desktop implementation."""
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
 # dependency that could start another process (including Whisper).
@@ -26,7 +26,7 @@ from output_ownership import OutputOwnership
 from audio_playback_tools import AudioPlaybackTools,is_audio,playback_track
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
-from bible_import import read_bible_xml, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
+from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
 from settings_store import load_settings,save_settings,SettingsError
@@ -182,7 +182,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
-        r.title('Worship Studio 0.17.41 – Testversion')
+        r.title('Worship Studio 0.17.42 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -2340,7 +2340,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         switch();search.focus_set()
 
     def modules(self):
-        w=self.dialog_window('Bibelmodule','Übersetzungen einmal importieren und dauerhaft offline verwenden.',(700,500))
+        w=self.dialog_window('Bibelmodule','Übersetzungen importieren, offline verwenden und als XML exportieren.',(700,550))
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         ttk.Label(f,text='STANDARDÜBERSETZUNG',style='DialogSection.TLabel').pack(anchor='w')
         choice=tk.StringVar(master=w,value=default_version(self.db,self.version.get()))
@@ -2349,6 +2349,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ttk.Label(f,textvariable=info,style='DialogMuted.TLabel',wraplength=610,justify='left').pack(anchor='w',pady=(0,12))
         def details(e=None):
             name=choice.get()
+            export_button.configure(state='normal' if name else 'disabled')
             if not name:info.set('Noch keine Übersetzung installiert.');return
             books,chapters,verses=self.db.execute('SELECT COUNT(DISTINCT book),COUNT(DISTINCT book || ":" || chapter),COUNT(*) FROM verses WHERE version=?',(name,)).fetchone()
             text=f'{books} Bücher · {chapters} Kapitel · {verses} Verse\nLokal gespeichert · offline verfügbar'
@@ -2356,6 +2357,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 meta=self.db.execute('SELECT copyright FROM bible_modules WHERE version=?',(name,)).fetchone()
                 if meta and meta[0]:text+='\n'+meta[0]
             info.set(text)
+        def export():
+            name=choice.get()
+            if name not in installed_versions(self.db):return
+            filename=re.sub(r'[<>:"/\\|?*\x00-\x1f]','_',name).strip(' .') or 'Bibel'
+            destination=fd.asksaveasfilename(parent=w,title='Bibelübersetzung als XML speichern',
+                initialfile=filename+'.xml',defaultextension='.xml',filetypes=[('Zefania Bibel-XML','*.xml')])
+            if not destination:return
+            try:count=export_translation(self.db,name,destination)
+            except Exception as exc:
+                mb.showerror('XML-Export fehlgeschlagen',str(exc),parent=w);return
+            self.status.set(f'Bibelübersetzung exportiert: {name} · {count} Verse')
+            mb.showinfo('XML-Export abgeschlossen',f'{name}\n{count} Verse exportiert.\n\nDatei: {destination}',parent=w)
+        export_button=ttk.Button(f,text='Ausgewählte Übersetzung als XML exportieren …',command=export)
+        export_button.pack(anchor='w',pady=(0,8))
         c.bind('<<ComboboxSelected>>',details);details()
         def rename():
             old=choice.get()
@@ -2393,7 +2408,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ttk.Button(f,text='Ausgewählte Übersetzung löschen …',command=lambda:self.guarded(remove)).pack(anchor='w',pady=(0,8))
         ttk.Separator(f).pack(fill='x',pady=8)
         ttk.Label(f,text='XML-IMPORT',style='DialogSection.TLabel').pack(anchor='w')
-        ttk.Label(f,text='Zefania-XML und XML mit book/chapter/verse werden unterstützt. Verwende nur Übersetzungen, für die du die erforderlichen Nutzungsrechte hast.',style='DialogMuted.TLabel',wraplength=610).pack(anchor='w',pady=(6,12))
+        ttk.Label(f,text='Zefania-XML und XML mit book/chapter/verse werden unterstützt. Importiere und exportiere nur Übersetzungen, für die du die erforderlichen Nutzungsrechte hast.',style='DialogMuted.TLabel',wraplength=610).pack(anchor='w',pady=(6,12))
         def apply():
             self.version.set(choice.get());self.prefs();self.select()
         def imp():

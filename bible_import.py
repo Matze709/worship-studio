@@ -1,6 +1,8 @@
-"""Local XML Bible import: Zefania and numbered book/chapter/verse XML."""
+"""Local XML Bible import and export: Zefania and numbered book/chapter/verse XML."""
 from pathlib import Path
 import re
+import os
+import tempfile
 import xml.etree.ElementTree as ET
 
 def local_tag(element):
@@ -15,11 +17,22 @@ def read_bible_xml(path):
     if tag not in ('bible','xmlbible'):raise ValueError('Unbekanntes Bibel-XML-Format.')
     metadata={'title':root.get('translation') or root.get('biblename') or path.stem,
               'copyright':root.get('status',''),'source':root.get('link','')}
+    # Exported Zefania uses biblename for the installed display name and
+    # INFORMATION for the original title and attribution.
+    display_name=root.get('biblename') if tag=='xmlbible' else None
     for e in root.iter():
-        if local_tag(e)=='rights' and not metadata['copyright']:metadata['copyright']=''.join(e.itertext()).strip()
-        if local_tag(e)=='title' and tag=='xmlbible' and not root.get('biblename'):
-            metadata['title']=''.join(e.itertext()).strip() or metadata['title']
-    title=metadata['title']
+        kind=local_tag(e)
+        if kind=='rights' and not metadata['copyright']:metadata['copyright']=''.join(e.itertext()).strip()
+        if kind=='source' and tag=='xmlbible' and not metadata['source']:metadata['source']=''.join(e.itertext()).strip()
+    if tag=='xmlbible':
+        information=next((e for e in root if local_tag(e)=='information'),None)
+        original_title=next((e for e in information if local_tag(e)=='title'),None) if information is not None else None
+        if original_title is not None:
+            metadata['title']=''.join(original_title.itertext()).strip() or metadata['title']
+        elif not display_name:
+            legacy_title=next((e for e in root.iter() if local_tag(e)=='title'),None)
+            if legacy_title is not None:metadata['title']=''.join(legacy_title.itertext()).strip() or metadata['title']
+    title=display_name or metadata['title']
     match=re.search(r'\bSCH2000\b',title,re.I)
     suggested='Schlachter 2000' if match else re.sub(r'[();]',' ',title)
     metadata['name']=' '.join(suggested.split())[:100] or path.stem
@@ -39,6 +52,51 @@ def read_bible_xml(path):
                 seen.add(key);rows.append((*key,text))
     if not rows:raise ValueError('Keine Bibelverse gefunden.')
     return metadata,rows
+
+def export_translation(db,name,path):
+    """Export a single installed translation as UTF-8 Zefania XML.
+
+    No database changes. Write to a temporary sibling first so failed exports
+    cannot truncate a previously saved XML.
+    """
+    path=Path(path)
+    if path.suffix.casefold()!='.xml':raise ValueError('Bitte eine Datei mit der Endung .xml wählen.')
+    rows=db.execute('SELECT book,chapter,verse,text FROM verses WHERE version=? ORDER BY book,chapter,verse',(name,)).fetchall()
+    if not rows:raise ValueError('Die gewählte Übersetzung enthält keine gespeicherten Verse.')
+    title,copyright,source=name,'',''
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_modules'").fetchone():
+        meta=db.execute('SELECT title,copyright,source FROM bible_modules WHERE version=?',(name,)).fetchone()
+        if meta:title,copyright,source=meta
+    root=ET.Element('XMLBIBLE',{'biblename':name})
+    info=ET.SubElement(root,'INFORMATION')
+    for key,value in [('title',title or name),('rights',copyright),('source',source)]:
+        if value:ET.SubElement(info,key).text=value
+    current_book=current_chapter=None
+    for book,chapter,verse,text in rows:
+        if not 1<=book<=66 or min(chapter,verse)<1 or not text or not text.strip():
+            raise ValueError(f'Ungültiger gespeicherter Vers: {book}:{chapter}:{verse}')
+        if current_book!=book:
+            book_node=ET.SubElement(root,'BIBLEBOOK',{'bnumber':str(book)})
+            current_book=book;current_chapter=None
+        if current_chapter!=chapter:
+            chapter_node=ET.SubElement(book_node,'CHAPTER',{'cnumber':str(chapter)})
+            current_chapter=chapter
+        ET.SubElement(chapter_node,'VERS',{'vnumber':str(verse)}).text=text
+    ET.indent(root,space='  ')
+    temp=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='wb',dir=path.parent,prefix='.bible-export-',suffix='.xml',delete=False) as out:
+            temp=Path(out.name)
+            ET.ElementTree(root).write(out,encoding='utf-8',xml_declaration=True)
+        # Verify the generated file is valid for our own importer before
+        # publishing it. Detect invalid XML characters or lost verse text.
+        _,exported=read_bible_xml(temp)
+        if exported!=rows:raise ValueError('Der XML-Export würde Versdaten verändern.')
+        os.replace(temp,path)
+    finally:
+        if temp is not None:temp.unlink(missing_ok=True)
+    return len(rows)
+
 
 def save_translation(db,name,metadata,rows):
     name=name.strip()
