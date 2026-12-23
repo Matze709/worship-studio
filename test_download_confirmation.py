@@ -166,6 +166,73 @@ class ConfirmationTests(unittest.TestCase):
         finally:root.destroy()
 
 
+    def test_batch_summary_known_and_unknown_sizes(self):
+        from download_confirmation import selection_summary,download_type
+        files=(DownloadInfo('A.sng','Lied',BASE+'/a',BASE+'/a',512,4096),
+               DownloadInfo('B.png','Anhang',BASE+'/b',BASE+'/b',None,4096),
+               DownloadInfo('C.pdf','Anhang',BASE+'/c',BASE+'/c',32,4096))
+        self.assertEqual(selection_summary(files,(0,1)),(
+            '2 von 3 Dateien ausgewählt','512 Bytes + 1 × unbekannte Größe'))
+        self.assertEqual(selection_summary(files,(1,))[1],'1 × unbekannte Größe')
+        self.assertEqual(selection_summary(files,(0,2))[1],'544 Bytes')
+        self.assertEqual(selection_summary(files,()),('0 von 3 Dateien ausgewählt','0 Bytes'))
+        self.assertEqual(download_type('Lobpreis.SNG'),('Lied','song'))
+        self.assertEqual(download_type('Test.PPTX'),('Präsentation','presentation'))
+
+    def test_batch_dialog_selection_and_cancellation(self):
+        import tkinter as tk
+        from download_confirmation import DownloadBatch,ask_download_batch
+        from workspace_style import Action,palette
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.withdraw()
+            parent=tk.Toplevel(root);parent.geometry('600x450');parent.update()
+            parent.grab_set()
+            files=(DownloadInfo('A.sng','Lied',BASE+'/a?token=SECRET',BASE+'/a',42,4096),
+                   DownloadInfo('B.png','Anhang',BASE+'/b',BASE+'/b',None,4096))
+            batch=DownloadBatch(files)
+            for mode,expected in [('partial',(1,)),('empty',()),('all',(0,1)),('cancel',False)]:
+                errors=[]
+                def inspect():
+                    dialog=next((x for x in parent.winfo_children() if isinstance(x,tk.Toplevel)),None)
+                    try:
+                        self.assertIsNotNone(dialog)
+                        def widgets(w):
+                            for child in w.winfo_children():
+                                yield child
+                                yield from widgets(child)
+                        descendants=list(widgets(dialog))
+                        boxes=[w for w in descendants if isinstance(w,tk.Checkbutton)]
+                        buttons=[w for w in descendants if isinstance(w,Action)]
+                        def button(label):
+                            return next(w for w in buttons if w.text==label)
+                        self.assertEqual(len(boxes),2)
+                        self.assertTrue(all(int(w.getvar(w.cget('variable')))==1 for w in boxes))
+                        self.assertFalse(any('SECRET' in str(w.cget('text')) for w in descendants if isinstance(w,tk.Label)))
+                        if mode=='cancel':
+                            button('Abbrechen').invoke()
+                        else:
+                            if mode=='partial':
+                                boxes[0].invoke()
+                                button('1 Datei herunterladen').invoke()
+                            else:
+                                button('Alle abwählen').invoke()
+                                if mode=='all':
+                                    button('Alle auswählen').invoke()
+                                    button('2 Dateien herunterladen').invoke()
+                                else:
+                                    button('Ohne Downloads fortfahren').invoke()
+                    except Exception as exc:
+                        errors.append(exc)
+                        if dialog is not None:dialog.destroy()
+                root.after(100,inspect)
+                result=ask_download_batch(parent,batch,palette('dark' if mode=='partial' else 'light'))
+                if errors:raise errors[0]
+                self.assertEqual(result,expected)
+                self.assertEqual(parent.grab_current(),parent)
+        finally:root.destroy()
+
     def test_batch_preflight_consent_and_no_get_on_cancel(self):
         from download_confirmation import DownloadBatch
         from pathlib import Path

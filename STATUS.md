@@ -1,3 +1,10 @@
+## Unveröffentlicht – ChurchTools-Download-Auswahl
+
+- Gemeinsamer Download-Dialog im hellen und dunklen Worship-Studio-Stil: übersichtliche, farblich nach Dateityp gegliederte Dateizeilen mit Dateiname, Zweck, Größe, Quelle und gegebenenfalls Weiterleitungsziel. Lange Namen und Quellen umbrechen; Liste scrollbar.
+- Alle Dateien vorausgewählt, einzelne Dateien abwählbar, Alle auswählen / Alle abwählen. Auswahlanzahl und bekannte Gesamtgröße werden unmittelbar aktualisiert; unbekannte Größen bleiben ausdrücklich gekennzeichnet.
+- Feste Aktionsleiste mit Download-Anzahl und Abbrechen; keine Zustimmung durch Schließen, leere Auswahl bleibt von Abbruch unterscheidbar. Downloadprüfung und Freigabe unverändert.
+- Regression: 356 lokale Tests, 318 bestanden, 38 umgebungsbedingt übersprungen; GUI-Regression für Vorauswahl, Einzel- und Sammelauswahl, Abbruch, Dark Mode und Wiederherstellung des modalen Grabs ergänzt. Native visuelle Prüfung steht aus.
+
 ## Unveröffentlicht – Audio-Bedienung und direkte Tonausgabe
 
 - Steuerung im mittleren Präsentationsbereich, schon beim Auswählen eines Audios oder eines Liedes mit Playback sichtbar. Abgerundete Start-/Pause-/Stopp-Schaltflächen im Worship-Studio-Stil; Laufzeit, Pegel, Lautstärke, Loop und tatsächlich verwendetes System-Ausgabegerät.
