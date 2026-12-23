@@ -1,4 +1,5 @@
 """Tk integration for native PowerPoint sessions; Office calls run off the UI thread."""
+import sys
 import threading
 import time
 from queue import Queue, Empty
@@ -19,6 +20,74 @@ class NativePowerPointUI:
     native_stop_reason = None
     native_end_hold = False
     native_held_row = None
+    native_mirror_ids = ()
+    native_mirror = None
+    native_clicker = None
+    native_io_job = None
+    native_mirror_index = None
+    native_frame_seen = False
+
+    def native_stop_io(self):
+        if self.native_io_job is not None:
+            self.r.after_cancel(self.native_io_job);self.native_io_job=None
+        if self.native_clicker is not None:
+            self.native_clicker.stop();self.native_clicker=None
+        if self.native_mirror is not None:
+            self.native_mirror.stop();self.native_mirror=None
+        self.native_frame_seen=False
+
+    def native_stage_still(self,session,index):
+        pages=native_preview_pages(session.row)
+        for key in self.native_mirror_ids:
+            entry=self.windows.get(key)
+            if not entry or not entry[0].winfo_exists():continue
+            if 0<=index<len(pages):
+                try:self.draw_image(entry[1],pages[index]);continue
+                except Exception:pass
+            entry[1].clear()
+
+    def native_update_io(self,session,index):
+        if self.native_mirror_ids and index!=self.native_mirror_index:
+            self.native_mirror_index=index
+            if not self.native_frame_seen:self.native_stage_still(session,index)
+        if sys.platform!='win32':return
+        if self.native_clicker is None:
+            from presenter import NativePresenter
+            self.native_clicker=NativePresenter()
+        handle=session.window_handle
+        if self.native_mirror_ids and isinstance(handle,int) and handle>0:
+            if self.native_mirror is None or self.native_mirror.hwnd!=handle:
+                if self.native_mirror is not None:self.native_mirror.stop()
+                from native_mirror import NativeMirror
+                self.native_mirror=NativeMirror(handle)
+                self.native_frame_seen=False
+        if self.native_io_job is None:self.native_io_job=self.r.after(60,self.native_io_poll)
+
+    def native_io_poll(self):
+        self.native_io_job=None
+        session=self.native_session
+        if session is None:return
+        clicker=self.native_clicker
+        if clicker is not None:
+            while True:
+                try:action=clicker.events.get_nowait()
+                except Empty:break
+                if not self.r.grab_current():self.native_submit(action)
+        mirror=self.native_mirror
+        if mirror is not None:
+            try:frame=mirror.frames.get_nowait()
+            except Empty:pass
+            else:
+                if frame is not None:
+                    self.native_frame_seen=True
+                    for key in self.native_mirror_ids:
+                        entry=self.windows.get(key)
+                        if entry and entry[0].winfo_exists():entry[1].camera_frame(frame)
+                elif self.native_frame_seen:
+                    self.native_frame_seen=False
+                    self.native_stage_still(session,self.native_last_index)
+        self.native_io_job=self.r.after(60,self.native_io_poll)
+
 
     def native_cover_output(self,hold=False):
         """Put Worship Studio in front of the projector before closing Office."""
@@ -83,17 +152,18 @@ class NativePowerPointUI:
             message='Microsoft PowerPoint (Desktopversion) ist nicht installiert. Die Originaldatei bleibt gespeichert.'
             self.status.set(message);mb.showerror('PowerPoint nicht verfügbar',message,parent=self.r)
             return
-        if len(active) != 1:
-            message='Native PowerPoint-Ausgabe: bitte genau einen Ausgabebildschirm für diese Position wählen.'
-            self.status.set(message);mb.showwarning('PowerPoint-Ausgabe',message,parent=self.r)
-            return
         if getattr(self,'native_preview_jobs',set()):
             message='PowerPoint-Vorschaubilder werden noch erzeugt. Bitte kurz warten und erneut „Live anzeigen“ wählen.'
             self.status.set(message);mb.showinfo('PowerPoint wird vorbereitet',message,parent=self.r)
             return
-        target=active[0]
+        target=self.monitor_output if self.monitor_output in active else active[0]
         screen=screens.get(target)
-        self.window(target,screen,checked=True)
+        for key in active:self.window(key,screens.get(key),checked=True)
+        self.native_mirror_ids=tuple(key for key in active if key!=target)
+        self.native_mirror_index=None
+        self.native_frame_seen=False
+        for key in self.native_mirror_ids:
+            self.windows[key][1].set_output_clock(None)
         window=self.windows[target][0]
         bounds=screen
         if bounds is None:
@@ -152,6 +222,7 @@ class NativePowerPointUI:
     def native_submit(self, action):
         session=self.native_session
         if session is None:return
+        if action=='stop':self.native_stop_io()
         if self.native_shutdown_callback is not None and action!='stop':return
         if self.native_pending:
             if action=='stop':self.native_queue=['stop']
@@ -252,8 +323,11 @@ class NativePowerPointUI:
             else:self.live.clear(f'PowerPoint · Folie {value+1} / {session.count}\nOriginalausgabe in PowerPoint')
             self.live_name.set(row['title'])
             self.parts.mark_live(row,value)
+            if "stop" not in self.native_queue:self.native_update_io(session,value)
             warning=' · Fensterposition bitte in PowerPoint prüfen' if session.placement_warning is True else ''
             self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Folie {value+1}/{session.count}'+warning)
+            if self.native_mirror_ids and not self.native_frame_seen:
+                self.status.set(f'PowerPoint live · Folie {value+1}/{session.count} · weitere Ausgaben: Standbild'+warning)
             if session.held_at_end is True:
                 self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Letzte Folie bleibt live'+warning)
             if self.native_queue:self.native_submit(self.native_queue.pop(0))
@@ -266,6 +340,7 @@ class NativePowerPointUI:
         self.native_submit('status')
 
     def native_finished(self):
+        self.native_stop_io()
         target=self.native_target
         session=self.native_session
         self.native_session=None
@@ -276,6 +351,10 @@ class NativePowerPointUI:
         if entry and entry[0].winfo_exists():
             if not hold:entry[1].clear()
             entry[0].deiconify();entry[0].lift();entry[0].attributes('-topmost',False)
+        for key in self.native_mirror_ids:
+            secondary=self.windows.get(key)
+            if secondary and secondary[0].winfo_exists() and not hold:secondary[1].clear()
+        self.native_mirror_ids=()
         if not hold:self.live.clear('PowerPoint beendet')
         self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
         if hold:
@@ -298,6 +377,7 @@ class NativePowerPointUI:
         if self.native_session is None:
             callback(None)
             return
+        self.native_stop_io()
         self.native_after_stop=None
         self.native_shutdown_callback=callback
         self.native_session.record_event('Stopp: Worship Studio wird beendet')
@@ -328,6 +408,7 @@ class NativePowerPointUI:
         """For switching live content: do not replace output until Office confirms stop."""
         if self.native_session is None:return True
         if callback is not None:self.native_after_stop=callback
+        self.native_stop_io()
         self.native_end_hold=False
         self.native_cover_output()
         self.native_session.record_event('Stopp: Bedienbefehl (Ausblenden / Wechsel)')

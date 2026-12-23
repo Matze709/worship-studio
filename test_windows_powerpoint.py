@@ -46,6 +46,20 @@ class WindowsPowerPointTests(unittest.TestCase):
             self.assertEqual([c.kwargs['env']['WORSHIP_PP_ACTION'] for c in runner.call_args_list],
                              ['start','next','next','next','next','previous','previous','stop'])
 
+    def test_window_handle_and_borderless_transport(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(FIXTURE,home)
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in
+                                     ('window:12345:1','window:12345:held:2','ended')])
+            session=PowerPointSession(row,home,runner,platform='win32')
+            self.assertEqual(session.command('start'),0)
+            self.assertEqual(session.window_handle,12345)
+            self.assertEqual(session.command('next'),1)
+            self.assertTrue(session.held_at_end)
+            session.command('stop')
+        self.assertIn('Borderless($handle)',SCRIPT)
+        self.assertIn('0x34',SCRIPT)
+
     def test_transport_has_click_guard_and_scoped_cleanup(self):
         self.assertIn('GetClickCount()',SCRIPT)
         self.assertIn('GetClickIndex()',SCRIPT)

@@ -85,6 +85,8 @@ class GlobalPresenter:
             # Only Page Up/Down and configured F-keys, no text input.
             down={key for key in WIN_KEY_CODES if self.win_user.GetAsyncKeyState(key)&0x8000}
             pressed=down-self.win_down;self.win_down=down
+            native=getattr(self.app,"native_clicker",None)
+            if native:pressed-=native.registered
             app=self.app
             if (pressed and self.windows_other_app() and
                 (getattr(app,'native_session',None) or getattr(app.parts,'live_row',None) is not None)
@@ -121,3 +123,36 @@ class GlobalPresenter:
         while not self.events.empty():
             try:self.events.get_nowait()
             except Empty:break
+
+
+class NativePresenter:
+    """Own PageUp/Down only for the lifetime of a Windows native show."""
+    def __init__(self):
+        import threading
+        self.events=Queue(maxsize=16)
+        self.closed=threading.Event()
+        self.registered=set()
+        threading.Thread(target=self.run,daemon=True,name='worship-pp-presenter').start()
+
+    def run(self):
+        import ctypes as c
+        from ctypes import wintypes as t
+        u=c.WinDLL('user32',use_last_error=True)
+        actions={1:(0x22,'next'),2:(0x21,'previous')}
+        msg=t.MSG()
+        try:
+            for ident,(key,_) in actions.items():
+                if u.RegisterHotKey(None,ident,0x4000,key):self.registered.add(key)
+            while not self.closed.is_set():
+                while u.PeekMessageW(c.byref(msg),None,0x0312,0x0312,1):
+                    action=actions.get(msg.wParam)
+                    if action:
+                        try:self.events.put_nowait(action[1])
+                        except Exception:pass
+                self.closed.wait(.02)
+        finally:
+            for ident,(key,_) in actions.items():
+                if key in self.registered:u.UnregisterHotKey(None,ident)
+            self.registered.clear()
+
+    def stop(self):self.closed.set()

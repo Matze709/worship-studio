@@ -109,6 +109,8 @@ try {
     $clicks = Get-ClickState $v
     $held = $last -and ($clicks[0] -ge $clicks[1])
     $warning = $false
+    $handle = [IntPtr]::Zero
+    try { $handle = [IntPtr][long]$win.HWND } catch {}
     if ($env:WORSHIP_PP_BOUNDS) {
         try {
             $b = @($env:WORSHIP_PP_BOUNDS.Split(',') | ForEach-Object { [int]$_ })
@@ -118,6 +120,14 @@ using System;
 using System.Runtime.InteropServices;
 public static class WorshipWindow {
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", SetLastError=true)] static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("user32.dll", SetLastError=true)] static extern int SetWindowLong(IntPtr h, int index, int value);
+    public static bool Borderless(IntPtr h) {
+        const int frame = 0x00CF0000, edge = 0x00020300;
+        SetWindowLong(h, -16, GetWindowLong(h, -16) & ~frame);
+        SetWindowLong(h, -20, GetWindowLong(h, -20) & ~edge);
+        return (GetWindowLong(h, -16) & frame) == 0 && (GetWindowLong(h, -20) & edge) == 0;
+    }
     [DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
 }
 "@
@@ -125,7 +135,8 @@ public static class WorshipWindow {
             if ($handle -eq [IntPtr]::Zero) { throw 'Kein Fensterhandle' }
             $oldDpi = [WorshipWindow]::SetThreadDpiAwarenessContext([IntPtr](-4))
             try {
-                if (-not [WorshipWindow]::SetWindowPos($handle,[IntPtr]::Zero,$b[0],$b[1],$b[2],$b[3],0x14)) {
+                if (-not [WorshipWindow]::Borderless($handle)) { throw "Fensterrahmen konnte nicht entfernt werden" }
+                if (-not [WorshipWindow]::SetWindowPos($handle,[IntPtr]::Zero,$b[0],$b[1],$b[2],$b[3],0x34)) {
                     throw 'Positionierung fehlgeschlagen'
                 }
             } finally {
@@ -144,6 +155,7 @@ public static class WorshipWindow {
     $value = [string]$index
     if ($held) { $value = 'held:' + $value }
     if ($warning) { $value = 'placement-warning:' + $value }
+    if ($handle -ne [IntPtr]::Zero) { $value = "window:" + $handle.ToInt64() + ":" + $value }
     Write-Result $value
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)

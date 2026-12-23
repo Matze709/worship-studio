@@ -5,6 +5,10 @@
 - Audio bleibt bei bloßer Auswahl und Folienwechsel erhalten. Start ist vor dem Live-Schalten möglich; keine Änderung der sichtbaren Folie. Andere Live-Positionen stoppen den Ton weiterhin.
 - Regression: 337 lokale Tests, 300 bestanden, 37 umgebungsbedingt übersprungen; echter PyAV-Decoder mit messbarem PCM-Signal und simuliertem Audio-Gerät über Windows Actions. Physische Tonausgabe am Zielgerät nicht überprüfbar.
 
+## Version 0.17.39 (macOS arm64 / Windows x64 Preview)
+
+Native PowerPoint-Ausgabe: alle ausgewählten Ausgaben berücksichtigen, bevorzugt Beamer als Originalausgabe. Windows: randloses Präsentationsfenster, während der Wiedergabe registrierte Presenter-Tasten Bild auf/ab, Spiegelung des Präsentationsfensters auf Zusatzbildschirme; Standbild bei fehlendem Frame. macOS-Zusatzausgaben zeigen die Folienvorschau. Physische Presenter-, Video- und Mehrmonitor-Tests mit installiertem Office stehen noch aus.
+
 ## Version 0.17.38 (macOS arm64 / Windows x64 Preview)
 
 - macOS-Kontextmenü: tatsächliche Position nach Aqua-Map berücksichtigen, Scrollbereich bei Verschiebung unter die Menüleiste begrenzen; GUI-Test benutzt den real nutzbaren Arbeitsbereich.

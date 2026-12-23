@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.38 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.39 preview. Independent offline desktop implementation."""
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
 # dependency that could start another process (including Whisper).
@@ -181,7 +181,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
         self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
-        r.title('Worship Studio 0.17.38 – Testversion')
+        r.title('Worship Studio 0.17.39 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -1702,11 +1702,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
-        if row['kind']=='native_presentation' and len(active)>1:
-            target=self.monitor_output if self.monitor_output in active else active[0]
-            # PowerPoint can show on only one monitor. Resolve legacy/multiple
-            # assignments for this playback without changing the saved plan.
-            active=[target]
         try:screens=self.output_screens(active)
         except Exception as e:self.status.set(str(e));return
         if row['kind']=='native_presentation':return self.start_native(row,active,screens)

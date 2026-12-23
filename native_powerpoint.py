@@ -253,6 +253,7 @@ class PowerPointSession:
         self.path = base / ('Worship-' + uuid.uuid4().hex + '.ppsx')
         self.bounds = tuple(int(bounds[k]) for k in ('x','y','width','height')) if bounds else None
         if self.bounds and min(self.bounds[2:])<100:raise ValueError('Ungültige PowerPoint-Ausgabegröße.')
+        self.window_handle = None
         self.placement_warning = False
         self.placement_attempted = False
         self.log_path = base.parent / 'powerpoint-live.log'
@@ -368,6 +369,11 @@ class PowerPointSession:
                            'stop': 'PowerPoint konnte die Präsentation nicht beenden.'}[action]
             raise ValueError(message + '\n' + detail[-450:])
         value = result.stdout.strip()
+        if self.platform == "win32":
+            match = re.match(r"^window:(\d+):", value)
+            if match:
+                self.window_handle = int(match.group(1))
+                value = value[match.end():]
         if value == APP_CLOSED:
             try:self.path.unlink(missing_ok=True)
             except OSError:self.record_event('Temporäre Sitzungsdatei konnte nicht entfernt werden')
