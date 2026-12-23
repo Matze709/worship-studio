@@ -54,20 +54,109 @@ def section_key(s):
     s=s.strip().rstrip(':').casefold()
     return re.sub(r'^(verse|strophe)\b','vers',re.sub(r'^chorus$','refrain',s))
 
+# Section labels are editor identities; repeated uses belong in the order.
+_MARKER = re.compile(r'^(?:vers(?:e)?|strophe|refrain|chorus|ref|bridge|brücke|pre[- ]?chorus|intro|outro|schluss|coda|tag|zwischenspiel)(?:\s*\d+)?(?:\s*[-–—:]\s*.+)?\s*:?$', re.I)
+
+def instrumental(label):
+    return bool(re.match(r'^(?:intro|outro|zwischenspiel)(?:\b|$)', label.strip(), re.I))
+
+def normalize_song(item):
+    """Repair legacy repeated labels without discarding distinct lyrics.
+
+    Consecutive different pages of the same section form one editable
+    section. Identical occurrences share a section; genuinely different
+    non-consecutive versions retain separate, unambiguous labels.
+    """
+    raw = item.get('sections', [])
+    if not raw:
+        return item
+    old_order = item.get('order', [p['label'] for p in raw])
+    labels = [p['label'] for p in raw]
+    if len({section_key(label) for label in labels}) == len(labels):
+        return item
+    groups = []
+    for part in raw:
+        label, lyrics = part['label'], part['text']
+        key = section_key(label)
+        if groups and groups[-1][0] == key and lyrics not in groups[-1][2]:
+            groups[-1][2].append(lyrics)
+        else:
+            groups.append((key, dict(part), [lyrics]))
+    sections, occurrence_order, seen, first = [], [], {}, {}
+    reserved = {section_key(label) for label in labels}
+    for key, part, pages in groups:
+        lyrics = '\n\n'.join(pages)
+        identity = (key, lyrics)
+        if identity not in seen:
+            label = part['label']
+            if key in first:
+                n = 2
+                while section_key(f'{label} (Variante {n})') in reserved:
+                    n += 1
+                label = f'{label} (Variante {n})'
+                reserved.add(section_key(label))
+            first.setdefault(key, label)
+            seen[identity] = label
+            sections.append(dict(part, label=label, text=lyrics))
+        occurrence_order.append(seen[identity])
+    if [section_key(x) for x in old_order] == [section_key(x) for x in labels]:
+        order = occurrence_order
+    else:
+        # Explicit arrangements refer to the first definition; if the
+        # arrangement enumerates each occurrence, preserve its variants.
+        grouped_keys = [g[0] for g in groups]
+        if [section_key(x) for x in old_order] == grouped_keys:
+            order = occurrence_order
+        else:
+            order = [first.get(section_key(x), x) for x in old_order]
+    result = dict(item, sections=sections, order=order)
+    result['metadata'] = dict(item.get('metadata', {}), VerseOrder=','.join(order))
+    result['warnings'] = [f'Unbekannter Abschnitt: {x}' for x in order
+                          if section_key(x) not in {section_key(p['label']) for p in sections}]
+    return result
+
+def song_slides(item):
+    """Shared presentation path, including previously saved songs."""
+    item = normalize_song(item)
+    parts = {section_key(p['label']): p for p in item['sections']}
+    slides = []
+    for key in item['order']:
+        part = parts.get(section_key(key))
+        if not part:
+            raise ValueError('Liedabschnitt fehlt: '+key)
+        if not part['text'].strip():
+            if instrumental(part['label']):
+                slides.append((part['label'], ''))
+                continue
+            raise ValueError('Text fehlt in '+part['label'])
+        for page in re.split(r'\n[ \t]*\n', part['text'].strip()):
+            lines = page.splitlines()
+            slides.extend((part['label'], '\n'.join(lines[i:i+6]))
+                          for i in range(0, len(lines), 6))
+    return slides
+
 def song(data):
-    text=decode(data); blocks=re.split(r'^---\s*$',text,flags=re.M); meta={}
+    text=decode(data); blocks=re.split(r'^---[ \t]*\r?$',text,flags=re.M); meta={}
     for line in blocks[0].splitlines():
         if line.startswith('#') and '=' in line:
             k,v=line[1:].split('=',1); meta[k]=v
     sections=[]
+    explicit = [x.strip() for x in meta.get('VerseOrder','').split(',') if x.strip()]
+    known = {section_key(x) for x in explicit}
     for block in blocks[1:]:
         lines=block.strip('\r\n').splitlines()
         if not lines: continue
         label,*lyrics=lines
+        if not (_MARKER.fullmatch(label.strip()) or section_key(label) in known):
+            # SongBeamer continuation pages omit the section marker.
+            if sections:
+                sections[-1]['text'] += '\n\n' + '\n'.join(lines)
+                continue
+            label,lyrics='Vers 1',lines
         if lyrics and section_key(lyrics[0])==section_key(label): lyrics.pop(0)
         sections.append({'label':label,'text':'\n'.join(lyrics)})
-    order=meta.get('VerseOrder','').split(',') if meta.get('VerseOrder') else [x['label'] for x in sections]
-    return {'metadata':meta,'sections':sections,'order':order,'warnings':[f'Unbekannter Abschnitt: {x}' for x in order if section_key(x) not in {section_key(y['label']) for y in sections}]}
+    order=explicit or [x['label'] for x in sections]
+    return normalize_song({'metadata':meta,'sections':sections,'order':order,'warnings':[f'Unbekannter Abschnitt: {x}' for x in order if section_key(x) not in {section_key(y['label']) for y in sections}]})
 
 def song_marker(props, churchtools=False):
     """Known export markers; blue is a ChurchTools-specific heuristic."""
@@ -157,3 +246,4 @@ def import_path(path, churchtools=None):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('path'); args=p.parse_args(); print(json.dumps(import_path(args.path),ensure_ascii=False,indent=2))
+
