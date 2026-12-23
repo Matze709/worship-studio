@@ -47,7 +47,7 @@ def paste(raw):
         l=l.strip()
         m=re.match(r'^(Titel|Text|Autor|Musik|Komponist|CCLI(?:-Nummer)?|Copyright|Verlag|Reihenfolge)\s*:\s*(.*)$',l,re.I)
         if m: meta[keys[m[1].casefold()]]=m[2]; continue
-        if re.fullmatch(r'(Vers|Verse|Strophe|Refrain|Chorus|Bridge|Pre-Chorus|Intro|Outro|Zwischenspiel)(?:\s*\d+)?\s*:?',l,re.I):
+        if re.fullmatch(r'(Vers|Verse|Strophe|Refrain|Chorus|Bridge|Pre-Chorus|Intro|Outro|Zwischenspiel)(?:\s*\d+)?(?:\s+[-–—]\s+[^,]+|\s+\(Teil \d+\))?\s*:?',l,re.I):
             if sections:
                 previous=sections[-1]['text'].splitlines()
                 if previous and previous[-1].strip() in ('--','---'):sections[-1]['text']='\n'.join(previous[:-1])
@@ -2031,7 +2031,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         title_entry.focus_set()
 
     def edit_song(self,s,parent,assign_row=None):
-        from editing_tools import validate_song
+        from editing_tools import validate_song,confirm_duplicate_sections
         w=self.dialog_window('Lied prüfen und korrigieren','Kontrolliere Text, Metadaten und Reihenfolge vor dem Speichern.',(960,740),parent=parent)
         w.minsize(720,550)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -2052,7 +2052,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             x=parse_new_song(metadata,t.get('1.0','end-1c'))
             x['metadata'].update(metadata)
             sequence=[a.strip() for a in order.get().split(',') if a.strip()]
-            x=validate_song(s,x['metadata'],x['sections'],sequence,section_key)
+            x=validate_song(s,x['metadata'],x['sections'],sequence,section_key,
+                            confirm_duplicates=lambda duplicates:confirm_duplicate_sections(w,duplicates))
+            if x is None:return
             if assign_row is not None:
                 self.save_assigned_choice(assign_row,x,w,lambda:(w.destroy(),parent.destroy()));return
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return

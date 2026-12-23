@@ -41,28 +41,69 @@ def sequence_row_colors(label, colors=None, surface='#F3F6F7'):
     bg='#'+''.join(f'{round(int(surface[i:i+2],16)*.60+int(accent[i:i+2],16)*.40):02X}' for i in (1,3,5))
     return dict(background=bg,foreground=contrast(bg),selectbackground=accent,selectforeground=contrast(accent))
 
-def validate_song(original, metadata, sections, order, key):
-    """Preserve unknown metadata and section data; validate order with repeats."""
+def validate_song(original, metadata, sections, order, key, *, confirm_duplicates=None):
+    """Preserve all lyrics; require consent before disambiguating duplicate labels."""
     result=copy.deepcopy(original)
     if not metadata.get('Title','').strip():raise ValueError('Bitte einen Liedtitel eingeben.')
     if not sections:raise ValueError('Mindestens ein Liedabschnitt ist nötig.')
-    seen={}
+    groups={}
     for part in sections:
         label=part.get('label','').strip()
         if not label or ',' in label:raise ValueError('Abschnittsname darf nicht leer sein oder ein Komma enthalten.')
         if not part.get('text','').strip():raise ValueError('Text fehlt in '+label)
-        k=key(label)
-        if k in seen:raise ValueError('Abschnitt doppelt: '+label)
-        seen[k]=label
+        groups.setdefault(key(label),[]).append(label)
     if not order:raise ValueError('Bitte eine Abspielreihenfolge festlegen.')
-    if any(key(x) not in seen for x in order):raise ValueError('Reihenfolge enthält einen unbekannten Abschnitt.')
-    result['metadata'].update(metadata)
+    if any(key(x) not in groups for x in order):raise ValueError('Reihenfolge enthält einen unbekannten Abschnitt.')
+    duplicates=[(labels[0],len(labels)) for labels in groups.values() if len(labels)>1]
+    if duplicates:
+        if confirm_duplicates is None:raise ValueError('Abschnitt doppelt: '+duplicates[0][0])
+        if not confirm_duplicates(duplicates):return None
+    # Name-based playback and SNG VerseOrder require unique section keys.
+    # Reserve existing names first so a generated suffix cannot overwrite one.
+    reserved=set(groups);used=set();names={};parts=[]
+    for part in sections:
+        label=part['label'].strip();k=key(label)
+        choices=names.setdefault(k,[])
+        name=label
+        if choices:
+            n=2
+            while key(f'{label} (Teil {n})') in reserved|used:n+=1
+            name=f'{label} (Teil {n})'
+        used.add(key(name));choices.append(name)
+        parts.append(dict(copy.deepcopy(part),label=name))
+    # A single reference to a split section includes every part. Where the
+    # order already lists each part by the same label, resolve in occurrence
+    # order and cycle for additional repeats. Never drop unreferenced parts
+    # of a referenced duplicate group merely because its name occurs fewer times.
+    totals={}
+    for v in order:totals[key(v)]=totals.get(key(v),0)+1
+    consumed={};sequence=[]
+    for v in order:
+        k=key(v);choices=names[k];index=consumed.get(k,0)
+        if totals[k]<len(choices) and index==totals[k]-1:
+            sequence.extend(choices[index:])
+        else:
+            sequence.append(choices[index%len(choices)])
+        consumed[k]=index+1
+    result.setdefault('metadata',{}).update(metadata)
     result['metadata']['Title']=metadata['Title'].strip()
-    result['sections']=copy.deepcopy(sections)
-    result['order']=[seen[key(x)] for x in order]
-    result['metadata']['VerseOrder']=','.join(result['order'])
+    result['sections']=parts
+    result['order']=sequence
+    result['metadata']['VerseOrder']=','.join(sequence)
     result.pop('warnings',None)
     return normalize_song_sections(result)
+
+
+def confirm_duplicate_sections(parent,duplicates):
+    details='\n'.join(f'• {label} ({count} Abschnitte)' for label,count in duplicates)
+    return mb.askyesno('Gleichnamige Liedabschnitte',
+        'Diese Abschnitte haben denselben Namen:\n\n'+details+
+        '\n\nSind das beabsichtigte, getrennte Liedteile? '
+        'Beim Speichern erhalten die weiteren Abschnitte einen eindeutigen Zusatz '
+        'wie „(Teil 2)“. Texte und Abspielreihenfolge bleiben erhalten.\n\n'
+        'Ja: übernehmen und speichern.\nNein: zum Bearbeiten zurückkehren.',
+        default='no',parent=parent)
+
 
 def bind_context(widget, callback):
     widget.bind('<Button-3>',callback)
@@ -463,7 +504,9 @@ class EditingTools:
         item=normalize_song_sections(copy.deepcopy(parsed))
         item.pop('churchtools_origin',None)
         item.pop('churchtools_pending',None)
-        item=validate_song(item,item.get('metadata',{}),item.get('sections',[]),item.get('order',[]),section_key)
+        item=validate_song(item,item.get('metadata',{}),item.get('sections',[]),item.get('order',[]),section_key,
+                           confirm_duplicates=lambda duplicates:confirm_duplicate_sections(parent,duplicates))
+        if item is None:return
         origin=copy.deepcopy(row.get('churchtools_origin') or {})
         if row.get('churchtools_song_id'):origin.setdefault('song_id',row['churchtools_song_id'])
         has_ct=bool(origin or row.get('churchtools_song'))
@@ -664,7 +707,9 @@ class EditingTools:
             if busy[0]:return
             flush()
             try:
-                result=validate_song(original,{k:v.get() for k,v in variables.items()},sections,order,self.section_key)
+                result=validate_song(original,{k:v.get() for k,v in variables.items()},sections,order,self.section_key,
+                                     confirm_duplicates=lambda duplicates:confirm_duplicate_sections(w,duplicates))
+                if result is None:return
                 if row is not None and not any(x is row for x in self.rows):raise ValueError('Ablauf wurde inzwischen geändert.')
                 if origin:
                     result['churchtools_origin']=dict(origin)

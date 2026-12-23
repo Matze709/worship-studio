@@ -1,3 +1,10 @@
+## Unveröffentlicht – Gleichnamige Liedabschnitte bestätigen
+
+- Statt eines blockierenden Fehlers beim Speichern eine gemeinsame Ja/Nein-Abfrage für gleichnamige Liedabschnitte. Bei Nein kein Speichern und keine Änderung am Entwurf.
+- Bei Ja eindeutige Zusätze wie „(Teil 2)“, kollisionsfrei zu vorhandenen Namen. Alle Texte, Abschnittsdaten und referenzierten Folien bleiben separat erhalten; Reihenfolge wird nach Vorkommen zugeordnet, einzelne Referenz auf mehrere Teile wird entsprechend erweitert. SNG-Export und Rückimport verwenden dieselben eindeutigen Namen. Nach erfolgreichem Speichern keine erneute Duplikatabfrage.
+- Gilt für Liededitor, neues Lied und lokale SNG-Zuordnung, vor der Wahl zwischen lokalem Speichern und ChurchTools.
+- Regression: 369 lokale Tests, 330 bestanden, 39 umgebungsbedingt übersprungen; 8 neue Tests einschließlich SNG-Roundtrip und verweigerter Bestätigung. Reale macOS-/Windows-GUI und ChurchTools-Upload müssen noch verifiziert werden.
+
 ## Version 0.17.40 (macOS arm64 / Windows x64 Preview) – Build beauftragt
 
 - Weiterer Build-Fix: Der PDF-/PowerPoint-Vorschautest wartet begrenzt auf den asynchron gelieferten Bildframe und beendet die App noch im temporären Testdatenordner. Unerwartete modale Fehlerdialoge führen zu Testfehlern statt Blockade. Installer-Tests liefern bei Hängern Stacktraces und haben ein separates 8-Minuten-Limit.
