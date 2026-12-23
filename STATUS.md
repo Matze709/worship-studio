@@ -1,18 +1,20 @@
-## Unveröffentlicht – Änderungsdatum der ChurchTools-Ablaufpläne
+## Version 0.17.40 (macOS arm64 / Windows x64 Preview) – Build beauftragt
+
+### Änderungsdatum der ChurchTools-Ablaufpläne
 
 - Veranstaltungswahl zeigt unter dem Veranstaltungstermin „Zuletzt geändert: TT.MM.JJJJ · HH:MM Uhr“ (lokale Systemzeit). Ausschließlich das Änderungsdatum aus den Metadaten des Ablaufplans; kein Ersatz durch das Veranstaltungs- oder Erstellungsdatum.
 - Metadaten werden im Hintergrund mit bis zu drei parallelen Leseabfragen geladen. Auswahl und Suche bleiben bedienbar; Aktualisieren verwirft alte Ergebnisse, Schließen stoppt weitere Abfragen. Kein Dateiimport, keine Änderung in ChurchTools.
 - Fehlende Abläufe, fehlende Berechtigungen und nicht verfügbare Zeitangaben werden unterschieden.
 - Regression: 361 lokale Tests, 322 bestanden, 39 umgebungsbedingt übersprungen (einschließlich neuer GUI-Prüfung). Prüfung mit realer ChurchTools-Instanz und nativer Fensterdarstellung offen.
 
-## Unveröffentlicht – ChurchTools-Download-Auswahl
+### ChurchTools-Download-Auswahl
 
 - Gemeinsamer Download-Dialog im hellen und dunklen Worship-Studio-Stil: übersichtliche, farblich nach Dateityp gegliederte Dateizeilen mit Dateiname, Zweck, Größe, Quelle und gegebenenfalls Weiterleitungsziel. Lange Namen und Quellen umbrechen; Liste scrollbar.
 - Alle Dateien vorausgewählt, einzelne Dateien abwählbar, Alle auswählen / Alle abwählen. Auswahlanzahl und bekannte Gesamtgröße werden unmittelbar aktualisiert; unbekannte Größen bleiben ausdrücklich gekennzeichnet.
 - Feste Aktionsleiste mit Download-Anzahl und Abbrechen; keine Zustimmung durch Schließen, leere Auswahl bleibt von Abbruch unterscheidbar. Downloadprüfung und Freigabe unverändert.
 - Regression: 356 lokale Tests, 318 bestanden, 38 umgebungsbedingt übersprungen; GUI-Regression für Vorauswahl, Einzel- und Sammelauswahl, Abbruch, Dark Mode und Wiederherstellung des modalen Grabs ergänzt. Native visuelle Prüfung steht aus.
 
-## Unveröffentlicht – Audio-Bedienung und direkte Tonausgabe
+### Audio-Bedienung und direkte Tonausgabe
 
 - Steuerung im mittleren Präsentationsbereich, schon beim Auswählen eines Audios oder eines Liedes mit Playback sichtbar. Abgerundete Start-/Pause-/Stopp-Schaltflächen im Worship-Studio-Stil; Laufzeit, Pegel, Lautstärke, Loop und tatsächlich verwendetes System-Ausgabegerät.
 - Reine Audiodateien werden nicht mehr mit dem Video-Player abgespielt. PyAV dekodiert PCM, PortAudio/sounddevice gibt die Samples über das Standard-Ausgabegerät aus. Geräte-/Decoderfehler werden als Fehler angezeigt; keine scheinbar erfolgreiche Wiedergabe ohne Samples.
