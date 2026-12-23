@@ -7,6 +7,8 @@
 
 ## Version 0.17.39 (macOS arm64 / Windows x64 Preview)
 
+Mittlerer Folienbrowser: schwarze und inaktive Ausgaben neben Liedtext oder Bild ausgeblendet. Unterschiedliche tatsächliche Inhalte (Bild/Liedtext) bleiben getrennt; rechts und im Ablaufplan bleibt die Ausgabeauswahl sichtbar.
+
 Bildvorschau und Folienkacheln: Dateien werden in separaten Hintergrundthreads dekodiert und auf Vorschaugröße reduziert; Auswahl hat Vorrang vor Kacheln. Begrenzter LRU-Cache mit Änderungsprüfung, keine veralteten Bilder nach schnellem Positionswechsel. Live-Bildqualität und Ausgaberouting bleiben unverändert. Hardware-Messung unter Windows steht aus.
 
 Native PowerPoint-Ausgabe: alle ausgewählten Ausgaben berücksichtigen, bevorzugt Beamer als Originalausgabe. Windows: randloses Präsentationsfenster, während der Wiedergabe registrierte Presenter-Tasten Bild auf/ab, Spiegelung des Präsentationsfensters auf Zusatzbildschirme; Standbild bei fehlendem Frame. macOS-Zusatzausgaben zeigen die Folienvorschau. Physische Presenter-, Video- und Mehrmonitor-Tests mit installiertem Office stehen noch aus.

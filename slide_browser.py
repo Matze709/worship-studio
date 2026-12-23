@@ -36,7 +36,10 @@ def song_tile_groups(row,index,profiles,selected,preferred):
 
     Header, next-slide footer, font, positioning and output geometry are
     intentionally not compared: the grid is a slide browser, not a monitor.
-    Only active/assigned outputs participate in the grouping.
+    Only selected outputs participate in the grouping. Suppress black or
+    inactive outputs beside real content; their state remains visible in
+    the plan and the output monitors. If no content exists, keep one
+    placeholder rather than rendering an empty tile.
     """
     groups={}
     for profile in profiles:
@@ -44,8 +47,14 @@ def song_tile_groups(row,index,profiles,selected,preferred):
         mode,path=direction_content(row,index,profile['id'])
         key=('image+lyrics' if mode in ('both','background') else mode,path)
         groups.setdefault(key,[]).append(profile)
+    # Do not duplicate lyrics/images with an empty display panel.
+    visible=[group for (mode,_),group in groups.items() if mode not in ('black','none')]
+    if not visible:
+        # Keep a meaningful placeholder if all selected outputs are blank.
+        blank=groups.get(('black','')) or groups.get(('none',''))
+        visible=[blank] if blank else []
     # Choose the usual preview output within each group, when available.
-    return [sorted(group,key=lambda p:p['id']!=preferred) for group in groups.values()]
+    return [sorted(group,key=lambda p:p['id']!=preferred) for group in visible]
 
 def song_tile_panel_count(row,slide_count,profiles,selected,preferred):
     if not direction_enabled(row):return 0

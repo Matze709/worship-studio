@@ -675,8 +675,34 @@ class StudioFeatures(unittest.TestCase):
         row['image_direction_outputs']['Beamer']='lyrics'
         self.assertEqual(ids(1),[['Beamer','Stage'],['Foyer']])
         row['image_direction_outputs']['Foyer']='black'
-        self.assertEqual(ids(1),[['Beamer','Stage'],['Foyer']])
+        self.assertEqual(ids(1),[['Beamer','Stage']])
         self.assertEqual(ids(1,[]),[])
+
+    def test_song_tile_omits_inactive_and_black_panels_beside_content(self):
+        from slide_browser import song_tile_groups,song_tile_panel_count
+        from image_direction_tools import direction_content
+        profiles=[{'id':n,'name':n} for n in ('Beamer','Stage','Foyer')]
+        selected=['Beamer','Stage','Foyer']
+        row={'kind':'song','image_direction':{'0':'/first.jpg','1':':black:'},
+             'image_direction_outputs':{'Beamer':'images','Stage':'lyrics','Foyer':'none'}}
+        def groups(index,selection=selected):
+            return [[p['id'] for p in group] for group in song_tile_groups(row,index,profiles,selection,'Beamer')]
+        self.assertEqual(groups(0),[['Beamer'],['Stage']])
+        self.assertEqual(groups(1),[['Stage']])
+        self.assertEqual(groups(0,['Stage']),[['Stage']])
+        self.assertEqual(groups(0,['Stage','Foyer']),[['Stage']])
+        self.assertEqual(song_tile_panel_count(row,2,profiles,['Stage','Foyer'],'Beamer'),1)
+        self.assertEqual(song_tile_panel_count(row,2,profiles,selected,'Beamer'),2)
+        row['image_direction_outputs']['Beamer']='black'
+        self.assertEqual(groups(0),[['Stage']])
+        self.assertEqual(song_tile_panel_count(row,2,profiles,selected,'Beamer'),1)
+        self.assertEqual(groups(0,['Beamer','Foyer']),[['Beamer']])
+        self.assertEqual(groups(0,['Foyer']),[['Foyer']])
+        self.assertEqual(groups(0,[]),[])
+        # Rendering rules must not change actual projector or stage routing.
+        self.assertEqual(direction_content(row,0,'Beamer'),('black',''))
+        self.assertEqual(direction_content(row,0,'Stage'),('lyrics',''))
+        self.assertEqual(direction_content(row,0,'Foyer'),('none',''))
 
     def test_song_grid_renders_one_preview_per_content_group(self):
         from types import SimpleNamespace
@@ -711,6 +737,14 @@ class StudioFeatures(unittest.TestCase):
                 self.assertEqual(len(captions(0)),2)
                 self.assertEqual(len(captions(1)),1)
                 self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Beamer'])
+                row['image_direction_outputs']={'Beamer':'none','Stage':'lyrics'}
+                payload.reset_mock();browser.render()
+                self.assertEqual(browser.directed_count(),1)
+                self.assertEqual((len(captions(0)),len(captions(1))),(1,1))
+                self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Stage'])
+                row['image_direction_outputs']['Beamer']='black'
+                browser.render()
+                self.assertEqual((len(captions(0)),len(captions(1))),(1,1))
         finally:root.destroy()
 
     def test_direction_grid_geometry(self):
