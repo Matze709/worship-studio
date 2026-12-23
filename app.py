@@ -191,6 +191,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         self.bg=tk.StringVar(value=self.cfg.get('bg','#101820'));self.fg=tk.StringVar(value=self.cfg.get('fg','#ffffff'))
         self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in self.targets}
         self.shortcuts=load_shortcuts(self.cfg)
+        from preview_images import PreviewImages
+        self._preview_images=PreviewImages(r)
         self.build_ui()
         install_shortcuts(self)
         self.global_presenter=GlobalPresenter(self)
@@ -846,6 +848,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
                 if previous is not None:self.list.selection_set(previous);self.list.see(previous)
                 return
             editor.select_row(next_row)
+        loader=vars(self).get('_preview_images')
+        if loader is not None:loader.cancel('preview')
         self.sync_audio_selection(next_row)
         self.direction_monitor_layout('preview',False)
         self.preview_output_id=self.monitor_output
@@ -1282,6 +1286,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         self.live_monitor_title.set('Live · '+(self.output_name(primary)+' / weitere Ausgaben' if others else ('Alle Ausgaben' if len(names)>1 else self.output_name(primary))))
 
     def preview_slide(self,e=None):
+        loader=vars(self).get('_preview_images')
+        if loader is not None:loader.cancel('preview')
+        def load_image(view,path,paint):
+            if loader is None:
+                paint(self.combo_image({'path':path}));return
+            view.clear('Bild wird geladen …')
+            def ready(image,error):
+                if error:
+                    view.clear('Vorschau nicht verfügbar');self.status.set(error)
+                else:
+                    try:paint(image)
+                    except Exception as exc:
+                        view.clear('Vorschau nicht verfügbar');self.status.set(str(exc))
+            loader.request('preview',view,path,(1600,1600),ready)
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
@@ -1298,9 +1316,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
                     mode,path=self.image_direction(row,sel[0],n) if n in selected else ('none','')
                     view.set_output_clock(None if mode=='none' else self.output_clock_layout(n))
                     try:
-                        if path and path not in images:images[path]=self.combo_image({'path':path})
                         payload=self.slide_payload(row,h,t,bg,fg,n,sel[0]) if mode in ('lyrics','both','background') else None
-                        self.paint_song_output(view,mode,images.get(path),payload,row.get('rich_runs'),preview=True)
+                        def apply(image):
+                            self.paint_song_output(view,mode,image,payload,row.get('rich_runs'),preview=True)
+                        if path and loader is not None:load_image(view,path,apply)
+                        else:
+                            if path and path not in images:images[path]=self.combo_image({'path':path})
+                            if loader is not None:loader.discard('preview',view)
+                            apply(images.get(path))
                     except Exception as exc:
                         view.clear('Vorschau nicht verfügbar');self.status.set(str(exc))
                 self.show_monitor_choices('preview',primary,[n for n in ids if n!=primary],paint)
@@ -1310,6 +1333,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
             self.update_preview_clocks()
             if row['kind']=='combination':
                 visual,content=combination_parts(row)
+                if visual['kind']=='image' and loader is not None:
+                    load_image(self.preview,visual['path'],lambda image:self.draw_combo_view(self.preview,row,content,image,h,t,bg,fg,self.monitor_output,index=sel[0]))
+                    return
                 image=self.combo_image(visual) if visual['kind']=='image' else None
                 session=self.combo_session
                 if session and session['row'] is row and visual['kind']=='camera':image=session['image']
@@ -1318,19 +1344,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
             elif row['kind']=='native_presentation':
                 from native_powerpoint import native_preview_pages
                 pages=native_preview_pages(row)
-                if pages:self.draw_image(self.preview,pages[sel[0]])
+                if pages:load_image(self.preview,pages[sel[0]],self.preview.image_slide)
                 else:self.preview.clear('PowerPoint · Original\nVorschau fehlt – Rechtsklick: Vorschau erzeugen' if row.get('preview_error') else 'PowerPoint · Vorschau wird vorbereitet …')
-            elif row['kind']=='presentation':self.draw_image(self.preview,presentation_pages(row)[sel[0]])
-            elif row['kind']=='image':self.draw_image(self.preview,row['path'])
+            elif row['kind']=='presentation':load_image(self.preview,row['pages'][sel[0]],self.preview.image_slide)
+            elif row['kind']=='image':load_image(self.preview,row['path'],self.preview.image_slide)
             elif row['kind']=='countdown':
                 style=countdown_layout(row.get('countdown_layout'))
                 self.preview.countdown_slide(t,bg,fg,self.font.get(),style,countdown_image(style))
             elif song_background_path(row):
-                self.paint_song_output(self.preview,'background',self.combo_image({'path':song_background_path(row)}),self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),row.get('rich_runs'),preview=True)
+                payload=self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0])
+                load_image(self.preview,song_background_path(row),lambda image:self.paint_song_output(self.preview,'background',image,payload,row.get('rich_runs'),preview=True))
             elif row['kind']=='media':
                 from media_library import poster
                 image=poster(row['path'])
-                if image:self.draw_image(self.preview,image)
+                if image:load_image(self.preview,image,self.preview.image_slide)
                 else:self.preview.clear(('Video' if row['media_type']=='video' else 'Audio')+' · '+row['title']+' (Vorschau stumm)')
             else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
@@ -2390,6 +2417,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
             try:action()
             except Exception as exc:errors.append(str(exc))
         if hasattr(self,'global_presenter'):cleanup(self.global_presenter.stop)
+        if vars(self).get('_preview_images') is not None:cleanup(self._preview_images.close)
         for action in (self.stop_media,self.stop_camera,self.stop_speech_bible,self.stop_timer):
             cleanup(action)
         for name in ('display_watch_job','countdown_preview_job','reopen_job','_live_preview_job'):

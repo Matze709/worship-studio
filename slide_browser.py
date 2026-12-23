@@ -132,6 +132,8 @@ class SlideBrowser(tk.Frame):
         self.target=int(float(value));self.schedule()
 
     def delete(self,*a):
+        loader=vars(self.app).get('_preview_images')
+        if loader is not None:loader.cancel('tiles')
         self.native.delete(*a);self.canvas.yview_moveto(0);self.schedule()
     def insert(self,*a):
         self.native.insert(*a);self.schedule()
@@ -174,6 +176,8 @@ class SlideBrowser(tk.Frame):
         if self.full_dirty:self.render()
         else:self.refresh_markers()
     def cancel_render(self,event=None):
+        loader=vars(self.app).get('_preview_images')
+        if loader is not None:loader.cancel('tiles')
         if self.pending is not None:
             self.after_cancel(self.pending);self.pending=None
     def _notify(self,e=None):
@@ -216,6 +220,33 @@ class SlideBrowser(tk.Frame):
         if overlay:im=blend_text_background(im,*overlay)
         photo=ImageTk.PhotoImage(im,master=self.canvas);self.tile_photos.append(photo)
         self.canvas.create_image(x+w/2,y+h/2,image=photo,tags=tag)
+    def draw_tile_file(self,path,rect,cover,tag,overlay=None,darken=False):
+        """Create the image item now; replace its pixels asynchronously below text."""
+        from PIL import ImageTk
+        loader=vars(self.app).get('_preview_images')
+        x,y,w,h=rect
+        size=(max(1,int(w)),max(1,int(h)))
+        if loader is None:
+            from preview_images import PreviewCache
+            image=PreviewCache().load(path,size,cover)
+            if darken:image=direction_background(image)
+            if overlay:image=blend_text_background(image,*overlay)
+            photo=ImageTk.PhotoImage(image,master=self.canvas);self.tile_photos.append(photo)
+            self.canvas.create_image(x+w/2,y+h/2,image=photo,tags=tag)
+            return
+        c=self.canvas
+        item=c.create_image(x+w/2,y+h/2,tags=tag)
+        def ready(image,error):
+            if not c.winfo_exists() or not c.type(item):return
+            if error:
+                c.create_text(x+w/2,y+h/2,text='Bild fehlt',fill=self.p['red'],tags=tag)
+                return
+            if darken:image=direction_background(image)
+            if overlay:image=blend_text_background(image,*overlay)
+            photo=ImageTk.PhotoImage(image,master=c);self.tile_photos.append(photo)
+            c.itemconfigure(item,image=photo)
+        loader.request('tiles',item,path,size,ready,cover=cover)
+
     def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag,count):
         from PIL import Image,ImageOps
         c=self.canvas;p=self.p
@@ -246,17 +277,7 @@ class SlideBrowser(tk.Frame):
                 continue
             if mode in ('image','both','background'):
                 try:
-                    path=Path(value)
-                    stat=path.stat()
-                    key=(str(path),stat.st_mtime_ns,stat.st_size,round(rw),round(rh),mode)
-                    if key not in self.direction_cache:
-                        with Image.open(path) as source:
-                            thumb=ImageOps.exif_transpose(source).convert('RGB')
-                            thumb.thumbnail((max(1,round(rw)),max(1,round(rh))),Image.Resampling.LANCZOS)
-                        if mode in ('both','background'):thumb=direction_background(thumb)
-                        if len(self.direction_cache)>=128:self.direction_cache.clear()
-                        self.direction_cache[key]=thumb
-                    self.draw_tile_image(self.direction_cache[key],(sx,sy,sw,sh),mode=='background',tag)
+                    self.draw_tile_file(value,(sx,sy,sw,sh),mode=='background',tag,darken=mode in ('both','background'))
                 except Exception:
                     c.create_text(sx+sw/2,sy+sh/2,text='Bild fehlt',fill='#FFB6C1',font=self.meta_font,tags=tag)
                     continue
@@ -297,7 +318,7 @@ class SlideBrowser(tk.Frame):
         current=self.app.rows[rowidx] if rowidx is not None else None
         self.refresh_native_markers(current)
         if self.mode!='grid':return
-        c=self.canvas;c.delete('all')
+        c=self.canvas;c.delete('all');self.tile_photos=[];self.rich_fonts=[]
         width=c.winfo_width()
         if width<45:return
         directed=self.directed_count()
@@ -315,9 +336,7 @@ class SlideBrowser(tk.Frame):
         output=song_tile_output(row,self.app.row_outputs(row) if row and row.get('kind')=='song' else [],self.app.monitor_output)
         self.photo=None
         self.rich_fonts=[];self.tile_photos=[]
-        if not hasattr(self,'direction_cache'):self.direction_cache={}
-        if not directed:self.direction_cache.clear()
-        image=None
+        image=None;image_path=None
         templates=[]
         if row and row.get('kind')=='template':
             try:templates=template_pages(row)
@@ -326,17 +345,12 @@ class SlideBrowser(tk.Frame):
         if row and row.get('kind')=='native_presentation':
             from native_powerpoint import native_preview_pages
             deck=native_preview_pages(row)
-        deck_key=(id(row),tuple(deck),tile,rh) if deck else None
-        if getattr(self,'deck_key',None)!=deck_key:
-            self.deck_key=deck_key;self.deck_cache={}
         if row:
             visual=row.get('visual',{}) if row.get('kind')=='combination' else row
             if song_background_path(row) and not directed:
-                try:image=direction_background(self.app.combo_image({'path':song_background_path(row)}))
-                except Exception:pass
+                image_path=song_background_path(row)
             elif visual.get('kind')=='image':
-                try:image=self.app.combo_image(visual)
-                except Exception:pass
+                image_path=visual.get('path')
             elif visual.get('kind')=='countdown':
                 try:image=countdown_image(countdown_layout(visual.get('countdown_layout')))
                 except ValueError:pass
@@ -344,7 +358,7 @@ class SlideBrowser(tk.Frame):
                 from media_library import poster
                 try:
                     path=poster(visual['path'])
-                    if path:image=self.app.combo_image({'path':path})
+                    if path:image_path=path
                 except Exception:pass
             elif visual.get('kind')=='camera' and row.get('kind')=='combination':
                 session=self.app.combo_session
@@ -366,13 +380,7 @@ class SlideBrowser(tk.Frame):
                     if i<len(templates):self.rich_fonts.extend(draw_template(c,templates[i],(sx,sy,sw,sh),tags=(tag,)))
                 elif row.get('kind')=='presentation' or row.get('kind')=='native_presentation' and deck:
                     try:
-                        if i not in self.deck_cache:
-                            from PIL import Image,ImageTk
-                            with Image.open(deck[i]) as im:
-                                thumb=im.convert('RGB');thumb.thumbnail((max(1,int(sw)),max(1,int(sh))),Image.Resampling.LANCZOS)
-                            self.deck_cache[i]=ImageTk.PhotoImage(thumb,master=c)
-                        photo=self.deck_cache[i];self.tile_photos.append(photo)
-                        c.create_image(sx+sw/2,sy+sh/2,image=photo,tags=tag)
+                        self.draw_tile_file(deck[i],(sx,sy,sw,sh),False,tag)
                     except Exception:
                         c.create_text(sx+sw/2,sy+sh/2,text='Folie fehlt',fill=p['red'],tags=tag)
                 elif row.get('kind')=='native_presentation':
@@ -383,12 +391,12 @@ class SlideBrowser(tk.Frame):
                     if photo is not None:self.tile_photos.append(photo)
                     font=draw_countdown_text(c,t,(sx,sy,sw,sh),style,fg,self.app.font.get(),tags=(tag,))
                     if font is not None:self.rich_fonts.append(font)
-                elif row.get('kind') in ('image','media') and image is not None:
-                    self.draw_tile_image(image,(sx,sy,sw,sh),False,tag)
+                elif row.get('kind') in ('image','media') and image_path:
+                    self.draw_tile_file(image_path,(sx,sy,sw,sh),False,tag)
                 elif song_background_path(row):
-                    if image is None:c.create_text(sx+sw/2,sy+sh/2,text='Hintergrundbild fehlt',fill=p['red'],tags=tag)
+                    if not image_path:c.create_text(sx+sw/2,sy+sh/2,text='Hintergrundbild fehlt',fill=p['red'],tags=tag)
                     else:
-                        self.draw_tile_image(image,(sx,sy,sw,sh),True,tag)
+                        self.draw_tile_file(image_path,(sx,sy,sw,sh),True,tag,darken=True)
                         payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
                         payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
                         self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),False,tags=(tag,)))
@@ -403,11 +411,12 @@ class SlideBrowser(tk.Frame):
                     payload=without_next_slide(payload)
                     if row['layout']=='overlay':payload=(payload[0],payload[1],'#101820',overlay_text_color(payload,'#ffffff'),*payload[4:])
                     transparency=transparency_value(row.get('transparency',0)) if cover else 0
-                    if image is not None:
+                    if image is not None or image_path:
                         overlay=None
                         if cover and 0<transparency<100:
                             tx,ty,tw,th=text_rect;overlay=((tx-vx,ty-vy,tw,th),payload[2],transparency)
-                        self.draw_tile_image(image,visual,cover,tag,overlay)
+                        if image_path:self.draw_tile_file(image_path,visual,cover,tag,overlay)
+                        else:self.draw_tile_image(image,visual,cover,tag,overlay)
                     else:
                         c.create_text(vx+vw/2,vy+vh/2,text='Kamera / Bild',fill='#a5a5bf',font=('TkDefaultFont',max(1,int(min(vw,vh)*.045))),width=max(1,vw-8),tags=tag)
                     self.rich_fonts.extend(draw_text_region(c,payload,*text_rect,scale,content.get('rich_runs'),transparency==0,tags=(tag,)))
