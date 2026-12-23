@@ -22,6 +22,7 @@ from shortcuts import load_shortcuts, install_shortcuts
 from presenter import GlobalPresenter
 from native_powerpoint import native_slides
 from native_powerpoint_ui import NativePowerPointUI
+from output_ownership import OutputOwnership
 from audio_playback_tools import AudioPlaybackTools,is_audio,playback_track
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
@@ -99,7 +100,7 @@ def load_json(p,default):
     except (OSError,ValueError):return default
 def atomic(p,data):
     q=p.with_suffix('.tmp'); q.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8'); q.replace(p)
-class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
+class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     data_home=HOME
     bible_books=tuple(BOOKS)
     theme_names=tuple(THEMES)
@@ -212,7 +213,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         self.display_watch_job=self.r.after(500,self.watch_displays)
         self.countdown_preview_job=self.r.after(200,self.refresh_countdown_preview)
         if self.cfg.get('song_folder'):self.queue_startup_job(self.refresh_song_folder)
-        self.queue_startup_job(self.open_startup_clock_outputs)
+        self.queue_startup_job(self.open_startup_outputs)
         if len(sys.argv)>1 and Path(sys.argv[1]).is_file():self.open_path(sys.argv[1])
         if recovered_settings:
             try:
@@ -1457,6 +1458,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
                         if unsafe:self.native_display_lost()
                     if unsafe:
                         self.close_output(n);closed.append(self.output_name(n))
+                self.sync_output_visibility()
                 self.refresh_monitor_formats()
                 if closed:
                     if getattr(self,'native_session',None) is None:
@@ -1468,7 +1470,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
         if not checked:screen=self.output_screens([n]).get(n)
         if n not in self.windows or not self.windows[n][0].winfo_exists():
             w=tk.Toplevel(self.r);w.title(self.output_name(n));w.configured_geometry=self.geometry[n].get();w.geometry(w.configured_geometry)
-            w.attributes('-topmost',False)
+            w.attributes('-topmost',self.output_control_options()['topmost'] and not self.outputs_released)
             view=SlideSurface(w);view.pack(fill='both',expand=True);view.clear()
             def leave_full(e=None):
                 w.attributes('-fullscreen',False);w.overrideredirect(False);w.geometry(self.geometry[n].get())
@@ -1499,6 +1501,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
                 self.close_output(n);raise
         elif screen is None and getattr(w,'assigned_screen',None) is not None:
             w.attributes('-fullscreen',False);w.overrideredirect(False);w.geometry(self.geometry[n].get());w.assigned_screen=None
+        if not (self.native_session is not None and n==self.native_target):
+            w.attributes('-topmost',self.output_control_options()['topmost'] and not self.outputs_released)
+            if self.outputs_released:w.withdraw()
         self.refresh_monitor_formats()
         return w,v
     def stop_camera(self):
@@ -1718,6 +1723,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, StudioUI):
 
     def go(self):
         if self.close_pending:return
+        if getattr(self,"outputs_released",False) is True:
+            self.status.set("Ausgaben freigegeben · zuerst Ausgaben übernehmen");return
         i=self.idx();sel=self.parts.curselection()
         if i is None or not sel or sel[0]>=len(self.slides):return
         row=self.rows[i];h,t=self.slides[sel[0]];active=self.row_outputs(row);bg,fg=self.colors()

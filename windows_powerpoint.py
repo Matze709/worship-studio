@@ -119,6 +119,8 @@ try {
 using System;
 using System.Runtime.InteropServices;
 public static class WorshipWindow {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", SetLastError=true)] static extern int GetWindowLong(IntPtr h, int index);
     [DllImport("user32.dll", SetLastError=true)] static extern int SetWindowLong(IntPtr h, int index, int value);
@@ -136,8 +138,14 @@ public static class WorshipWindow {
             $oldDpi = [WorshipWindow]::SetThreadDpiAwarenessContext([IntPtr](-4))
             try {
                 if (-not [WorshipWindow]::Borderless($handle)) { throw "Fensterrahmen konnte nicht entfernt werden" }
-                if (-not [WorshipWindow]::SetWindowPos($handle,[IntPtr]::Zero,$b[0],$b[1],$b[2],$b[3],0x34)) {
+                if (-not [WorshipWindow]::SetWindowPos($handle,[IntPtr](-2),$b[0],$b[1],$b[2],$b[3],0x30)) {
                     throw 'Positionierung fehlgeschlagen'
+                }
+                $r = New-Object WorshipWindow+RECT
+                if (-not [WorshipWindow]::GetWindowRect($handle,[ref]$r) -or
+                    [Math]::Abs($r.Left-$b[0]) -gt 3 -or [Math]::Abs($r.Top-$b[1]) -gt 3 -or
+                    [Math]::Abs(($r.Right-$r.Left)-$b[2]) -gt 3 -or [Math]::Abs(($r.Bottom-$r.Top)-$b[3]) -gt 3) {
+                    throw 'Fenstergeometrie nicht bestätigt'
                 }
             } finally {
                 if ($oldDpi -ne [IntPtr]::Zero) { [void][WorshipWindow]::SetThreadDpiAwarenessContext($oldDpi) }
@@ -175,3 +183,25 @@ def command_arguments(path, action, terminal, custom_end, bounds=None):
     return [exe,'-NoProfile','-NonInteractive','-STA','-EncodedCommand',encoded],dict(
         env=env,capture_output=True,text=True,errors='replace',
         timeout=60 if action=='start' else 12,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+
+
+def reveal_window(hwnd,bounds):
+    """Raise only the session's verified native slideshow, without activation."""
+    if not isinstance(hwnd,int) or hwnd<=0 or not bounds:return False
+    import ctypes as c
+    from ctypes import wintypes as t
+    u=c.WinDLL('user32',use_last_error=True)
+    u.IsWindowVisible.argtypes=[t.HWND];u.IsWindowVisible.restype=t.BOOL
+    u.GetWindowRect.argtypes=[t.HWND,c.POINTER(t.RECT)];u.GetWindowRect.restype=t.BOOL
+    u.SetWindowPos.argtypes=[t.HWND,t.HWND,c.c_int,c.c_int,c.c_int,c.c_int,t.UINT];u.SetWindowPos.restype=t.BOOL
+    u.SetThreadDpiAwarenessContext.argtypes=[t.HANDLE];u.SetThreadDpiAwarenessContext.restype=t.HANDLE
+    old=u.SetThreadDpiAwarenessContext(t.HANDLE(-4))
+    try:
+        rect=t.RECT()
+        if not u.IsWindowVisible(hwnd) or not u.GetWindowRect(hwnd,c.byref(rect)):return False
+        actual=(rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top)
+        if any(abs(a-b)>3 for a,b in zip(actual,bounds)):return False
+        # HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE.
+        return bool(u.SetWindowPos(hwnd,t.HWND(-1),0,0,0,0,0x13))
+    finally:
+        if old:u.SetThreadDpiAwarenessContext(old)

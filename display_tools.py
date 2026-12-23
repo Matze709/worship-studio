@@ -345,7 +345,7 @@ class DisplayTools:
                 ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
                 ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings),
-                ('⌨','Presenter','Globale Presenter-Tasten unter macOS und Windows aktivieren.',self.presenter_settings)]),
+                ('⌨','Presenter','Globale Presenter-Tasten unter macOS aktivieren.',self.presenter_settings)]),
             ('Lieder',[
                 ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
@@ -431,7 +431,7 @@ class DisplayTools:
 
     def display_settings(self):
         import copy
-        w=self.dialog_window('Bildschirme / Ausgaben','Ausgaben anlegen, benennen und angeschlossenen Bildschirmen zuordnen.',(940,680))
+        w=self.dialog_window('Bildschirme / Ausgaben','Ausgaben anlegen, benennen und angeschlossenen Bildschirmen zuordnen.',(940,780))
         w.minsize(680,480)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         profiles=copy.deepcopy(self.output_profiles)
@@ -440,6 +440,8 @@ class DisplayTools:
         coords={n:v.get() for n,v in self.geometry.items()}
         screens=[];screen_ids=[];current=[None];info=tk.StringVar(master=w)
         behavior=tk.StringVar(master=w,value=self.behavior.get())
+        from output_ownership import output_control
+        ownership={k:tk.BooleanVar(master=w,value=v) for k,v in output_control(self.cfg).items()}
         top=ttk.Frame(f);top.pack(fill='x')
         ttk.Label(top,text='AUSGABEN VERWALTEN',style='DialogSection.TLabel').pack(side='left')
         ttk.Button(top,text='Bildschirme aktualisieren',command=lambda:refresh_screens()).pack(side='right')
@@ -518,11 +520,20 @@ class DisplayTools:
             if any(s['primary'] and s['id'] in used for s in screens):
                 if not mb.askyesno('Hauptbildschirm','Der Hauptbildschirm ist einer Ausgabe zugeordnet. Die Bedienoberfläche kann dadurch verdeckt werden. Fortfahren?',parent=w):return
             self.cfg['display_assignments']=mapped
+            self.cfg['output_control']={key:var.get() for key,var in ownership.items()}
             self.configure_outputs(clean,headers,coords)
-            self.behavior.set(behavior.get());self.prefs()
+            self.behavior.set(behavior.get());self.prefs();self.apply_output_control()
             self.status.set('Ausgaben gespeichert · Live-Ausgabe unverändert');w.destroy()
         for p in profiles:tree.insert('','end',iid=p['id'],text=p['name'])
         tree.bind('<<TreeviewSelect>>',choose);tree.selection_set(profiles[0]['id']);load(profiles[0]['id']);refresh_screens()
+        startup=ttk.Frame(f);startup.pack(fill='x',pady=(10,0))
+        ttk.Label(startup,text='AUSGABESTEUERUNG',style='DialogSection.TLabel').grid(row=0,column=0,columnspan=2,sticky='w')
+        for index,(key,label) in enumerate((
+                ('startup_open','Zugeordnete Ausgaben beim Start öffnen'),
+                ('startup_black','Beim Start schwarz schalten (ohne Uhr)'),
+                ('topmost','Ausgaben im Vordergrund halten'),
+                ('keep_minimized','Ausgaben beim Minimieren beibehalten'))):
+            ttk.Checkbutton(startup,text=label,variable=ownership[key]).grid(row=1+index//2,column=index%2,sticky='w',padx=(0,12),pady=3)
         bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(10,6))
         ttk.Label(bottom,text='Nicht gewählte Ausgaben').pack(side='left')
         ttk.Combobox(bottom,textvariable=behavior,values=['Schwarz','Beibehalten'],state='readonly',width=13).pack(side='left',padx=8)

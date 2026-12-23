@@ -7,6 +7,8 @@
 
 ## Version 0.17.39 (macOS arm64 / Windows x64 Preview)
 
+Ausgabesteuerung: gespeicherte Optionen für Startöffnung, Schwarzstart ohne Uhr, Vordergrund und Verhalten beim Minimieren. Automatisch nur eindeutig zugewiesene angeschlossene Sekundärdisplays übernehmen; Hauptdisplay und manuelle Fenster schützen. Ausgaben übernehmen/freigeben rechts neben der Liveansicht. Native PowerPoint-Wiedergabe startet hinter einer schwarzen Abdeckung: erst nach bestätigter randloser Positionierung (Windows mit HWND-Geometrieprüfung) freigeben, bei Fehler geschlossen halten und erneut prüfen. Office-Startdauer, Z-Order und macOS-Spaces nur mit realer Hardware/Office abschließend prüfbar.
+
 Mittlerer Folienbrowser: schwarze und inaktive Ausgaben neben Liedtext oder Bild ausgeblendet. Unterschiedliche tatsächliche Inhalte (Bild/Liedtext) bleiben getrennt; rechts und im Ablaufplan bleibt die Ausgabeauswahl sichtbar.
 
 Bildvorschau und Folienkacheln: Dateien werden in separaten Hintergrundthreads dekodiert und auf Vorschaugröße reduziert; Auswahl hat Vorrang vor Kacheln. Begrenzter LRU-Cache mit Änderungsprüfung, keine veralteten Bilder nach schnellem Positionswechsel. Live-Bildqualität und Ausgaberouting bleiben unverändert. Hardware-Messung unter Windows steht aus.

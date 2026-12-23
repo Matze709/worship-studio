@@ -160,7 +160,8 @@ class PresentationModeTests(unittest.TestCase):
             NativePowerPointUI.start_native(a,row,['Beamer'],{})
         self.assertEqual(dialogs.mock_calls,[])
         session.assert_called_once_with(row,'unused',bounds=None)
-        window.withdraw.assert_called_once()
+        window.withdraw.assert_not_called()
+        window.attributes.assert_any_call('-topmost',True)
         a.native_submit.assert_called_once_with('start')
         a.status.set.assert_called_with('PowerPoint startet · Beamer')
 
@@ -175,7 +176,8 @@ class PresentationModeTests(unittest.TestCase):
         self.assertEqual(a.native_mirror_ids,('Stage',))
         a.window.assert_any_call('Beamer',None,checked=True)
         a.window.assert_any_call('Stage',None,checked=True)
-        a.windows['Beamer'][0].withdraw.assert_called_once()
+        a.windows['Beamer'][0].withdraw.assert_not_called()
+        self.assertTrue(a.native_curtain)
         a.windows['Stage'][0].withdraw.assert_not_called()
 
     def test_native_start_still_reports_missing_powerpoint(self):

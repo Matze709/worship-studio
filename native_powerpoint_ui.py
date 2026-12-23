@@ -26,6 +26,7 @@ class NativePowerPointUI:
     native_io_job = None
     native_mirror_index = None
     native_frame_seen = False
+    native_curtain = False
 
     def native_stop_io(self):
         if self.native_io_job is not None:
@@ -111,6 +112,23 @@ class NativePowerPointUI:
             return False
         return shown
 
+    def native_reveal_output(self,session):
+        """Reveal only the already positioned native slideshow, never the editor."""
+        if not self.native_curtain:return True
+        if session.placement_warning is True:return False
+        if session.bounds and not session.placement_attempted:return False
+        entry=self.windows.get(self.native_target)
+        if not entry or not entry[0].winfo_exists():return False
+        if getattr(session,'platform',None)=='win32':
+            from windows_powerpoint import reveal_window
+            try:
+                if not reveal_window(session.window_handle,session.bounds):return False
+            except Exception as exc:
+                session.record_event('PowerPoint-Fenster noch nicht bereit: '+str(exc));return False
+        entry[0].withdraw()
+        self.native_curtain=False
+        return True
+
     def native_hold_external_end(self,session):
         return (self.native_last_index is not None
                 and self.native_last_index+1==session.terminal_index
@@ -174,9 +192,13 @@ class NativePowerPointUI:
                 bounds=dict(zip(('x','y','width','height'),values))
         session=PowerPointSession(row,self.data_home,bounds=bounds)
         self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
-        for w,v in self.windows.values():
-            if w.winfo_exists():v.clear()
-        self.windows[target][0].withdraw()
+        for key,(w,v) in self.windows.items():
+            if w.winfo_exists() and (key in active or self.behavior.get()=='Schwarz'):v.clear()
+        # Keep a black, topmost curtain on the projector while Office opens
+        # and moves its own window. Never expose the desktop/editor early.
+        self.windows[target][1].set_output_clock(None)
+        window.attributes('-topmost',True);window.deiconify();window.lift();window.update_idletasks()
+        self.native_curtain=True
         self.native_session=session
         self.native_queue=[]
         self.native_after_stop=None
@@ -310,6 +332,15 @@ class NativePowerPointUI:
                 if self.native_queue:self.native_submit(self.native_queue.pop(0))
                 else:self.native_poll_job=self.r.after(1500,self.native_poll)
                 return
+            if self.native_curtain:
+                if 'stop' in self.native_queue:
+                    self.native_queue=[];self.native_submit('stop');return
+                if not self.native_reveal_output(session):
+                    self.native_error='PowerPoint wird vorbereitet · Fensterposition noch nicht bestätigt'
+                    self.status.set(self.native_error)
+                    self.native_queue=[]
+                    self.native_poll_job=self.r.after(1500,self.native_poll)
+                    return
             self.native_error=None
             self.native_last_index=value
             # Do not force Tk to the foreground here: on a Mac with one
@@ -344,13 +375,17 @@ class NativePowerPointUI:
         target=self.native_target
         session=self.native_session
         self.native_session=None
+        self.native_curtain=False
         if self.native_poll_job is not None:
             self.r.after_cancel(self.native_poll_job);self.native_poll_job=None
         entry=self.windows.get(target)
         hold=self.native_end_hold and self.native_after_stop is None
         if entry and entry[0].winfo_exists():
             if not hold:entry[1].clear()
-            entry[0].deiconify();entry[0].lift();entry[0].attributes('-topmost',False)
+            entry[0].deiconify();entry[0].lift()
+            options=self.output_control_options() if hasattr(self,'output_control_options') else {'topmost':False,'keep_minimized':True}
+            entry[0].attributes('-topmost',options['topmost'])
+            if self.r.state()=='iconic' and not options['keep_minimized']:entry[0].withdraw()
         for key in self.native_mirror_ids:
             secondary=self.windows.get(key)
             if secondary and secondary[0].winfo_exists() and not hold:secondary[1].clear()
@@ -362,7 +397,7 @@ class NativePowerPointUI:
             self.parts.mark_live(session.row,self.native_last_index)
         else:
             self.live_name.set('Keine Ausgabe');self.parts.mark_live(None,None)
-        self.native_restore_focus()
+        if self.r.state()!='iconic':self.native_restore_focus()
         self.status.set(self.native_stop_reason or
             ('PowerPoint extern beendet · letzte Folie als Standbild gehalten' if hold else
              self.native_error or 'PowerPoint beendet · Worship Studio wieder aktiv'))
@@ -400,6 +435,7 @@ class NativePowerPointUI:
         # Do not delete the session file if Office may still be using it.
         # Do not restore the output window or display another start/stop dialog.
         self.native_session=None
+        self.native_curtain=False
         self.native_pending=False
         self.native_queue=[]
         callback(error)

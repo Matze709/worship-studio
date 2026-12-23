@@ -378,9 +378,10 @@ class PowerPointSession:
             try:self.path.unlink(missing_ok=True)
             except OSError:self.record_event('Temporäre Sitzungsdatei konnte nicht entfernt werden')
             return None if action=='stop' else APP_CLOSED
-        if value.startswith('placement-warning:'):
+        placement_failed=value.startswith('placement-warning:')
+        if placement_failed:
             self.placement_warning=True
-            self.placement_attempted=True
+            self.placement_attempted=False
             self.record_event('Fensterposition von PowerPoint nicht bestätigt')
             value=value.split(':',1)[1]
         if value == IDLE_DOCUMENT and action == 'status':
@@ -420,5 +421,7 @@ class PowerPointSession:
             raise ValueError('PowerPoint meldet eine ungültige Foliennummer.')
         self.last_index=index
         self.held_at_end=held or (not self.terminal_needs_clicks and not self.custom_end_position and index+1==self.terminal_index)
-        if placing:self.placement_attempted=True
+        if placing and not placement_failed:
+            self.placement_attempted=True
+            self.placement_warning=False
         return index

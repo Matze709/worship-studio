@@ -58,7 +58,26 @@ class WindowsPowerPointTests(unittest.TestCase):
             self.assertTrue(session.held_at_end)
             session.command('stop')
         self.assertIn('Borderless($handle)',SCRIPT)
-        self.assertIn('0x34',SCRIPT)
+        self.assertIn('0x30',SCRIPT)
+        self.assertIn('GetWindowRect',SCRIPT)
+
+    def test_placement_failure_retries_before_reveal(self):
+        with tempfile.TemporaryDirectory() as home:
+            row=import_native(FIXTURE,home)
+            runner=Mock(side_effect=[SimpleNamespace(returncode=0,stdout=x,stderr='') for x in
+                                     ('window:12345:placement-warning:1','window:12345:1','window:12345:1','ended')])
+            bounds=dict(x=-1920,y=0,width=1920,height=1080)
+            session=PowerPointSession(row,home,runner,platform='win32',bounds=bounds)
+            self.assertEqual(session.command('start'),0)
+            self.assertTrue(session.placement_warning)
+            self.assertFalse(session.placement_attempted)
+            self.assertEqual(session.command('status'),0)
+            self.assertFalse(session.placement_warning)
+            self.assertTrue(session.placement_attempted)
+            session.command('status')
+            self.assertEqual([x.kwargs['env']['WORSHIP_PP_BOUNDS'] for x in runner.call_args_list],
+                             ['-1920,0,1920,1080','-1920,0,1920,1080',''])
+            session.command('stop')
 
     def test_transport_has_click_guard_and_scoped_cleanup(self):
         self.assertIn('GetClickCount()',SCRIPT)
