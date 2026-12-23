@@ -1,6 +1,7 @@
 """Saved, independent two-source presentation positions."""
 import copy
 from pathlib import Path
+from importer import song_slides
 
 VISUAL={'camera','image'}
 TEXT={'song','bible_reference','note','countdown'}
@@ -132,13 +133,7 @@ def combination_slides(row,resolve_bible,section_key,format_timer):
     if kind=='song':
         song=content.get('song')
         if not song:raise ValueError('Lieddatei der Kombination fehlt.')
-        parts={section_key(p['label']):p for p in song['sections']}
-        slides=[]
-        for key in song['order']:
-            part=parts.get(section_key(key))
-            if not part or not part['text'].strip():raise ValueError('Liedabschnitt fehlt: '+key)
-            lines=part['text'].splitlines()
-            slides.extend((part['label'],'\n'.join(lines[i:i+6])) for i in range(0,len(lines),6))
+        slides=song_slides(song)
     elif kind=='bible_reference':slides=resolve_bible(content['reference'])
     elif kind=='countdown':
         seconds=int(content.get('seconds',0))
@@ -304,3 +299,4 @@ class CombinationTools:
         if not mb.askyesno('Kombination auflösen','Nur die Kombination entfernen? Beide enthaltenen Positionen bleiben im Ablauf erhalten.',parent=self.r):return
         if not any(r is row for r in self.rows):return
         self.undo_rows=copy.deepcopy(self.rows);index=release_combination(self.rows,row);self.refresh(index)
+

@@ -6,7 +6,7 @@ import tkinter as tk
 from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb, filedialog as fd
 from pathlib import Path
-from importer import song
+from importer import song, normalize_song, instrumental
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
 SECTION_NAMES={'verse':'Vers / Strophe','chorus':'Refrain / Chorus','bridge':'Bridge','prechorus':'Pre-Chorus','intro':'Intro','outro':'Outro / Schluss','other':'Sonstige'}
@@ -42,7 +42,7 @@ def validate_song(original, metadata, sections, order, key):
     for part in sections:
         label=part.get('label','').strip()
         if not label or ',' in label:raise ValueError('Abschnittsname darf nicht leer sein oder ein Komma enthalten.')
-        if not part.get('text','').strip():raise ValueError('Text fehlt in '+label)
+        if not part.get('text','').strip() and not instrumental(label):raise ValueError('Text fehlt in '+label)
         k=key(label)
         if k in seen:raise ValueError('Abschnitt doppelt: '+label)
         seen[k]=label
@@ -224,7 +224,7 @@ class EditingTools:
         """Edit an independent draft; commit only after validation."""
         source=row.get('song') if row is not None else library_song
         if not source:return
-        original=copy.deepcopy(source)
+        original=copy.deepcopy(normalize_song(source))
         sections=copy.deepcopy(original.get('sections',[]))
         order=list(original.get('order',[]))
         w=self.dialog_window('Lied bearbeiten','Text, Metadaten und Abspielreihenfolge individuell anpassen.',(1040,780))
@@ -397,3 +397,4 @@ class EditingTools:
         ttk.Button(bottom,text='Standardfarben',command=reset).pack(side='left')
         ttk.Button(bottom,text='Speichern',command=save,style='Accent.TButton').pack(side='right')
         ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=5)
+

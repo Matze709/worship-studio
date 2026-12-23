@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, xml.etree.ElementTree as ET
 from pathlib import Path
-from importer import import_path, song, section_key, missing_songs
+from importer import import_path, song, section_key, missing_songs, normalize_song, song_slides
 from plan_groups import insertion_index, move_entry, drag_entry
 from camera_tools import camera_source
 from combination_tools import combination_parts, combination_slides, migrate_combinations, release_combination
@@ -36,7 +36,7 @@ def paste(raw):
         if not sections: sections.append({'label':'Vers 1','text':''})
         sections[-1]['text']+=('\n' if sections[-1]['text'] else '')+l
     if not sections: raise ValueError('Kein Liedtext erkannt.')
-    return {'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]}
+    return normalize_song({'metadata':meta,'sections':sections,'order':[x.strip() for x in meta['VerseOrder'].split(',')] if meta.get('VerseOrder') else [x['label'] for x in sections]})
 def bible_initial(ref,version):
     part=ref.split(';')[0].strip()
     m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part)
@@ -293,11 +293,7 @@ class App(StudioUI):
         self.override.set(row.get('heading','Standard'));self.theme.set(row.get('theme','Studio'))
         try:
             if row.get('song'):
-                s=row['song'];parts={section_key(x['label']):x for x in s['sections']}
-                for key in s['order']:
-                    x=parts.get(section_key(key))
-                    if not x:raise ValueError('Abschnitt fehlt: '+key)
-                    lines=x['text'].splitlines();self.slides.extend((x['label'],'\n'.join(lines[j:j+6])) for j in range(0,len(lines),6))
+                self.slides=song_slides(row['song'])
             elif row['kind']=='song':raise ValueError(row.get('warning','Keine .sng-Lieddatei hinterlegt'))
             elif row['kind']=='heading':
                 if not row.get('project',False):
@@ -638,6 +634,7 @@ class App(StudioUI):
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
         ttk.Button(buttons,text='Anwenden',style='Accent.TButton',command=lambda:self.guarded(apply)).pack(side='right')
     def store(self,s,overwrite=False):
+        s=normalize_song(s)
         title=s['metadata'].get('Title','').strip()
         if not title:raise ValueError('Titel fehlt')
         with self.db:self.db.execute(('INSERT OR REPLACE' if overwrite else 'INSERT OR IGNORE')+' INTO songs VALUES(?,?)',(title,json.dumps(s,ensure_ascii=False)))
@@ -652,7 +649,7 @@ class App(StudioUI):
         t=tk.Text(w,width=65,height=9,wrap='word',padx=10,pady=8);t.pack(fill='both',expand=True,padx=20,pady=8);t.insert('1.0','\n\n'.join(x['label']+'\n'+x['text'] for x in s['sections']))
         order=tk.StringVar(value=', '.join(s['order']));ttk.Label(w,text='Reihenfolge (mit Komma)').pack();ttk.Entry(w,textvariable=order,width=65).pack()
         def save():
-            x=paste(variables['Title'].get()+'\n'+t.get('1.0','end'));x['metadata'].update(s['metadata']);x['metadata'].update({k:v.get() for k,v in variables.items()});x['order']=[a.strip() for a in order.get().split(',') if a.strip()]
+            x=paste(variables['Title'].get()+'\n'+t.get('1.0','end'));x['metadata'].update(s['metadata']);x['metadata'].update({k:v.get() for k,v in variables.items()});x['order']=[a.strip() for a in order.get().split(',') if a.strip()];x=normalize_song(x)
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             self.store(x,overwrite=True);self.append({'title':x['metadata']['Title'],'kind':'song','song':x});w.destroy();parent.destroy()
         ttk.Button(w,text='Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(anchor='e',padx=20,pady=12)
@@ -789,3 +786,4 @@ if __name__=='__main__':
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('WorshipStudio.Prototype')
         except (AttributeError,OSError):pass
     root=tk.Tk();App(root);root.mainloop()
+
