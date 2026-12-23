@@ -1,3 +1,10 @@
+## Unveröffentlicht – Änderungsdatum der ChurchTools-Ablaufpläne
+
+- Veranstaltungswahl zeigt unter dem Veranstaltungstermin „Zuletzt geändert: TT.MM.JJJJ · HH:MM Uhr“ (lokale Systemzeit). Ausschließlich das Änderungsdatum aus den Metadaten des Ablaufplans; kein Ersatz durch das Veranstaltungs- oder Erstellungsdatum.
+- Metadaten werden im Hintergrund mit bis zu drei parallelen Leseabfragen geladen. Auswahl und Suche bleiben bedienbar; Aktualisieren verwirft alte Ergebnisse, Schließen stoppt weitere Abfragen. Kein Dateiimport, keine Änderung in ChurchTools.
+- Fehlende Abläufe, fehlende Berechtigungen und nicht verfügbare Zeitangaben werden unterschieden.
+- Regression: 361 lokale Tests, 322 bestanden, 39 umgebungsbedingt übersprungen (einschließlich neuer GUI-Prüfung). Prüfung mit realer ChurchTools-Instanz und nativer Fensterdarstellung offen.
+
 ## Unveröffentlicht – ChurchTools-Download-Auswahl
 
 - Gemeinsamer Download-Dialog im hellen und dunklen Worship-Studio-Stil: übersichtliche, farblich nach Dateityp gegliederte Dateizeilen mit Dateiname, Zweck, Größe, Quelle und gegebenenfalls Weiterleitungsziel. Lange Namen und Quellen umbrechen; Liste scrollbar.

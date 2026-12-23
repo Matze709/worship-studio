@@ -384,6 +384,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from churchtools_client import ChurchTools, agenda_rows, import_agenda_files, attachment_metadata
         from download_confirmation import approval_for,clean
         from presentation_import import import_presentation,choose_presentation_mode
+        from churchtools_agenda_info import AgendaInfoLoader
+        from workspace_style import ellipsis
+        from tkinter import font as tkfont
         import threading, queue, copy
         from urllib.error import HTTPError
         w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,780))
@@ -402,13 +405,19 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         accent=style.lookup('Treeview','background',('selected',)) or '#087f86'
         selected_ink=style.lookup('Treeview','foreground',('selected',)) or '#ffffff'
         edge=style.lookup('Treeview','bordercolor') or muted
-        row_height=88
-        listing=tk.Canvas(table,height=row_height*5,background=bg,highlightthickness=1,highlightbackground=edge,takefocus=True,yscrollincrement=row_height)
+        row_height=104;visible_rows=4
+        name_font=tkfont.Font(root=w,font=('TkDefaultFont',17,'bold'))
+        listing=tk.Canvas(table,height=row_height*visible_rows,background=bg,highlightthickness=1,highlightbackground=edge,takefocus=True,yscrollincrement=row_height)
         scroll=ttk.Scrollbar(table,orient='vertical',command=listing.yview)
         listing.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y');listing.pack(side='left',fill='x',expand=True)
         events=[];client=None;busy=False
         visible=[];selected=None
+        agenda_labels={};agenda_loader=None
+        def stop_agenda_lookup():
+            nonlocal agenda_loader
+            if agenda_loader is not None:agenda_loader.cancel();agenda_loader=None
+        w.bind('<Destroy>',lambda e:stop_agenda_lookup() if e.widget is w else None,add='+')
         def paint():
             listing.delete('all')
             width=max(1,listing.winfo_width())
@@ -425,12 +434,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 for xx in (29,42):listing.create_line(xx,y+25,xx,y+33,fill=sub,width=2)
                 for xx in (29,35,41):
                     for yy in (42,48):listing.create_oval(xx, y+yy,xx+2,y+yy+2,fill=sub,outline='')
-                listing.create_text(68,y+25,text=name,anchor='w',font=('TkDefaultFont',17,'bold'),fill=fg,width=max(40,width-125))
-                listing.create_text(68,y+59,text=detail,anchor='w',font=('TkDefaultFont',14),fill=sub)
+                listing.create_text(68,y+23,text=ellipsis(name,name_font,max(40,width-125)),anchor='w',font=name_font,fill=fg)
+                listing.create_text(68,y+52,text=detail,anchor='w',font=('TkDefaultFont',13),fill=sub)
+                listing.create_text(68,y+79,text=agenda_labels.get(i,'Letzte Änderung wird geladen …'),
+                                    anchor='w',font=('TkDefaultFont',11),fill=sub)
                 if active:
                     listing.create_oval(width-43,y+33,width-21,y+55,fill=selected_ink,outline='')
                     listing.create_line(width-37,y+44,width-33,y+48,width-26,y+40,fill=accent,width=2)
-            listing.configure(scrollregion=(0,0,width,max(row_height*5,len(visible)*row_height)))
+            listing.configure(scrollregion=(0,0,width,max(row_height*visible_rows,len(visible)*row_height)))
         def choose(event):
             nonlocal selected
             pos=int(listing.canvasy(event.y)//row_height)
@@ -443,8 +454,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             pos=max(0,min(len(visible)-1,pos+delta))
             selected=visible[pos][0];paint()
             top=listing.canvasy(0)
-            if pos*row_height<top or (pos+1)*row_height>top+row_height*5:
-                listing.yview_moveto(max(0,pos-2)/max(5,len(visible)))
+            if pos*row_height<top or (pos+1)*row_height>top+row_height*visible_rows:
+                listing.yview_moveto(max(0,pos-2)/max(visible_rows,len(visible)))
         def wheel(event):
             delta=event.delta
             if delta:listing.yview_scroll(-1 if delta>0 else 1,'units')
@@ -494,6 +505,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     mb.showinfo('Kein Ablaufplan vorhanden','Für diese Veranstaltung wurde in ChurchTools noch kein Ablaufplan angelegt.\n\nBitte erstelle zunächst einen Ablaufplan in ChurchTools und versuche es anschließend erneut.',parent=w)
                 else:info.set('ChurchTools: '+str(value))
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
+        def start_agenda_lookup():
+            nonlocal agenda_loader
+            loader=AgendaInfoLoader(client,events)
+            agenda_loader=loader
+            def poll():
+                if agenda_loader is not loader or not w.winfo_exists():return
+                changed=False
+                while True:
+                    try:index,label=loader.results.get_nowait()
+                    except queue.Empty:break
+                    agenda_labels[index]=label;changed=True
+                if changed:paint()
+                if len(agenda_labels)<loader.total:w.after(100,poll)
+            poll()
         def connect():
             nonlocal client
             if busy:return
@@ -507,10 +532,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
                 client=ChurchTools(address,secret,confirm_download=approval_for(self,w))
             except Exception as exc:info.set('ChurchTools: '+str(exc));return
+            stop_agenda_lookup();agenda_labels.clear()
             events.clear();render_events()
             def loaded(data):
                 events.extend(data)
                 render_events()
+                start_agenda_lookup()
             background(client.events,loaded)
         def take():
             if busy or selected is None or client is None:return
