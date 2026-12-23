@@ -66,7 +66,9 @@ class AgendaInfoTests(unittest.TestCase):
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest(str(exc))
         try:
-            root.withdraw()
+            # A transient of a withdrawn root may remain unmapped on Windows.
+            # Map the owner so the canvas receives its real width before measuring rows.
+            root.geometry('1000x800');root.update()
             owner=DialogTools();owner.r=root;owner.ui_palette=palette('light')
             owner.churchtools_url='https://example.church.tools';owner.churchtools_token='test'
             owner.guarded=lambda fn:fn()
@@ -90,9 +92,12 @@ class AgendaInfoTests(unittest.TestCase):
                 deadline=time.monotonic()+3
                 while time.monotonic()<deadline:
                     root.update()
-                    if {expected,'Letzte Änderung: nicht verfügbar'}<=set(dict(labels())):break
+                    if canvas.winfo_width()>400 and {expected,'Letzte Änderung: nicht verfügbar','Gottesdienst','Gebetsabend'}<=set(dict(labels())):break
                     time.sleep(.02)
                 texts=dict(labels())
+                self.assertGreater(canvas.winfo_width(),400)
+                self.assertIn('Gottesdienst',texts)
+                self.assertIn('Gebetsabend',texts)
                 self.assertIn(expected,texts)
                 self.assertIn('Letzte Änderung: nicht verfügbar',texts)
                 self.assertLess(texts['Gottesdienst'],texts[expected])

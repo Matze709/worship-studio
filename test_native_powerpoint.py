@@ -113,7 +113,7 @@ class NativePowerPointTests(unittest.TestCase):
         session.terminal_index=2;session.command.side_effect=[SHOW_ENDED,None]
         a.native_last_index=1;a.r=Mock();a.status=Mock();a.native_queue=[]
         a.native_cover_output=Mock(return_value=True);a.native_finished=Mock()
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))):
             a.native_submit('status');a.r.after.call_args.args[1]()
             a.native_cover_output.assert_called_once_with(True)
             self.assertTrue(a.native_end_hold)
@@ -208,7 +208,7 @@ class NativePowerPointTests(unittest.TestCase):
         session.open_requested=True
         a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=['next']
         a.r.after.return_value='result'
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])),patch('native_powerpoint_ui.mb') as dialogs:
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))),patch('native_powerpoint_ui.mb') as dialogs:
             a.native_submit('start')
             a.r.after.call_args.args[1]()
             self.assertEqual([x.args[0] for x in session.command.call_args_list],['start'])
@@ -266,7 +266,11 @@ class NativePowerPointTests(unittest.TestCase):
         a.r.after.return_value='result';a.live_monitor_title=Mock();a.live_name=Mock()
         a.parts=Mock();a.native_target='Beamer';a.output_name=lambda target:target
         a.native_restore_focus=Mock();a.native_finished=Mock()
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+        # Exercise the Windows path on every CI host without registering real
+        # system hotkeys or starting a long-lived presenter worker.
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))), \
+             patch('native_powerpoint_ui.sys',new=SimpleNamespace(platform='win32')), \
+             patch('presenter.NativePresenter') as presenter:
             a.native_submit('start')
             a.r.after.call_args.args[1]()
             a.parts.mark_live.assert_not_called()
@@ -276,6 +280,9 @@ class NativePowerPointTests(unittest.TestCase):
                 if index is not None:a.parts.mark_live.assert_called_with(session.row,index)
             self.assertEqual(a.native_last_index,1)
             self.assertIsNone(a.native_error)
+            presenter.assert_called_once_with()
+            a.native_stop_io()
+            presenter.return_value.stop.assert_called_once_with()
         self.assertIs(a.native_session,session)
         a.native_restore_focus.assert_not_called();a.native_finished.assert_not_called()
         self.assertEqual([x.args[0] for x in session.command.call_args_list],['start','status','status','status'])
@@ -287,7 +294,7 @@ class NativePowerPointTests(unittest.TestCase):
         a.native_session.command.side_effect=ValueError('Datei fehlt')
         a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=[]
         a.native_finished=Mock()
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))):
             a.native_submit('start');a.r.after.call_args.args[1]()
         a.native_finished.assert_called_once()
         a.native_session.command.assert_called_once_with('start')
@@ -348,7 +355,7 @@ class NativePowerPointTests(unittest.TestCase):
         a=NativePowerPointUI();a.native_session=Mock();a.native_session.log_path=Path('/tmp/powerpoint-live.log')
         a.native_session.command.return_value=APP_CLOSED
         a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=[];a.native_finished=Mock()
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))):
             a.native_submit('status');a.r.after.call_args.args[1]()
         a.native_session.command.assert_called_once_with('status')
         a.native_finished.assert_called_once()
@@ -374,7 +381,7 @@ class NativePowerPointTests(unittest.TestCase):
         a.r=Mock();a.status=Mock();a.live=Mock();a.native_queue=[]
         a.r.after.return_value='result'
         a.native_finished=Mock()
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))):
             a.native_submit('status')
             result=a.r.after.call_args.args[1]
             a.stop_native()
@@ -393,7 +400,7 @@ class NativePowerPointTests(unittest.TestCase):
         callback=Mock()
         def immediate_thread(*args,**kwargs):
             return SimpleNamespace(start=kwargs['target'])
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=immediate_thread),patch('native_powerpoint_ui.mb') as dialogs:
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=immediate_thread)),patch('native_powerpoint_ui.mb') as dialogs:
             a.native_submit('status')
             initial_poll=a.r.after.call_args.args[1]
             a.shutdown_native(callback)
@@ -429,7 +436,7 @@ class NativePowerPointTests(unittest.TestCase):
         a=NativePowerPointUI();a.native_session=Mock();a.native_session.command.return_value=None
         a.native_queue=[];a.r=Mock();a.status=Mock();a.r.after.side_effect=['deadline','stop-result']
         callback=Mock()
-        with patch('native_powerpoint_ui.threading.Thread',side_effect=lambda *args,**kw:SimpleNamespace(start=kw['target'])):
+        with patch('native_powerpoint_ui.threading',new=SimpleNamespace(Thread=lambda *args,**kw:SimpleNamespace(start=kw['target']))):
             a.shutdown_native(callback)
             a.r.after.call_args.args[1]()
         callback.assert_called_once_with(None)
