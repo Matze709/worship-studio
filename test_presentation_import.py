@@ -97,6 +97,7 @@ class PresentationImportTests(unittest.TestCase):
 
     def test_presentation_preview_and_live(self):
         import app
+        import time
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest('No display: '+str(exc))
         root.withdraw()
@@ -104,29 +105,41 @@ class PresentationImportTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as d:
                 base=Path(d);source=base/'Test.pdf';self.make_pdf(source)
-                with patch.object(app,'HOME',base),patch.object(app.App,'data_home',base):
-                    a=app.App(root)
-                    row=import_presentation(source,base);row['outputs']=['Beamer']
-                    a.append(row)
-                    self.assertEqual(a.slides,[('','Folie 1'),('','Folie 2')])
-                    self.assertEqual(a.preview.mode,'image')
-                    self.assertGreater(a.preview.original.getpixel((100,100))[0],180)
-                    a.go()
-                    self.assertEqual(a.live.mode,'image')
-                    self.assertGreater(a.live.original.getpixel((100,100))[0],180)
-                    a.next()
-                    self.assertGreater(a.live.original.getpixel((100,100))[2],180)
-                    self.assertEqual(a.parts.live_index,1)
-                    self.assertIs(a.parts.live_row,a.rows[0])
-                    a.black()
-                    self.assertIsNone(a.parts.live_row)
-                    with patch.object(app.mb,'askokcancel',return_value=True):a.close()
-                    a=None
+                # Retain the temporary home until after closing the application.
+                # Any unexpected modal is a test failure, not a blocking UI.
+                with patch.object(app,'HOME',base),patch.object(app.App,'data_home',base), \
+                     patch.object(app.mb,'showerror',side_effect=lambda *args,**kw:self.fail(str(args))), \
+                     patch.object(app.mb,'showwarning',side_effect=lambda *args,**kw:self.fail(str(args))), \
+                     patch.object(app.mb,'askokcancel',return_value=True):
+                    try:
+                        a=app.App(root)
+                        row=import_presentation(source,base);row['outputs']=['Beamer']
+                        a.append(row)
+                        self.assertEqual(a.slides,[('','Folie 1'),('','Folie 2')])
+                        # Image previews are intentionally asynchronous. Pump
+                        # Tk until the worker has delivered the first slide.
+                        root.deiconify()
+                        deadline=time.monotonic()+5
+                        while a.preview.mode!='image' and time.monotonic()<deadline:
+                            root.update()
+                            time.sleep(.01)
+                        self.assertEqual(a.preview.mode,'image',a.status.get())
+                        self.assertGreater(a.preview.original.getpixel((100,100))[0],180)
+                        a.go()
+                        self.assertEqual(a.live.mode,'image')
+                        self.assertGreater(a.live.original.getpixel((100,100))[0],180)
+                        a.next()
+                        self.assertGreater(a.live.original.getpixel((100,100))[2],180)
+                        self.assertEqual(a.parts.live_index,1)
+                        self.assertIs(a.parts.live_row,a.rows[0])
+                        a.black()
+                        self.assertIsNone(a.parts.live_row)
+                    finally:
+                        if a is not None:
+                            self.assertTrue(a.close())
         finally:
-            if a is not None:
-                with patch.object(app.mb,'askokcancel',return_value=True):a.close()
-            else:
-                try:root.destroy()
-                except tk.TclError:pass
+            try:root.destroy()
+            except tk.TclError:pass
+
 
 if __name__=='__main__':unittest.main()

@@ -1,5 +1,7 @@
 ## Version 0.17.40 (macOS arm64 / Windows x64 Preview) – Build beauftragt
 
+- Weiterer Build-Fix: Der PDF-/PowerPoint-Vorschautest wartet begrenzt auf den asynchron gelieferten Bildframe und beendet die App noch im temporären Testdatenordner. Unerwartete modale Fehlerdialoge führen zu Testfehlern statt Blockade. Installer-Tests liefern bei Hängern Stacktraces und haben ein separates 8-Minuten-Limit.
+
 - Build-Korrektur: PowerPoint-Test simuliert Windows-Presenter mit Mock; ersetzt nur den Thread-Adapter des Testmoduls, nicht global threading.Thread. Prüft auch das Beenden des Presenter-Dienstes. Der native Presenter-Code bleibt unverändert. Der GUI-Test für die ChurchTools-Veranstaltungsliste zeigt das Besitzerfenster an, damit Windows die tatsächliche Canvas-Breite meldet; der ursprüngliche GUI-Fehler konnte wegen des abgebrochenen Testlaufs nicht vollständig ausgewertet werden.
 
 ### Änderungsdatum der ChurchTools-Ablaufpläne

@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '0c2b31dd477f4c0fd244934ae2a577ce667eca6d'
+    if: github.event.before == '36d8659a8649a59cfc8608d0c23aa114c139e578'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           tag=v0.17.40-preview
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "0c2b31dd477f4c0fd244934ae2a577ce667eca6d" or .targetCommitish == "'"$GITHUB_SHA"'")' | grep -qx true
+            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "36d8659a8649a59cfc8608d0c23aa114c139e578" or .targetCommitish == "'"$GITHUB_SHA"'")' | grep -qx true
             gh release edit "$tag" --target "$GITHUB_SHA"
           else
             for attempt in 1 2 3; do
@@ -60,7 +60,9 @@ jobs:
       - run: python packaging/prepare_branding.py
       - name: Python-Syntax prüfen
         run: python -m compileall -q .
-      - run: python -m unittest -v
+      - name: Regressionstests
+        timeout-minutes: 8
+        run: python -c "import faulthandler, unittest; faulthandler.dump_traceback_later(120, repeat=True); unittest.main(module=None, argv=['unittest','discover','-v'])"
       - name: App und DMG erstellen
         env:
           ARCH: ${{ matrix.arch }}
@@ -132,11 +134,12 @@ jobs:
       - run: python -c "import faster_whisper, sounddevice, ctranslate2, onnxruntime; assert 'int8' in ctranslate2.get_supported_compute_types('cpu')"
       - run: python packaging/prepare_branding.py
       - name: Syntax und Regressionstests
+        timeout-minutes: 8
         shell: pwsh
         run: |
           python -m compileall -q .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest -v
+          python -c "import faulthandler, unittest; faulthandler.dump_traceback_later(120, repeat=True); unittest.main(module=None, argv=['unittest','discover','-v'])"
       - name: App und Windows-Setup erstellen
         shell: pwsh
         run: |
