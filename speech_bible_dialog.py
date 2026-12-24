@@ -269,7 +269,7 @@ class SpeechBibleDialog:
         i=self.device_box.current()
         if not 0<=i<len(self.devices):return
         self.remember_audio_input()
-        self.recent_sentences=[];self.latest_reference=''
+        self.recent_sentences=[];self.latest_reference='';self.last_seen.clear()
         self.session_error=False;self.set_transcript('');self.level.configure(value=0);self.level_text.set('Warte auf Audio …')
         self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),(type('NoReferences',(),{'detect':lambda self,text: []})() if self.lyrics else ReferenceDetector(self.app.bible_books)))
         self.status.set('Spracherkennung startet …');self.session.start();self.update_controls()
@@ -308,13 +308,24 @@ class SpeechBibleDialog:
         self.stop_button.configure(state='normal' if listening and not self.session.stop_event.is_set() else 'disabled')
 
     def add_reference(self,reference):
-        self.latest_reference=reference
         now=time.monotonic()
-        if now-self.last_seen.get(reference,-10000)<60:return
+        old_latest=self.latest_reference
+        # Overlapping windows often first yield a chapter and then the full
+        # verse. Do not let a later clipped chapter replace a precise result.
+        if now-self.last_seen.get(reference,-10000)<12:return
+        if old_latest and old_latest.startswith(reference+',') and now-self.last_seen.get(old_latest,-10000)<15:return
+        try:
+            version=self.version.get()
+            if version not in installed_versions(self.app.db):raise ValueError('Keine Bibelübersetzung installiert')
+            self.app.resolve_bible(confirmed_reference(reference,version))
+        except Exception as exc:
+            self.status.set('Bibelstelle erkannt, aber nicht verfügbar: '+reference+' · '+str(exc));return
+        self.latest_reference=reference
         self.last_seen[reference]=now
-        # Keep a small, in-memory-only history with newest suggestions first.
+        # Keep manual edits/older chosen entries intact; follow new suggestions
+        # automatically if the operator is still on the last recognized one.
+        follow=not self.reference.get().strip() or self.reference.get()==old_latest
         previous=next((key for key,ref in self.history.items() if ref==reference),None)
-        selected=bool(self.tree.selection())
         stamp=dt.datetime.now().strftime('%H:%M:%S')
         if previous is not None:
             self.tree.item(previous,values=(reference,stamp));self.tree.move(previous,'',0)
@@ -324,7 +335,7 @@ class SpeechBibleDialog:
             while len(self.history)>40:
                 old=self.tree.get_children()[-1];removed=self.history.pop(old)
                 self.last_seen.pop(removed,None);self.tree.delete(old)
-        if not selected and not self.reference.get():
+        if follow:
             self.tree.selection_set(previous);self.reference.set(reference)
         self.status.set('Erkannt: '+reference+' · hört weiter zu')
 
@@ -334,7 +345,7 @@ class SpeechBibleDialog:
 
     def clear_history(self):
         self.tree.delete(*self.tree.get_children());self.history.clear();self.last_seen.clear()
-        self.reference.set('')
+        self.reference.set('');self.latest_reference=''
 
     def update_preview(self):
         valid=False

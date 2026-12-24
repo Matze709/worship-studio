@@ -22,6 +22,9 @@ MODEL_FILES=('config.json','tokenizer.json','vocabulary.txt','model.bin')
 MODEL_SHA256='d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9'
 MODEL_LIMIT=160*1024*1024
 TARGET_RATE=16000
+BIBLE_MIN_SECONDS=2.0
+BIBLE_HOP_SECONDS=1.5
+BIBLE_OVERLAP_SECONDS=4.5
 
 def model_directory(home):
     return Path(home)/'speech-models'/('whisper-base-'+MODEL_REVISION[:7])
@@ -184,12 +187,18 @@ class AudioWindow:
             if self.updated_at is None or time.monotonic()-self.updated_at>1:return None
             return max(-60.,min(0.,20*math.log10(max(self.level,.001))))
 
-    def snapshot(self,last_end,minimum=4,hop=3):
+    def snapshot(self,last_end,minimum=4,hop=3,overlap=None):
         import numpy as np
         with self.lock:
             if self.size<self.rate*minimum or self.end-last_end<self.rate*hop:return None
             end=self.end;blocks=list(self.blocks)
-        return end,np.concatenate(blocks)
+        samples=np.concatenate(blocks)
+        if overlap is not None:
+            # Keep recent speech context, but do not decode the full rolling
+            # nine seconds again every time a new block is available.
+            wanted=max(int(self.rate*minimum),end-last_end+int(self.rate*overlap))
+            samples=samples[-wanted:]
+        return end,samples
 
 def resample(samples,source_rate,target_rate=TARGET_RATE):
     import numpy as np
@@ -202,10 +211,10 @@ def resample(samples,source_rate,target_rate=TARGET_RATE):
     count=int(len(samples)*target_rate/source_rate)
     return np.interp(np.arange(count)*source_rate/target_rate,np.arange(len(samples)),samples).astype(np.float32)
 
-def local_whisper(path):
+def local_whisper(path,cpu_threads=2):
     if not model_ready(path):raise ValueError('Bitte zuerst das lokale Sprachmodell installieren.')
     from faster_whisper import WhisperModel
-    return WhisperModel(str(path),device='cpu',compute_type='int8',cpu_threads=2,num_workers=1,local_files_only=True)
+    return WhisperModel(str(path),device='cpu',compute_type='int8',cpu_threads=cpu_threads,num_workers=1,local_files_only=True)
 
 class SpeechSession:
     """Capture and decoding run independently of one another and of Tk.
@@ -272,26 +281,40 @@ class SpeechSession:
                 if self.stop_event.is_set():return
             if self.stop_event.is_set():return
             self._emit('status','Mikrofon aktiv · lokales Sprachmodell wird geladen …')
-            try:model=self.model_factory(self.path)
+            bible_mode=getattr(self.detector,'low_latency',False) is True
+            try:
+                if bible_mode and self.model_factory is local_whisper:model=self.model_factory(self.path,cpu_threads=max(1,min(4,os.cpu_count() or 2)))
+                else:model=self.model_factory(self.path)
             except Exception as exc:
                 raise RuntimeError('Whisper-Sprachmodell konnte nicht geladen werden. Modell und Installation prüfen: '+str(exc)) from exc
             if self.stop_event.is_set():return
             self._emit('status','Hört zu · lokal · keine Aufnahme gespeichert')
-            end=0
-            while not self.stop_event.wait(.15):
-                result=self.buffer.snapshot(end) if self.buffer is not None else None
+            end=0;previous_transcript='';previous_end=0
+            while not self.stop_event.wait(.06 if bible_mode else .15):
+                if self.buffer is None:continue
+                result=(self.buffer.snapshot(end,minimum=BIBLE_MIN_SECONDS,hop=BIBLE_HOP_SECONDS,overlap=BIBLE_OVERLAP_SECONDS)
+                        if bible_mode else self.buffer.snapshot(end))
                 if result is None:continue
                 end,samples=result
-                if np.sqrt(np.mean(samples*samples))<.001:continue
+                if np.sqrt(np.mean(samples*samples))<.001:
+                    previous_transcript='';continue
                 audio=resample(samples,self.rate)
                 self._emit('status','Sprache wird ausgewertet …')
-                segments,_=model.transcribe(audio,language='de',beam_size=1,temperature=0,
-                                             vad_filter=True,condition_on_previous_text=False,without_timestamps=True)
+                options=dict(language='de',beam_size=1,temperature=0,vad_filter=True,condition_on_previous_text=False,without_timestamps=True)
+                if bible_mode:options['vad_parameters']={'min_silence_duration_ms':400,'speech_pad_ms':250}
+                started=time.monotonic()
+                segments,_=model.transcribe(audio,**options)
                 transcript=' '.join(' '.join(s.text.split()) for s in segments).strip()
                 if self.stop_event.is_set():break
-                references=self.detector.detect(transcript)
+                context=transcript
+                if bible_mode and previous_transcript and transcript and end-previous_end<=self.rate*BIBLE_OVERLAP_SECONDS:
+                    from bible_speech import join_reference_context
+                    context=join_reference_context(previous_transcript,transcript)
+                references=self.detector.detect(context)
+                previous_transcript=transcript;previous_end=end
                 self._emit('transcript',transcript[-1000:])
-                self._emit('status','Hört zu · '+('Bibelstelle erkannt' if references else 'keine Bibelstelle erkannt' if transcript else 'keine Sprache erkannt'))
+                state='Bibelstelle erkannt' if references else 'keine Bibelstelle erkannt' if transcript else 'keine Sprache erkannt'
+                self._emit('status','Hört zu · '+state+(f' · Auswertung {time.monotonic()-started:.1f} s' if bible_mode else ''))
                 for ref in references:self._emit('reference',str(ref))
         except Exception as exc:
             if not self.stop_event.is_set():self._emit('error','Spracherkennung nicht verfügbar: '+str(exc))

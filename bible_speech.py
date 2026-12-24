@@ -36,10 +36,29 @@ def number(value):
 
 _NUM=r'(?:[0-9]{1,3}(?![0-9])|'+'|'.join(sorted(NUMBERS,key=len,reverse=True))+r')(?!\w)'
 _SEP=r'\s*[,.:]?\s*'
-_VERSE=r'(?:(?:die\s+|und\s+)?verse?n?|v\.)'
-_RANGE=r'\s*(?:bis(?:\s+einschliesslich)?|-)\s*(?:verse?\s+)?'
+_VERSE=r'(?:(?:(?:und|die|den|in|ab|von)\s+)*(?:verse?n?|ferse?n?|v\.))'
+_CHAPTER=r'(?:(?:im|in|aus)\s+(?:dem\s+)?)?(?:kapitel|kapittel|kap\.)\s*[:.]?\s*'
+_RANGE=r'\s*(?:bis(?:\s+einschliesslich)?|-)\s*(?:'+_VERSE+r'\s+)?'
 _ORDINALS={1:('erste','ersten','erster','erstes'),2:('zweite','zweiten','zweiter','zweites'),3:('dritte','dritten','dritter','drittes'),4:('vierte','vierten','vierter','viertes'),5:('fünfte','fünften','fünfter','fünftes')}
 _SINGLE_CHAPTER={'Obadja','Philemon','2. Johannes','3. Johannes','Judas'}
+_PREFIXES={str(n):n for n in range(1,6)}
+_PREFIXES.update({normalize(_ONES[n]):n for n in range(1,6)})
+_PREFIXES.update({word:n for n,words in _ORDINALS.items() for word in words})
+
+def book_key(value):
+    return normalize(value).replace('ae','a').replace('oe','o').replace('ue','u').translate(str.maketrans('äöü','aou'))
+
+def edit_distance(a,b):
+    # Damerau-Levenshtein, including a neighboring swapped pair.
+    prevprev=None;prev=list(range(len(b)+1))
+    for i,x in enumerate(a,1):
+        curr=[i]
+        for j,y in enumerate(b,1):
+            distance=min(curr[-1]+1,prev[j]+1,prev[j-1]+(x!=y))
+            if i>1 and j>1 and x==b[j-2] and a[i-2]==y:distance=min(distance,prevprev[j-2]+1)
+            curr.append(distance)
+        prevprev,prev=prev,curr
+    return prev[-1]
 
 @dataclass(frozen=True)
 class BibleReference:
@@ -57,21 +76,32 @@ class BibleReference:
 
 
 class ReferenceDetector:
+    low_latency=True
+
     def __init__(self,books):
-        aliases={}
+        aliases={};self.fuzzy_books={}
         def add(alias,book):aliases[normalize(alias)]=book
+        books=tuple(books)
         for book in books:
             add(book,book)
             numbered=re.fullmatch(r'(\d)\. (.+)',book)
             if numbered:
                 n=int(numbered[1]);name=numbered[2]
-                for alias in (f'{n} {name}',f'{n}.{name}',f'{n}. {name}'):
+                self.fuzzy_books.setdefault(n,[]).append((book_key(name),book))
+                for alias in (f'{n} {name}',f'{n}.{name}',f'{n}. {name}',f'{_ONES[n]} {name}',f'{n}. {name}brief',f'{n} {name}brief'):
                     add(alias,book)
+                if name=='Mose':
+                    for alias in (f'{n}. Buch Mose',f'{n} Buch Mose'):add(alias,book)
+                short={'Korinther':'Kor','Thessalonicher':'Thess','Timotheus':'Tim','Petrus':'Petr','Johannes':'Joh','Samuel':'Sam','Könige':'Kön','Chronik':'Chr'}.get(name)
+                if short:
+                    for alias in (f'{n}. {short}',f'{n} {short}',f'{n}.{short}'):add(alias,book)
                 for prefix in _ORDINALS.get(n,()):
                     for alias in (f'{prefix} {name}',f'{prefix} {name}brief',f'{prefix} brief an die {name}',
                                   f'{prefix} brief des {name}'):
                         add(alias,book)
-            elif book in ('Matthäus','Markus','Lukas','Johannes'):
+                    if name=='Mose':add(f'{prefix} buch mose',book)
+            else:self.fuzzy_books.setdefault(None,[]).append((book_key(book),book))
+            if not numbered and book in ('Matthäus','Markus','Lukas','Johannes'):
                 for alias in (book+'evangelium',book+' evangelium','evangelium nach '+book):add(alias,book)
             elif book in ('Römer','Galater','Epheser','Philipper','Kolosser','Titus','Philemon','Hebräer','Jakobus','Judas'):
                 add(book+'brief',book)
@@ -81,18 +111,42 @@ class ReferenceDetector:
             'psalmen':'Psalm','psalms':'Psalm','ps':'Psalm','sprichwörter':'Sprüche','hoheslied':'Hohelied',
             'apokalypse':'Offenbarung','offenbarung johannes':'Offenbarung','joh':'Johannes','röm':'Römer',
             'mt':'Matthäus','mk':'Markus','lk':'Lukas','ruth':'Rut','haggai':'Haggai',
-            'offenbarung des johannes':'Offenbarung','jesaia':'Jesaja','ezekiel':'Hesekiel'
+            'offenbarung des johannes':'Offenbarung','jesaia':'Jesaja','ezekiel':'Hesekiel',
+            'matthaeus':'Matthäus','matteus':'Matthäus','matheus':'Matthäus','matteus evangelium':'Matthäus',
+            'johannesevangelium':'Johannes','johannes evangelium':'Johannes','roemer':'Römer',
+            'sprüche salomos':'Sprüche','sprueche':'Sprüche','psalm nummer':'Psalm','hebraeer':'Hebräer',
+            'apostel geschichte':'Apostelgeschichte','hohes lied':'Hohelied'
         }.items():
             if canonical in books:add(alias,canonical)
         self.aliases=aliases
         # Longest alias first prevents "Johannes" matching a numbered letter.
         alias_pattern='|'.join(re.escape(a) for a in sorted(aliases,key=len,reverse=True))
         book=r'(?<!\w)(?P<book>'+alias_pattern+r')(?!\w)'
-        self.pattern=re.compile(
-            book+_SEP+r'(?:(?:im\s+)?kapitel\s+)?(?P<chapter>'+_NUM+r')'
-            r'(?:(?:'+_SEP+_VERSE+r'\s+|\s*[:,]\s*|\s+)(?P<first>'+_NUM+r')'
-            r'(?:'+_RANGE+r'(?P<last>'+_NUM+r'))?)?')
-        self.single=re.compile(book+_SEP+_VERSE+r'\s+(?P<first>'+_NUM+r')(?:'+_RANGE+r'(?P<last>'+_NUM+r'))?')
+        suffix=_SEP+r'(?P<chapter_cue>'+_CHAPTER+r')?(?P<chapter>'+_NUM+r')'
+        suffix+=r'(?:(?:'+_SEP+_VERSE+r'\s*[:.]?\s*|\s*[:,]\s*|\s+)(?P<first>'+_NUM+r')'
+        suffix+=r'(?:'+_RANGE+r'(?P<last>'+_NUM+r'))?)?'
+        self.pattern=re.compile(book+suffix)
+        self.single=re.compile(book+_SEP+_VERSE+r'\s*[:.]?\s*(?P<first>'+_NUM+r')(?:'+_RANGE+r'(?P<last>'+_NUM+r'))?')
+        prefixes='|'.join(sorted(_PREFIXES,key=len,reverse=True))
+        fuzzy_book=r'(?<!\w)(?:(?P<prefix>'+prefixes+r')\.?\s+)?(?P<book>[^\W\d_]{5,})(?!\w)'
+        self.fuzzy=re.compile(fuzzy_book+suffix)
+
+    def fuzzy_book(self,match):
+        # Fuzzy names require a clear chapter/verse structure. Never guess
+        # which numbered letter a bare, ambiguous book name refers to.
+        if not (match['chapter_cue'] or match['first']):return None
+        word=book_key(match['book']);prefix=_PREFIXES.get(match['prefix'])
+        if match['book'] in self.aliases and prefix is None:return None
+        limit=2 if len(word)>=8 else 1
+        candidates=[]
+        for alias,book in self.fuzzy_books.get(prefix,[]):
+            if abs(len(word)-len(alias))>limit or len(alias)<5 or word[0]!=alias[0]:continue
+            distance=edit_distance(word,alias)
+            if distance<=limit:candidates.append((distance,book))
+        if not candidates:return None
+        best=min(score for score,_ in candidates)
+        winners={book for score,book in candidates if score==best}
+        return next(iter(winners)) if len(winners)==1 else None
 
     @staticmethod
     def _incomplete(tail,first,last):
@@ -111,13 +165,28 @@ class ReferenceDetector:
         value=re.sub(r'(?<=\d)\.\s*(?=[a-zäöü])','. ',value)
         value=re.sub(r'(?<=[a-zäöü])-(?=[a-zäöü])',' ',value)
         value=re.sub(r'\s+',' ',value)
+        value=re.sub(r'\b(ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun)\s+und\s+(zwanzig|dreissig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig)\b',r'\1und\2',value)
+        value=re.sub(r'\bein\s+hundert\b','einhundert',value)
+        value=re.sub(r'\b(einhundert|hundert)\s+(?:und\s+)?([a-zäöü]+)\b',
+                     lambda m:m[1]+m[2] if 0<NUMBERS.get(m[2],0)<100 else m.group(),value)
         matches=[]
-        for match in self.pattern.finditer(value):
-            book=self.aliases[match['book']]
+        candidates=[(m,self.aliases[m['book']]) for m in self.pattern.finditer(value)]
+        # Prefer exact references; fuzzy matches cannot overlap them.
+        exact_spans=[m.span() for m,_ in candidates]
+        for m in self.fuzzy.finditer(value):
+            if any(m.start()<end and m.end()>start for start,end in exact_spans):continue
+            book=self.fuzzy_book(m)
+            if book:candidates.append((m,book))
+        for match,book in candidates:
             chapter=number(match['chapter']);first=number(match['first']) if match['first'] else None
             last=number(match['last']) if match['last'] else None
             if chapter<1 or chapter>150 or (first is not None and not 1<=first<=200) or (last is not None and not first<=last<=200):continue
-            if self._incomplete(value[match.end():],first,last):continue
+            tail=value[match.end():]
+            if self._incomplete(tail,first,last):continue
+            # A person's name followed by a spoken count is not a chapter
+            # reference (e.g. "Markus drei Kinder"). Explicit chapter/verse
+            # syntax and standalone chapter numbers still work.
+            if first is None and not match['chapter_cue'] and not match['chapter'].isdigit() and re.match(r'^\s+\w',tail) and not re.match(r'^\s+(?:steht|lesen|heisst|sagt|schreibt|beginnt)\b',tail):continue
             matches.append((match.start(),BibleReference(book,chapter,first,last)))
         for match in self.single.finditer(value):
             book=self.aliases[match['book']]
@@ -128,6 +197,23 @@ class ReferenceDetector:
         unique={}
         for _,ref in sorted(matches,key=lambda item:item[0]):unique.setdefault(str(ref),ref)
         return list(unique.values())
+
+
+def join_reference_context(previous,current):
+    """Recover a clipped book name across overlapping recognition windows.
+
+    Only join when there is a shared citation-like token overlap; never
+    concatenate unrelated utterances or invent words that were not heard.
+    """
+    before=list(re.finditer(r'\w+',normalize(previous)))
+    after=list(re.finditer(r'\w+',normalize(current)))
+    for count in range(min(16,len(before),len(after)),1,-1):
+        shared=[m.group() for m in before[-count:]]
+        if shared!=[m.group() for m in after[:count]]:continue
+        if not any(t.isdigit() or t in NUMBERS or t in ('kapitel','vers','verse','bis') for t in shared):continue
+        prefix=normalize(previous)[:before[-count].start()].strip()
+        return (prefix[-240:]+' '+current).strip() if prefix else current
+    return current
 
 
 def confirmed_reference(reference,version):

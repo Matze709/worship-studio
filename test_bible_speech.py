@@ -46,6 +46,34 @@ class ReferenceTests(unittest.TestCase):
                      'Vers 17','Dreizehn Personen']:
             with self.subTest(text=text):self.assertEqual(self.detect(text),[])
 
+    def test_near_correct_transcripts_and_spoken_number_variants(self):
+        samples={
+            'Johanes Kapitel drei und Vers sechzehn':['Johannes 3,16'],
+            'Johaness 3,16':['Johannes 3,16'],
+            'Erster Korinter 13,4 bis 7':['1. Korinther 13,4-7'],
+            'zwei Korinther 5,17':['2. Korinther 5,17'],
+            'Im ersten Buch Mose Kapitel 1 Vers 1':['1. Mose 1,1'],
+            '1. Kor. 13,4':['1. Korinther 13,4'],
+            'Matteus Kapitel fünf, die Verse drei bis zwölf':['Matthäus 5,3-12'],
+            'Johannes Kapitel 3. und Vers 16':['Johannes 3,16'],
+            'Römer 8 Vers acht und zwanzig':['Römer 8,28'],
+            'Psalm ein hundert neunzehn Vers hundert sechs und siebzig':['Psalm 119,176'],
+            'Johannes 3 Ferse 16':['Johannes 3,16'],
+            'Wir treffen Markus drei Kinder':[],
+            'Korinter 13,4':[],  # no first/second book specified
+            'Johaness 3':[],  # fuzzy name without explicit citation structure
+            'Johanes Kapitel drei und Vers':[],
+            'Johannes 3,16 bis einschließlich':[],
+        }
+        for sample,expected in samples.items():
+            with self.subTest(sample=sample):self.assertEqual(self.detect(sample),expected)
+
+    def test_join_only_actual_overlapping_reference_context(self):
+        from bible_speech import join_reference_context
+        self.assertEqual(self.detect(join_reference_context('Wir lesen Johanes Kapitel drei','Kapitel drei, Vers sechzehn.')),['Johannes 3,16'])
+        self.assertEqual(join_reference_context('Johannes drei','Vers sechzehn'),'Vers sechzehn')
+        self.assertEqual(join_reference_context('Heute ist es schön und warm','und warm, Vers sechzehn'),'und warm, Vers sechzehn')
+
     def test_confirmed_reference_and_safe_routing(self):
         db=sqlite3.connect(':memory:')
         db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
@@ -133,14 +161,28 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(output.dtype,np.float32)
         self.assertAlmostEqual(float(output[100]),.2)
 
-    def make_audio_backend(self,closed):
+    def test_bible_window_starts_earlier_and_reuses_only_needed_overlap(self):
+        import numpy as np
+        from speech_runtime import BIBLE_MIN_SECONDS,BIBLE_HOP_SECONDS,BIBLE_OVERLAP_SECONDS
+        ring=AudioWindow(10)
+        def snapshot(end):return ring.snapshot(end,BIBLE_MIN_SECONDS,BIBLE_HOP_SECONDS,BIBLE_OVERLAP_SECONDS)
+        ring.append(np.arange(19,dtype=np.float32));self.assertIsNone(snapshot(0))
+        ring.append(np.arange(19,20,dtype=np.float32));end,data=snapshot(0)
+        self.assertEqual((end,len(data)),(20,20))
+        ring.append(np.arange(20,100,dtype=np.float32));end,data=snapshot(end)
+        self.assertEqual((end,len(data)),(100,90))  # lagged decode still bounded
+        ring.append(np.arange(100,114,dtype=np.float32));self.assertIsNone(snapshot(end))
+        ring.append(np.arange(114,115,dtype=np.float32));end,data=snapshot(end)
+        self.assertEqual((end,len(data)),(115,60));np.testing.assert_array_equal(data,np.arange(55,115,dtype=np.float32))
+
+    def make_audio_backend(self,closed,samples_count=64000):
         import numpy as np
         info={'name':'Test mic','hostapi':0,'max_input_channels':2,'default_samplerate':48000}
         class Stream:
             active=True
             def __init__(self,**kw):self.kw=kw
             def __enter__(self):
-                samples=np.ones((64000,self.kw['channels']),dtype=np.float32)*.05
+                samples=np.ones((samples_count,self.kw['channels']),dtype=np.float32)*.05
                 self.kw['callback'](samples,len(samples),None,SimpleNamespace(input_overflow=False));return self
             def __exit__(self,*args):closed.set()
         return SimpleNamespace(query_devices=lambda *args:info,check_input_settings=lambda **kw:None,InputStream=Stream)
@@ -149,7 +191,7 @@ class AudioTests(unittest.TestCase):
         closed=threading.Event();device=AudioDevice(0,'Test mic',0,'Test',2,48000)
         model=Mock();model.transcribe.return_value=([SimpleNamespace(text='Johannes Kapitel drei Vers sechzehn')],None)
         session=SpeechSession('test',device,2,ReferenceDetector(BOOKS),model_factory=lambda path:model)
-        with patch.dict(sys.modules,{'sounddevice':self.make_audio_backend(closed)}):
+        with patch.dict(sys.modules,{'sounddevice':self.make_audio_backend(closed,32000)}):
             session.start()
             emitted=[];deadline=time.monotonic()+3
             try:
@@ -162,6 +204,8 @@ class AudioTests(unittest.TestCase):
                 self.assertAlmostEqual(session.meter(),-26.02,places=1)
                 self.assertEqual(model.transcribe.call_args.kwargs['language'],'de')
                 self.assertTrue(model.transcribe.call_args.kwargs['vad_filter'])
+                self.assertEqual(len(model.transcribe.call_args.args[0]),32000)
+                self.assertEqual(model.transcribe.call_args.kwargs['vad_parameters']['min_silence_duration_ms'],400)
             finally:session.stop();session.thread.join(3)
         self.assertTrue(closed.is_set());self.assertFalse(session.thread.is_alive())
 
@@ -292,6 +336,28 @@ class DialogTests(unittest.TestCase):
         dialog.status.set.assert_called_once_with('Test microphone error')
         dialog.set_transcript.assert_called_with('');dialog.add_reference.assert_called_once()
 
+
+    def test_latest_valid_reference_refines_chapter_and_keeps_manual_input(self):
+        from speech_bible_dialog import SpeechBibleDialog
+        db=sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+        db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)', [('TEST',43,3,n,'Testtext') for n in (16,17)])
+        try:
+            dialog=SpeechBibleDialog.__new__(SpeechBibleDialog);dialog.app=Mock();dialog.app.db=db
+            dialog.app.resolve_bible.side_effect=lambda ref:bible(db,ref,'TEST')
+            dialog.version=Mock();dialog.version.get.return_value='TEST';dialog.status=Mock()
+            dialog.reference=SimpleNamespace(value='');dialog.reference.get=lambda:dialog.reference.value
+            dialog.reference.set=lambda value:setattr(dialog.reference,'value',value)
+            dialog.tree=Mock();dialog.history={};dialog.counter=0;dialog.last_seen={};dialog.latest_reference=''
+            dialog.add_reference('Johannes 3');self.assertEqual(dialog.reference.get(),'Johannes 3')
+            dialog.add_reference('Johannes 3,16');self.assertEqual(dialog.latest_reference,'Johannes 3,16');self.assertEqual(dialog.reference.get(),'Johannes 3,16')
+            dialog.add_reference('Johannes 3');self.assertEqual(dialog.latest_reference,'Johannes 3,16')
+            dialog.add_reference('Johannes 3,99');self.assertEqual(dialog.latest_reference,'Johannes 3,16')
+            self.assertIn('nicht verfügbar',dialog.status.set.call_args.args[0])
+            dialog.reference.set('Manuelle Eingabe');dialog.add_reference('Johannes 3,17')
+            self.assertEqual(dialog.latest_reference,'Johannes 3,17');self.assertEqual(dialog.reference.get(),'Manuelle Eingabe')
+            dialog.app.go.assert_not_called();dialog.app.append.assert_not_called()
+        finally:db.close()
 
     def test_native_suggestions_do_not_change_live_without_click(self):
         import tkinter as tk

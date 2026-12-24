@@ -1,3 +1,10 @@
+## Unveröffentlicht – Bibel-Livehörfunktion schneller und toleranter
+
+- Bibel-Spracherkennung verarbeitet erste Audiodaten ab 2 statt 4 Sekunden, neue Fenster ab 1,5 statt 3 Sekunden, mit bis zu 4,5 Sekunden Überlappung und maximal 9 Sekunden Puffern. Weniger wiederholte Whisper-Auswertung, kürzere VAD-Pausen, bis zu vier CPU-Threads; bestehendes lokales Whisper-Base-Modell bleibt installiert. Status zeigt die jeweilige Auswertungsdauer. Liedassistent behält seine eigenen Zeitparameter.
+- Deutsche Bibelbuch-Varianten, nummerierte Briefe, gesprochene Zahlen (auch getrennte Zahlwörter), Kapitel-/Vers-Verbindungswörter und eindeutige kleine Buchnamen-Tippfehler werden erkannt. Fuzzy-Erkennung nur mit erkennbarem Kapitel-/Vers-Kontext und eindeutigem Treffer; keine automatische Wahl zwischen nummerierten Büchern. Benachbarte Transkripte werden nur bei tatsächlicher gemeinsamer, bibelstellenartiger Wortfolge verbunden.
+- Vorschläge durch installierte Übersetzung validiert; bei ungültiger Stelle verständlicher Status. Neuere präzise Vorschläge aktualisieren die automatische Auswahl, ohne manuell bearbeitete Stellen zu überschreiben; Wiederholungen und abgeschnittene Kapitelvorschläge verdrängen keine kürzlich erkannten präziseren Stellen. Keine automatische Live-Ausgabe; alles lokal.
+- Regression: 394 Tests, 355 bestanden, 39 umgebungsbedingt übersprungen; 20 gezielte Bibeltests (19 bestanden, 1 GUI übersprungen), synthetische Transkripte, Audiopuffer, simulierte Mikrofon-/Whisper-Auswertung, Validierung und manuelle Eingaben geprüft. Reale Whisper-Geschwindigkeit, Genauigkeit und Mikrofonbetrieb auf Mac/Windows nicht lokal geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Optionales Liveschalten per Einzelklick
 
 - Checkbox „Ein Klick schaltet Folien live“ direkt unter der Folienübersicht. Standardmäßig aus; im aktivierten Zustand schaltet ein einzelner Linksklick auf eine Folie (Kachel oder Liste) unmittelbar live. Doppelklick löst dann nicht erneut aus. Klick auf leeren Bereich, Rechtsklick, reine Tastaturauswahl und Auswahl im Ablaufplan bleiben ohne automatische Liveschaltung.
