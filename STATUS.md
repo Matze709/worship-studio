@@ -1,3 +1,9 @@
+## Unveröffentlicht – Sichtbare Ablaufdateien beim Speichern
+
+- Eigener Speicherdialog im Worship-Studio-Design statt des plattformabhängigen Dateifilters. ZIP-, JSON- und COL-Dateien im gewählten Ordner werden gleichzeitig mit Dateiname, Format und Änderungsdatum angezeigt. Ein Klick übernimmt den Namen und das passende Speicherformat; COL bleibt ein reines Importformat.
+- Standard ist weiterhin das portable ZIP mit Liedern und Medien. Vorhandene Zieldateien werden erst nach ausdrücklicher Bestätigung ersetzt. Der zuletzt erfolgreich verwendete Zielordner bleibt in den Benutzereinstellungen erhalten.
+- Regression: 412 Tests, 372 bestanden, 40 umgebungsbedingt übersprungen (8 gezielte Tests, davon 7 bestanden und 1 GUI-Test übersprungen). Dateiauflistung, Namensprüfung, beide Speicherformate, Ordnerpersistenz, Abbruch und fehlgeschlagener Export geprüft. Native GUI auf Mac/Windows noch nicht getestet. Kein neuer Installer.
+
 ## Unveröffentlicht – KI-Liedassistent mit Karaoke-Textverfolgung
 
 - Aktuelle Textposition ausschließlich in der mittleren Folienübersicht: bereits bestätigte Textzeilen gedimmt, aktuelle Zeile grün hinterlegt, Fortschrittsbalken sowie nächste/vorgeschlagene Folie gelb markiert. Bildregie und Beamer-/Stage-Reihenfolge bleiben erhalten. Nur Canvas-Elemente der Bedienoberfläche werden bei Positionsänderungen aktualisiert, keine Neuberechnung sämtlicher Folien oder Änderung der tatsächlichen Ausgabe.

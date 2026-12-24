@@ -664,16 +664,23 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 self.missing_song_dialog(missing)
         self.guarded(run)
     def save(self):
-        p=fd.asksaveasfilename(parent=self.r,title='Ablauf speichern',defaultextension='.zip',
-                filetypes=[('Portables Ablaufpaket mit Liedern und Medien','*.zip'),('Nur Ablaufplan (lokal)','*.json')])
-        if p:
-            def run():
-                if Path(p).suffix.lower()=='.zip':
-                    from plan_transfer import save_package
-                    save_package(p,self.rows)
-                    self.status.set('Ablaufpaket inklusive Liedern und Medien gespeichert')
-                else:atomic(Path(p),self.rows)
-            self.guarded(run)
+        from plan_save_dialog import choose_plan_save_path
+        def run():
+            p=choose_plan_save_path(self)
+            if p is None:return
+            p=Path(p)
+            if p.suffix.casefold()=='.zip':
+                from plan_transfer import save_package
+                save_package(p,self.rows)
+                message='Ablaufpaket inklusive Liedern und Medien gespeichert: '+p.name
+            elif p.suffix.casefold()=='.json':
+                atomic(p,self.rows);message='Lokaler Ablauf gespeichert: '+p.name
+            else:raise ValueError('Unbekanntes Speicherformat.')
+            self.cfg['plan_save_directory']=str(p.parent)
+            try:self.prefs()
+            except Exception as exc:message+=' · Speicherort konnte nicht gemerkt werden: '+str(exc)
+            self.status.set(message)
+        self.guarded(run)
     def remove(self):
         i=self.idx()
         if i is not None:
