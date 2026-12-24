@@ -1,3 +1,9 @@
+## Unveröffentlicht – Feste Bildschirmreihenfolge bei Bild-Lied-Kombinationen
+
+- Folienübersicht reserviert für gemischte Bild-Lied-Abläufe durchgehend Beamer oben und Stage unten, unabhängig von Profilreihenfolge, Anzeigenamen, Bildzuordnung oder Bildwechsel. Auch bei „Kein Bild“, Schwarz und Liedtext auf beiden Ausgaben bleiben die beiden Positionen stabil.
+- Reine Liedansicht, dauerhaft abgewählte Ausgaben und identischer Inhalt ohne Bild-Lied-Wechsel behalten die kompakte Darstellung. Tatsächliche Live-Ausgabe bleibt unverändert. Weitere Ausgaben werden nach den beiden festen Plätzen gruppiert.
+- Regression: 386 Tests, 347 bestanden, 39 umgebungsbedingt übersprungen; Reihenfolge vor, während und nach Bildwechseln, schwarze Folien, umbenannte/umgeordnete Profile und Einzelauswahl geprüft. Native GUI nicht lokal geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Kompakte Audiosteuerung und Spulen
 
 - Lautstärkeregler der Audio-Steuerleiste entfernt; Audio nutzt die Systemlautstärke, Videoeinstellungen bleiben unverändert. Kompakte farbige Pegelanzeige mit grünen, gelben und roten Segmenten.

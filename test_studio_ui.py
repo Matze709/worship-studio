@@ -704,6 +704,28 @@ class StudioFeatures(unittest.TestCase):
         self.assertEqual(direction_content(row,0,'Stage'),('lyrics',''))
         self.assertEqual(direction_content(row,0,'Foyer'),('none',''))
 
+    def test_mixed_song_keeps_beamer_above_stage_even_without_picture(self):
+        from slide_browser import song_tile_layout,song_tile_panel_count
+        from image_direction_tools import direction_content,NO_IMAGE
+        # Reversed profile order and renamed displays must not swap the slots.
+        profiles=[{'id':'Stage','name':'Stagemonitor (Samsung)'},
+                  {'id':'Beamer','name':'Leinwand'},{'id':'Foyer','name':'Foyer'}]
+        row={'kind':'song','image_direction':{'1':'/first.jpg','2':NO_IMAGE,
+             '4':':lyrics:','5':'/second.jpg'},
+             'image_direction_outputs':{'Beamer':'images','Stage':'lyrics','Foyer':'none'}}
+        def slots(selection):
+            return [[g[0]['id'] for g in groups] for groups in
+                    song_tile_layout(row,7,profiles,selection,'Stage')]
+        self.assertEqual(slots(['Stage','Beamer','Foyer']),[['Beamer','Stage']]*7)
+        self.assertEqual(song_tile_panel_count(row,7,profiles,['Stage','Beamer'],'Stage'),2)
+        self.assertEqual([direction_content(row,i,'Beamer')[0] for i in range(7)],
+                         ['lyrics','image','black','black','lyrics','image','image'])
+        self.assertEqual(slots(['Stage','Foyer']),[['Stage']]*7)
+        row['image_direction_outputs']['Beamer']='none'
+        self.assertEqual(slots(['Stage','Beamer']),[['Stage']]*7)
+        row['image_direction_outputs']['Beamer']='lyrics'
+        self.assertEqual(slots(['Stage','Beamer']),[['Stage']]*7)
+
     def test_song_grid_renders_one_preview_per_content_group(self):
         from types import SimpleNamespace
         from slide_browser import SlideBrowser
@@ -735,8 +757,16 @@ class StudioFeatures(unittest.TestCase):
                     return [browser.canvas.itemcget(item,'text') for item in browser.canvas.find_withtag('slide-'+str(i))
                             if browser.canvas.type(item)=='text' and ' · ' in browser.canvas.itemcget(item,'text')]
                 self.assertEqual(len(captions(0)),2)
-                self.assertEqual(len(captions(1)),1)
-                self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Beamer'])
+                self.assertEqual(len(captions(1)),2)
+                for i in (0,1):
+                    self.assertTrue(captions(i)[0].startswith('Beamer ·'))
+                    self.assertTrue(captions(i)[1].startswith('Stage ·'))
+                self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Beamer','Stage'])
+                row['image_direction']['1']=':no_image:'
+                payload.reset_mock();browser.render()
+                self.assertTrue(captions(1)[0].startswith('Beamer · Kein Bild'))
+                self.assertTrue(captions(1)[1].startswith('Stage ·'))
+                self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Stage'])
                 row['image_direction_outputs']={'Beamer':'none','Stage':'lyrics'}
                 payload.reset_mock();browser.render()
                 self.assertEqual(browser.directed_count(),1)

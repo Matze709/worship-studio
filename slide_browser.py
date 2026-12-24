@@ -32,7 +32,11 @@ def direction_tile_info(row,index,output='Beamer',setting='standard'):
     inherited=bool(image_capable and value and not mapping.get(str(index)))
     return mode,path or (value if image_capable and value in DIRECTION_LABELS else ''),inherited
 
-def song_tile_groups(row,index,profiles,selected,preferred):
+def song_tile_content_key(row,index,output):
+    mode,path=direction_content(row,index,output)
+    return ('image+lyrics' if mode in ('both','background') else mode,path)
+
+def song_tile_groups(row,index,profiles,selected,preferred,fixed_pair=False):
     """Group configured outputs by main slide content, not by formatting.
 
     Header, next-slide footer, font, positioning and output geometry are
@@ -42,11 +46,23 @@ def song_tile_groups(row,index,profiles,selected,preferred):
     the plan and the output monitors. If no content exists, keep one
     placeholder rather than rendering an empty tile.
     """
+    if fixed_pair:
+        # A mixed song needs stable physical slots even on slides with no
+        # assigned image. Keep the two outputs distinct for the whole song.
+        by_id={profile['id']:profile for profile in profiles if profile['id'] in selected}
+        if 'Beamer' in by_id and 'Stage' in by_id:
+            pair=[[by_id.pop(n)] for n in ('Beamer','Stage')]
+            keys=[song_tile_content_key(row,index,g[0]['id']) for g in pair]
+            for profile in by_id.values():
+                key=song_tile_content_key(row,index,profile['id'])
+                if key[0] in ('black','none'):continue
+                if key in keys:pair[keys.index(key)].append(profile)
+                else:keys.append(key);pair.append([profile])
+            return pair
     groups={}
     for profile in profiles:
         if profile['id'] not in selected:continue
-        mode,path=direction_content(row,index,profile['id'])
-        key=('image+lyrics' if mode in ('both','background') else mode,path)
+        key=song_tile_content_key(row,index,profile['id'])
         groups.setdefault(key,[]).append(profile)
     # Do not duplicate lyrics/images with an empty display panel.
     visible=[group for (mode,_),group in groups.items() if mode not in ('black','none')]
@@ -57,10 +73,24 @@ def song_tile_groups(row,index,profiles,selected,preferred):
     # Choose the usual preview output within each group, when available.
     return [sorted(group,key=lambda p:p['id']!=preferred) for group in visible]
 
+def song_tile_layout(row,slide_count,profiles,selected,preferred):
+    """Use a fixed Beamer/Stage pair only for genuinely mixed songs.
+
+    Unassigned screens and songs with identical content on all slides keep
+    the compact single-panel layout. No physical output routing is changed.
+    """
+    ids={p['id'] for p in profiles if p['id'] in selected}
+    fixed=False
+    if {'Beamer','Stage'}<=ids and direction_enabled(row):
+        for i in range(slide_count):
+            a,b=(song_tile_content_key(row,i,n) for n in ('Beamer','Stage'))
+            if a!=b and a[0] not in ('black','none') and b[0] not in ('black','none'):
+                fixed=True;break
+    return [song_tile_groups(row,i,profiles,selected,preferred,fixed_pair=fixed) for i in range(slide_count)]
+
 def song_tile_panel_count(row,slide_count,profiles,selected,preferred):
     if not direction_enabled(row):return 0
-    return max(1,max((len(song_tile_groups(row,i,profiles,selected,preferred))
-                      for i in range(slide_count)),default=0))
+    return max(1,max(map(len,song_tile_layout(row,slide_count,profiles,selected,preferred)),default=0))
 
 def song_tile_output(row,selected,preferred):
     return selected[0] if row and row.get('kind')=='song' and selected and preferred not in selected else preferred
@@ -257,12 +287,11 @@ class SlideBrowser(tk.Frame):
             c.itemconfigure(item,image=photo)
         loader.request('tiles',item,path,size,ready,cover=cover)
 
-    def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag,count):
+    def draw_direction_tile(self,row,i,h,t,bg,fg,x,y,tile,rh,tag,count,groups):
         from PIL import Image,ImageOps
         c=self.canvas;p=self.p
         profiles=self.app.output_profiles
         selected=self.app.row_outputs(row)
-        groups=song_tile_groups(row,i,profiles,selected,self.app.monitor_output)
         if not groups and profiles:
             # Preserve a single planning placeholder when no output is assigned.
             groups=[[next((p for p in profiles if p['id']==self.app.monitor_output),profiles[0])]]
@@ -331,7 +360,10 @@ class SlideBrowser(tk.Frame):
         c=self.canvas;c.delete('all');self.tile_photos=[];self.rich_fonts=[]
         width=c.winfo_width()
         if width<45:return
-        directed=self.directed_count()
+        directed_row=self.directed_row()
+        layout=song_tile_layout(directed_row,len(self.app.slides),self.app.output_profiles,
+                                self.app.row_outputs(directed_row),self.app.monitor_output) if directed_row is not None else []
+        directed=max(1,max(map(len,layout),default=0)) if directed_row is not None else 0
         cols,tile,rh=grid_metrics(width,self.target,directed)
         n=self.native.size()
         height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)
@@ -380,7 +412,7 @@ class SlideBrowser(tk.Frame):
             outline=p['red'] if live else p['accent'] if sel else p['edge']
             background=rounded(c,x,y,x+tile,y+rh,12,fill=p['danger'] if live else p['selected'] if sel else p['well'],outline=outline,width=3 if live else 2 if sel else 1,tags=tag)
             if directed:
-                self.draw_direction_tile(row,i,h,t,bg,fg,x,y,tile,rh,tag,directed)
+                self.draw_direction_tile(row,i,h,t,bg,fg,x,y,tile,rh,tag,directed,layout[i])
             else:
                 rounded(c,x+6,y+6,x+tile-6,bottom,8,fill='#07070b',outline='',tags=tag)
             sx,sy,sw,sh=slide_rect(x+6,y+6,max(1,tile-12),max(1,bottom-y-6))
