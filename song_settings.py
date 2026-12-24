@@ -108,6 +108,38 @@ def style_diff(values,parent):
     if nxt:diff['next']=nxt
     return song_patch(diff)
 
+
+# The renderer uses pixels on a 960 × 540 reference slide. In saved settings
+# 0 is a historical sentinel, not a visible font size.
+PIXEL_SIZE_FIELDS=('size','header_size','next.size','credit_size')
+
+def dialog_field_value(style,key):
+    return style.get('next',{}).get(key[5:]) if key.startswith('next.') else style.get(key)
+
+def dialog_pixel_value(style,key,legacy_size):
+    value=dialog_field_value(style,key)
+    return legacy_size if key=='size' and value==0 else value
+
+def dialog_scope_patch(previous,values,parent,changed,reset_fields=()):
+    """Update only touched controls; preserve pre-existing explicit overrides.
+
+    Size fields display a real pixel number even when their persisted value is
+    inherited or the historical design sentinel (0). Merely opening the
+    editor must not turn these into fixed numeric overrides.
+    """
+    patch=song_patch(previous)
+    diff=style_diff(values,parent)
+    reset_fields=set(reset_fields)
+    for key in changed:
+        nested=key.startswith('next.')
+        name=key[5:] if nested else key
+        source=values if key in PIXEL_SIZE_FIELDS else diff
+        source=source.get('next',{}) if nested else source
+        target=patch.setdefault('next',{}) if nested else patch
+        if key in reset_fields or name not in source:target.pop(name,None)
+        else:target[name]=source[name]
+    return song_patch(patch)
+
 def set_scope(raw,output,patch):
     result=song_settings(raw);patch=song_patch(patch)
     if output is None:

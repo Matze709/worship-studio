@@ -5,7 +5,8 @@ import unittest
 from unittest.mock import Mock, patch
 from song_settings import (song_patch, song_settings, resolve_song_style, set_scope,
                            song_payload, without_next_slide, style_diff, multiple_song_styles, song_line_warnings,
-                           overlay_text_color,set_section_scope,scope_patch)
+                           overlay_text_color,set_section_scope,scope_patch,
+                           PIXEL_SIZE_FIELDS,dialog_pixel_value,dialog_scope_patch)
 from output_layouts import next_slide_text
 from output_profiles import load_outputs
 from app import App
@@ -60,6 +61,57 @@ class SongSettingsTests(unittest.TestCase):
         self.assertEqual(data,{'global':{'size':55}})
         self.assertEqual(resolve_song_style(dict(cfg,song_settings=data),{},'Stage')['size'],55)
         self.assertNotEqual(data,cfg['song_settings'])
+
+    def test_dialog_font_sizes_are_visible_pixels_without_changing_inheritance(self):
+        for design in (48,62):
+            parent=resolve_song_style({}, {})
+            self.assertEqual([dialog_pixel_value(parent,key,design) for key in PIXEL_SIZE_FIELDS],
+                             [design,16,20,14])
+            values=copy.deepcopy(parent);values['size']=design
+            self.assertEqual(dialog_scope_patch({},values,parent,set()),{})
+            # Opening and saving a zero from an older version leaves the
+            # renderer's design fallback dynamic.
+            existing={'size':0,'header_size':16,'next':{'size':20,'enabled':True}}
+            values['weight']='bold'
+            result=dialog_scope_patch(existing,values,parent,{'weight'})
+            self.assertEqual(result,{**existing,'weight':'bold'})
+            self.assertEqual(existing['size'],0)
+            self.assertEqual(song_payload({'song_settings':{'global':result}},ROW,SLIDES,0,*SLIDES[0],
+                             '#000000','#FFFFFF','Beamer',False,'Standard','Arial',design+5)[5],design+5)
+
+    def test_dialog_individual_pixel_reset_and_inherited_values(self):
+        cfg={'song_settings':{'global':{'size':60,'header_size':22,'next':{'size':28}},
+                              'outputs':{'Stage':{'size':0,'header_size':22,'next':{'size':35,'color':'#FFEEDD'}}}}}
+        previous=scope_patch(cfg['song_settings'],'Stage')
+        parent=resolve_song_style({'song_settings':set_scope(cfg['song_settings'],'Stage',{})},{},'Stage')
+        actual=resolve_song_style(cfg,{},'Stage')
+        self.assertEqual(dialog_pixel_value(actual,'size',48),48)
+        self.assertEqual(dialog_pixel_value(parent,'size',48),60)
+        values=copy.deepcopy(actual);values['size']=48
+        self.assertEqual(dialog_scope_patch(previous,values,parent,set()),previous)
+        # Custom value equal to the parent is intentional and stays fixed.
+        values['size']=60
+        self.assertEqual(dialog_scope_patch(previous,values,parent,{'size'})['size'],60)
+        # Standard button removes only that field.
+        values['next']['size']=28
+        revised=dialog_scope_patch(previous,values,parent,{'size','next.size'},{'size','next.size'})
+        self.assertEqual(revised,{'header_size':22,'next':{'color':'#FFEEDD'}})
+        new_cfg={'song_settings':set_scope(cfg['song_settings'],'Stage',revised)}
+        self.assertEqual(resolve_song_style(new_cfg,{},'Stage')['size'],60)
+        self.assertEqual(resolve_song_style(new_cfg,{},'Stage')['next']['size'],28)
+        self.assertEqual(resolve_song_style(new_cfg,{},'Beamer')['size'],60)
+
+    def test_dialog_preserves_untouched_output_and_advanced_values(self):
+        parent=resolve_song_style({}, {})
+        previous={'size':0,'margin':8.5,'line_warning':0,'uniform_size':True,
+                  'section':'inherit','next':{'x':.5,'size':20,'background_color':'#263F4B'}}
+        values=copy.deepcopy(parent);values['size']=48;values['next']['x']=.61
+        result=dialog_scope_patch(previous,values,parent,{'next.x'})
+        self.assertEqual(result,{**previous,'next':{**previous['next'],'x':.61}})
+        # Changing a non-pixel field back to the inherited setting removes it.
+        values['next']['x']=.5
+        result=dialog_scope_patch(result,values,parent,{'next.x'})
+        self.assertEqual(result,{**previous,'next':{'size':20,'background_color':'#263F4B'}})
 
     def test_separate_title_section_and_credit_visibility(self):
         cfg={'song_settings':{'global':{'title':'first','section':'on','header_size':30,'credits':'last','credit_size':18}}}
@@ -253,11 +305,15 @@ class SongSettingsTests(unittest.TestCase):
                 box=next(x for x in walk(w) if isinstance(x,ttk.LabelFrame) and x.cget('text')=='Überschrift (Vers / Refrain)')
                 item=next(x for x in box.winfo_children() if isinstance(x,ttk.Label) and x.cget('text')==label)
                 return next(x for x in box.grid_slaves(row=item.grid_info()['row'],column=1) if isinstance(x,ttk.Combobox))
+            def tab(w,name):
+                notebook=next(x for x in walk(w) if isinstance(x,ttk.Notebook))
+                notebook.select(next(t for t in notebook.tabs() if notebook.tab(t,'text')==name));root.update()
             def set_header(w,label,value):
+                tab(w,'Titel')
                 control=header_choice(w,label);control.set(value)
                 control.event_generate('<<ComboboxSelected>>');root.update()
             open_song_settings_dialog(a);w=windows[-1];root.update()
-            title=combo(w,'Jede Folie');title.set('Jede Folie');root.update()
+            tab(w,'Titel');title=combo(w,'Jede Folie');title.set('Jede Folie');root.update()
             scope=combo(w,'Ausgabe: Stage');scope.set('Ausgabe: Stage');scope.event_generate('<<ComboboxSelected>>');root.update()
             def preview_has_section():
                 surface=next(x for x in walk(w) if isinstance(x,tk.Canvas))
@@ -288,9 +344,11 @@ class SongSettingsTests(unittest.TestCase):
                 return next(x for x in frame.winfo_children() if isinstance(x,ttk.Button))
             with patch('song_settings_dialog.colorchooser.askcolor',return_value=((255,238,221),'#FFEEDD')):
                 color_button('Liedtextfarbe').invoke()
+            tab(w,'Nächste Folie')
             with patch('song_settings_dialog.colorchooser.askcolor',return_value=((170,204,68),'#AACC44')):
-                color_button('Vorschautextfarbe (nächste Folie)').invoke()
+                color_button('Vorschautextfarbe').invoke()
             root.update()
+            self.assertEqual(sum(isinstance(x,ttk.Label) and x.cget('text')=='Vorschautextfarbe' for x in walk(w)),1)
             other=color_button('Vorschautextfarbe')
             self.assertEqual(w.getvar(other.cget('textvariable')),'#AACC44')
             button(w,'Speichern').invoke();root.update()
