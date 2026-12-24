@@ -134,6 +134,7 @@ class SlideBrowser(tk.Frame):
         self.target=175
         self.pending=None
         self.full_dirty=True;self.tile_markers={}
+        self.song_tracking=None;self.song_line_items={};self.song_marked=[]
         self.live_row=None
         self.live_index=None
         self.photo=None
@@ -353,12 +354,80 @@ class SlideBrowser(tk.Frame):
             if mode in ('lyrics','both','background'):
                 payload=self.app.slide_payload(row,h,t,bg,fg,n,i)
                 if mode in ('both','background'):payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
-                self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode not in ('both','background'),tags=(tag,)))
+                self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,sw/960,row.get('rich_runs'),mode not in ('both','background'),tags=(tag,),body_lines=self.song_line_items.setdefault(i,[])))
+    def tracking_result(self,current):
+        tracking=self.song_tracking
+        if tracking is None:return None
+        row,index,result=tracking
+        return result if row is current and row is self.live_row and index==self.live_index and self.curselection()==(index,) else None
+
+    def set_song_tracking(self,row,index,result):
+        self.song_tracking=(row,index,result)
+        self.refresh_song_tracking()
+        if self.mode!='grid':self.refresh_native_markers(row)
+
+    def clear_song_tracking(self):
+        self.song_tracking=None
+        self.refresh_song_tracking()
+        if self.mode!='grid' and self.native.winfo_exists():
+            i=self.app.idx();self.refresh_native_markers(self.app.rows[i] if i is not None else None)
+
+    @staticmethod
+    def dim_lyric(fg,bg):
+        try:return '#'+''.join(f'{round(int(fg[i:i+2],16)*.45+int(bg[i:i+2],16)*.55):02x}' for i in (1,3,5))
+        except (ValueError,TypeError):return '#89959C'
+
+    def refresh_song_tracking(self):
+        # Only the operator's canvas text items are modified. Updating an
+        # alignment must not redraw/decode every slide or change live output.
+        c=self.canvas
+        if not c.winfo_exists():return
+        c.delete('song-follow-overlay')
+        for item,fg in self.song_marked:
+            if c.type(item):c.itemconfigure(item,fill=fg)
+        self.song_marked=[]
+        if self.mode!='grid' or self.song_tracking is None:return
+        i=self.app.idx();row=self.app.rows[i] if i is not None else None
+        result=self.tracking_result(row)
+        if result is None:return
+        index=self.live_index
+        marker=self.tile_markers.get(index)
+        if marker is not None:
+            _,x,y,tile,bottom,row_bottom,_,_,tag,_,_=marker
+            if result.total and result.position:
+                for item,start,end,fg,bg in self.song_line_items.get(index,[]):
+                    if start==end or not c.type(item):continue
+                    if end<result.position:
+                        c.itemconfigure(item,fill=self.dim_lyric(fg,bg));self.song_marked.append((item,fg))
+                    elif start<result.position<=end:
+                        bounds=c.bbox(item)
+                        if bounds:
+                            a,b,d,e=bounds
+                            box=c.create_rectangle(a-2,b-1,d+2,e+1,fill='#08755E',outline='',tags=(tag,'song-follow-overlay'))
+                            c.tag_lower(box,item)
+                        c.itemconfigure(item,fill='#FFFFFF');self.song_marked.append((item,fg))
+                left=x+7;right=x+tile-7;yy=bottom-5
+                c.create_rectangle(left,yy,right,yy+4,fill='#263C43',outline='',tags=(tag,'song-follow-overlay'))
+                c.create_rectangle(left,yy,left+(right-left)*min(1,result.position/result.total),yy+4,fill='#38C795',outline='',tags=(tag,'song-follow-overlay'))
+        upcoming=result.suggested if result.suggested is not None else result.next_index
+        if upcoming is not None and upcoming!=index and upcoming in self.tile_markers:
+            _,x,y,tile,bottom,row_bottom,_,_,tag,_,_=self.tile_markers[upcoming]
+            c.create_rectangle(x+2,y+2,x+tile-2,row_bottom-2,outline='#D99A36',width=2,tags=(tag,'song-follow-overlay'))
+            label='VORSCHLAG' if result.suggested is not None else 'ALS NÄCHSTES'
+            width=min(tile-12,self.meta_font.measure(label)+12)
+            if width>24:
+                label=ellipsis(label,self.meta_font,width-8)
+                right=x+tile-8;left=right-width
+                badge_y=y+28 if direction_enabled(row) else y+5
+                rounded(c,left,badge_y,right,badge_y+19,4,fill='#946213',outline='',tags=(tag,'song-follow-overlay'))
+                c.create_text((left+right)/2,badge_y+9,text=label,fill='#FFFFFF',font=self.meta_font,tags=(tag,'song-follow-overlay'))
+
     def refresh_native_markers(self,current):
-        p=self.p
+        p=self.p;result=self.tracking_result(current)
+        upcoming=(result.suggested if result.suggested is not None else result.next_index) if result else None
         for i in range(self.native.size()):
             live=current is not None and current is self.live_row and i==self.live_index
-            self.native.itemconfigure(i,background=p['danger'] if live else p['well'],foreground=p['red'] if live else p['ink'],selectbackground=p['red'] if live else p['active'],selectforeground=p['white'])
+            self.native.itemconfigure(i,background=p['danger'] if live else '#F4D59A' if i==upcoming else p['well'],foreground=p['red'] if live else '#563A0A' if i==upcoming else p['ink'],selectbackground=p['red'] if live else p['active'],selectforeground=p['white'])
     def refresh_markers(self):
         rowidx=self.app.idx()
         row=self.app.rows[rowidx] if rowidx is not None else None
@@ -378,10 +447,11 @@ class SlideBrowser(tk.Frame):
                         c.delete(item)
                 draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,self.label_font,tag)
             self.tile_markers[i]=(background,x,y,tile,bottom,row_bottom,label,bar,tag,sel,live)
+        self.refresh_song_tracking()
     def render(self):
         # A direct render also consumes any previously queued redraw.
         self.cancel_render()
-        self.full_dirty=False;self.tile_markers={}
+        self.full_dirty=False;self.tile_markers={};self.song_line_items={};self.song_marked=[]
         p=self.p
         rowidx=self.app.idx()
         current=self.app.rows[rowidx] if rowidx is not None else None
@@ -471,7 +541,7 @@ class SlideBrowser(tk.Frame):
                         self.draw_tile_file(image_path,(sx,sy,sw,sh),True,tag,darken=True)
                         payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
                         payload=(*payload[:3],overlay_text_color(payload),*payload[4:])
-                        self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),False,tags=(tag,)))
+                        self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),False,tags=(tag,),body_lines=self.song_line_items.setdefault(i,[])))
                 elif row.get('kind')=='combination':
                     content=row.get('content',{})
                     visual,text_rect,cover=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),sx,sy,sw,sh)
@@ -494,8 +564,9 @@ class SlideBrowser(tk.Frame):
                     self.rich_fonts.extend(draw_text_region(c,payload,*text_rect,scale,content.get('rich_runs'),transparency==0,tags=(tag,)))
                 else:
                     payload=self.app.slide_payload(row,h,t,bg,fg,output,i)
-                    self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),tags=(tag,)))
+                    self.rich_fonts.extend(draw_text_region(c,payload,sx,sy,sw,sh,scale,row.get('rich_runs'),tags=(tag,),body_lines=self.song_line_items.setdefault(i,[])))
             bar=section_color(h,self.app.cfg.get('section_colors',{}))
             label=f'{i+1:02d}  {h or "Folie"}'
             draw_slide_footer(c,x,y,tile,bottom,y+rh,label,bar,live,p,self.label_font,tag)
             self.tile_markers[i]=(background,x,y,tile,bottom,y+rh,label,bar,tag,sel,live)
+        self.refresh_song_tracking()

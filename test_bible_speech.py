@@ -209,6 +209,27 @@ class AudioTests(unittest.TestCase):
             finally:session.stop();session.thread.join(3)
         self.assertTrue(closed.is_set());self.assertFalse(session.thread.is_alive())
 
+    def test_song_runtime_emits_timestamped_observation_from_short_window(self):
+        from song_follow import SongTranscriptDetector
+        closed=threading.Event();device=AudioDevice(0,'Test mic',0,'Test',2,48000)
+        model=Mock();model.transcribe.return_value=([SimpleNamespace(text='alpha beta gamma',words=[
+            SimpleNamespace(word='alpha',start=.2,end=.5),SimpleNamespace(word='beta',start=.6,end=.9),
+            SimpleNamespace(word='gamma',start=1.0,end=1.3)])],None)
+        session=SpeechSession('test',device,1,SongTranscriptDetector(),model_factory=lambda path:model)
+        with patch.dict(sys.modules,{'sounddevice':self.make_audio_backend(closed,40000)}):
+            session.start();events=[]
+            try:
+                while True:
+                    kind,value=session.events.get(timeout=2);events.append((kind,value))
+                    if kind=='song-observation':break
+                self.assertEqual(value.text,'alpha beta gamma');self.assertEqual(len(value.timing),3)
+                self.assertAlmostEqual(value.audio_end-value.timing[-1].end,1.2,places=4)
+                self.assertTrue(model.transcribe.call_args.kwargs['word_timestamps'])
+                self.assertEqual(len(model.transcribe.call_args.args[0]),40000)
+                self.assertFalse(any(k=='reference' for k,v in events))
+            finally:session.stop();session.thread.join(3)
+        self.assertTrue(closed.is_set())
+
     def test_stopping_closes_input_even_during_slow_decode(self):
         closed=threading.Event();decoding=threading.Event();release=threading.Event()
         device=AudioDevice(0,'Test mic',0,'Test',2,48000)

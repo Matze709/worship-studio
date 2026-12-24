@@ -791,6 +791,14 @@ class StudioFeatures(unittest.TestCase):
             browser.insert('end','Vers 1');browser.insert('end','Vers 2');root.update()
             payload.reset_mock();browser.render()
             self.assertEqual([c.args[5] for c in payload.call_args_list],['Beamer','Beamer'])
+            from song_follow import FollowResult
+            browser.selection_set(0);browser.mark_live(row,0);browser.render()
+            self.assertTrue(browser.song_line_items[0])
+            payload.reset_mock();browser.set_song_tracking(row,0,FollowResult(1,2,.95,1))
+            self.assertTrue(browser.canvas.find_withtag('song-follow-overlay'))
+            self.assertTrue(browser.song_marked);payload.assert_not_called()
+            browser.clear_song_tracking();self.assertFalse(browser.canvas.find_withtag('song-follow-overlay'))
+            self.assertFalse(browser.song_marked)
             row['outputs']=['Stage'];payload.reset_mock();browser.render()
             self.assertEqual([c.args[5] for c in payload.call_args_list],['Stage','Stage'])
             with tempfile.TemporaryDirectory() as d:

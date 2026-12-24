@@ -25,6 +25,9 @@ TARGET_RATE=16000
 BIBLE_MIN_SECONDS=2.0
 BIBLE_HOP_SECONDS=1.5
 BIBLE_OVERLAP_SECONDS=4.5
+SONG_MIN_SECONDS=2.5
+SONG_HOP_SECONDS=1.5
+SONG_OVERLAP_SECONDS=5.0
 
 def model_directory(home):
     return Path(home)/'speech-models'/('whisper-base-'+MODEL_REVISION[:7])
@@ -187,18 +190,18 @@ class AudioWindow:
             if self.updated_at is None or time.monotonic()-self.updated_at>1:return None
             return max(-60.,min(0.,20*math.log10(max(self.level,.001))))
 
-    def snapshot(self,last_end,minimum=4,hop=3,overlap=None):
+    def snapshot(self,last_end,minimum=4,hop=3,overlap=None,with_time=False):
         import numpy as np
         with self.lock:
             if self.size<self.rate*minimum or self.end-last_end<self.rate*hop:return None
-            end=self.end;blocks=list(self.blocks)
+            end=self.end;blocks=list(self.blocks);captured_at=self.updated_at
         samples=np.concatenate(blocks)
         if overlap is not None:
             # Keep recent speech context, but do not decode the full rolling
             # nine seconds again every time a new block is available.
             wanted=max(int(self.rate*minimum),end-last_end+int(self.rate*overlap))
             samples=samples[-wanted:]
-        return end,samples
+        return (end,samples,captured_at) if with_time else (end,samples)
 
 def resample(samples,source_rate,target_rate=TARGET_RATE):
     import numpy as np
@@ -282,28 +285,33 @@ class SpeechSession:
             if self.stop_event.is_set():return
             self._emit('status','Mikrofon aktiv · lokales Sprachmodell wird geladen …')
             bible_mode=getattr(self.detector,'low_latency',False) is True
+            song_mode=getattr(self.detector,'song_mode',False) is True
             try:
-                if bible_mode and self.model_factory is local_whisper:model=self.model_factory(self.path,cpu_threads=max(1,min(4,os.cpu_count() or 2)))
+                if (bible_mode or song_mode) and self.model_factory is local_whisper:model=self.model_factory(self.path,cpu_threads=max(1,min(4,os.cpu_count() or 2)))
                 else:model=self.model_factory(self.path)
             except Exception as exc:
                 raise RuntimeError('Whisper-Sprachmodell konnte nicht geladen werden. Modell und Installation prüfen: '+str(exc)) from exc
             if self.stop_event.is_set():return
             self._emit('status','Hört zu · lokal · keine Aufnahme gespeichert')
             end=0;previous_transcript='';previous_end=0
-            while not self.stop_event.wait(.06 if bible_mode else .15):
+            while not self.stop_event.wait(.06 if bible_mode or song_mode else .15):
                 if self.buffer is None:continue
-                result=(self.buffer.snapshot(end,minimum=BIBLE_MIN_SECONDS,hop=BIBLE_HOP_SECONDS,overlap=BIBLE_OVERLAP_SECONDS)
-                        if bible_mode else self.buffer.snapshot(end))
+                if song_mode:result=self.buffer.snapshot(end,minimum=SONG_MIN_SECONDS,hop=SONG_HOP_SECONDS,overlap=SONG_OVERLAP_SECONDS,with_time=True)
+                elif bible_mode:result=self.buffer.snapshot(end,minimum=BIBLE_MIN_SECONDS,hop=BIBLE_HOP_SECONDS,overlap=BIBLE_OVERLAP_SECONDS)
+                else:result=self.buffer.snapshot(end)
                 if result is None:continue
-                end,samples=result
+                end,samples=result[:2]
+                captured_at=result[2] if song_mode else None
                 if np.sqrt(np.mean(samples*samples))<.001:
                     previous_transcript='';continue
                 audio=resample(samples,self.rate)
                 self._emit('status','Sprache wird ausgewertet …')
                 options=dict(language='de',beam_size=1,temperature=0,vad_filter=True,condition_on_previous_text=False,without_timestamps=True)
                 if bible_mode:options['vad_parameters']={'min_silence_duration_ms':400,'speech_pad_ms':250}
+                if song_mode:options.update(word_timestamps=True,vad_parameters={'min_silence_duration_ms':600,'speech_pad_ms':300})
                 started=time.monotonic()
                 segments,_=model.transcribe(audio,**options)
+                segments=list(segments)
                 transcript=' '.join(' '.join(s.text.split()) for s in segments).strip()
                 if self.stop_event.is_set():break
                 context=transcript
@@ -313,8 +321,20 @@ class SpeechSession:
                 references=self.detector.detect(context)
                 previous_transcript=transcript;previous_end=end
                 self._emit('transcript',transcript[-1000:])
-                state='Bibelstelle erkannt' if references else 'keine Bibelstelle erkannt' if transcript else 'keine Sprache erkannt'
-                self._emit('status','Hört zu · '+state+(f' · Auswertung {time.monotonic()-started:.1f} s' if bible_mode else ''))
+                if song_mode:
+                    from song_follow import SongObservation,TimedWord
+                    audio_start=captured_at-len(samples)/self.rate
+                    timing=[]
+                    for segment in segments:
+                        for word in getattr(segment,'words',None) or ():
+                            try:
+                                a,b=float(word.start),float(word.end)
+                                if math.isfinite(a) and math.isfinite(b) and 0<=a<=b<=len(samples)/self.rate+.25:
+                                    timing.append(TimedWord(str(word.word),audio_start+a,min(captured_at,audio_start+b)))
+                            except (AttributeError,TypeError,ValueError):continue
+                    self._emit('song-observation',SongObservation(transcript,captured_at,tuple(timing)))
+                state=('Gesangstext erkannt' if transcript else 'kein Gesangstext erkannt') if song_mode else ('Bibelstelle erkannt' if references else 'keine Bibelstelle erkannt' if transcript else 'keine Sprache erkannt')
+                self._emit('status','Hört zu · '+state+(f' · Auswertung {time.monotonic()-started:.1f} s' if bible_mode or song_mode else ''))
                 for ref in references:self._emit('reference',str(ref))
         except Exception as exc:
             if not self.stop_event.is_set():self._emit('error','Spracherkennung nicht verfügbar: '+str(exc))

@@ -1,7 +1,6 @@
 """Non-modal Bible assistant. Recognition never changes the live output."""
 import datetime as dt
 import re
-from difflib import SequenceMatcher
 import queue
 import threading
 import time
@@ -9,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox as mb
 from bible_import import installed_versions
 from bible_speech import ReferenceDetector,confirmed_reference
+from song_follow import SongFollower,SongTranscriptDetector
 from speech_runtime import (AudioDevice,SpeechSession,SpeechCancelled,audio_devices,
                             model_directory,model_ready,download_model,MODEL_REPO,MODEL_LIMIT,
                             audio_input_preference,audio_input_choice,audio_input_record)
@@ -101,6 +101,8 @@ class SpeechBibleTools:
 
     def speech_song_dialog(self):
         existing=getattr(self,'speech_bible_controller',None)
+        if existing is not None and not existing.closed and existing.lyrics:
+            existing.window.deiconify();existing.window.lift();return
         if existing is not None and (not existing.closed or existing.busy()):
             mb.showinfo('KI-Liedassistent','Bitte zuerst den anderen Sprachassistenten schließen.',parent=self.r);return
         self.speech_bible_controller=SpeechBibleDialog(self,lyrics=True)
@@ -112,7 +114,7 @@ class SpeechBibleTools:
 
 class SpeechBibleDialog:
     def __init__(self,app,lyrics=False):
-        self.lyrics=lyrics;self.candidate=None;self.last_context=None;self.last_change=0;self.last_text='';self.pending=None
+        self.lyrics=lyrics;self.last_context=None;self.pending=None;self.follower=SongFollower() if lyrics else None
         self.app=app;self.closed=False;self.session=None
         self.download_thread=None;self.download_stop=threading.Event()
         self.device_thread=None;self.events=queue.SimpleQueue()
@@ -171,7 +173,9 @@ class SpeechBibleDialog:
             ttk.Label(f,textvariable=self.suggestion,wraplength=600).pack(fill='x',pady=8)
             ttk.Button(f,text='Vorgeschlagene Folie live senden',command=self.apply_song).pack(anchor='w')
             ttk.Button(f,text='Pause / Manuell',command=lambda:self.mode.set('Manuell')).pack(anchor='w')
+            ttk.Button(f,text='Im Arbeitsbereich weiterhören',command=w.withdraw).pack(anchor='e',pady=4)
             ttk.Button(f,text='Schließen',command=self.close).pack(anchor='e')
+            self.mode.trace_add('write',lambda *args:self.song_mode_changed())
             self.update_controls();self.scan_devices();self.poll();return
         # Suggestions remain in this window only, no automatic plan changes.
         ttk.Label(f,text='ERKANNTE BIBELSTELLEN',style='DialogSection.TLabel').pack(anchor='w',pady=(3,4))
@@ -271,13 +275,16 @@ class SpeechBibleDialog:
         self.remember_audio_input()
         self.recent_sentences=[];self.latest_reference='';self.last_seen.clear()
         self.session_error=False;self.set_transcript('');self.level.configure(value=0);self.level_text.set('Warte auf Audio …')
-        self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),(type('NoReferences',(),{'detect':lambda self,text: []})() if self.lyrics else ReferenceDetector(self.app.bible_books)))
+        self.session=SpeechSession(self.path,self.devices[i],int(self.channel.get()),(SongTranscriptDetector() if self.lyrics else ReferenceDetector(self.app.bible_books)))
         self.status.set('Spracherkennung startet …');self.session.start();self.update_controls()
+        if self.lyrics:
+            self.last_context=None;self.sync_song_context();self.show_song_status('Hört zu · warte auf Gesang')
 
     def stop(self):
         if self.session and not self.session.stop_event.is_set():
             self.session.stop();self.status.set('Spracherkennung wird beendet …')
             self.set_transcript('');self.level.configure(value=0);self.level_text.set('Aus')
+        if self.lyrics:self.clear_song_tracking()
         self.update_controls()
 
     def set_transcript(self,value):
@@ -393,6 +400,14 @@ class SpeechBibleDialog:
                 elif kind=='download-done':self.status.set('Sprachmodell installiert · bereit')
         except queue.Empty:pass
         if self.session:
+            if self.lyrics and not self.session.stop_event.is_set():
+                self.sync_song_context()
+                if self.pending and time.monotonic()-self.pending[2]>4.0:
+                    from dataclasses import replace
+                    self.pending=None
+                    if self.last_context:
+                        self.app.parts.set_song_tracking(self.app.parts.live_row,self.last_context[1],replace(self.follower.last_result,suggested=None,automatic=False))
+                    self.show_song_status('Vorschlag abgelaufen · warte auf frischen Gesang')
             try:
                 while True:
                     kind,value=self.session.events.get_nowait()
@@ -403,11 +418,14 @@ class SpeechBibleDialog:
                         for sentence in re.split(r'(?<=[.!?])\s+',value.strip()):
                             if sentence and (not self.recent_sentences or sentence!=self.recent_sentences[-1]):self.recent_sentences.append(sentence)
                         self.recent_sentences=self.recent_sentences[-5:]
-                        if getattr(self,'lyrics',False):self.match_song(value)
-                    elif kind=='error':self.session_error=True;self.status.set(value)
+                    elif kind=='song-observation' and self.lyrics and not self.session.stop_event.is_set():self.match_song(value)
+                    elif kind=='error':
+                        self.session_error=True;self.status.set(value)
+                        if self.lyrics:self.clear_song_tracking()
                     elif kind=='done':
                         if not self.session_error:self.status.set('Spracherkennung aus')
                         self.set_transcript('')
+                        if self.lyrics:self.clear_song_tracking()
             except queue.Empty:pass
         self.update_meter();self.update_controls()
         if not self.lyrics and getattr(self.app,'inline_speech_requested',False) and self.start_button.cget('state')=='normal':
@@ -416,47 +434,56 @@ class SpeechBibleDialog:
 
     def song_context(self):
         app=self.app;i=app.idx()
-        if i is None or not getattr(app,'song_live_ids',[]):return None
+        if i is None or not getattr(app,'song_live_ids',[]) or getattr(app,'close_pending',False) or getattr(app,'outputs_released',False):return None
         row=app.rows[i];index=app.parts.live_index
         if row.get('kind')!='song' or app.parts.live_row is not row or index is None or app.parts.curselection()!=(index,):return None
         return (id(row),index,tuple(app.slides))
 
-    def match_song(self,text):
-        context=self.song_context();now=time.monotonic()
+    def show_song_status(self,message):
+        self.suggestion.set(message)
+        self.app.show_song_follow_status(message,self.mode.get(),self.pending is not None and self.mode.get()!='Manuell')
+
+    def clear_song_tracking(self):
+        self.pending=None;self.last_context=None
+        try:self.app.parts.clear_song_tracking();self.app.clear_song_follow_status()
+        except tk.TclError:pass
+
+    def song_mode_changed(self):
+        self.pending=None
+        if self.session and not self.session.stop_event.is_set():
+            self.last_context=None;self.sync_song_context()
+            self.show_song_status('Modus geändert · warte auf neue Textauswertung')
+
+    def sync_song_context(self):
+        context=self.song_context()
         if context!=self.last_context:
-            self.last_context=context;self.last_change=now;self.candidate=None;self.pending=None;self.last_text=text
-            self.suggestion.set('Warte auf eindeutigen Gesang …');return
-        if not context or self.mode.get()=='Manuell' or now-self.last_change<5:return
-        words=lambda t:re.findall(r'[^\\W_]+',t.casefold())
-        heard=words(text)
-        if len(heard)<5 or text==self.last_text:return
-        self.last_text=text
-        scores=[]
-        for i,(head,body) in enumerate(context[2]):
-            target=words(body);score=0.
-            for n in range(5,min(12,len(heard),len(target))+1):
-                tail=heard[-n:]
-                for j in range(len(target)-n+1):
-                    score=max(score,SequenceMatcher(None,tail,target[j:j+n],autojunk=False).ratio())
-            scores.append((score,i))
-        scores.sort(reverse=True)
-        if not scores:return
-        score,i=scores[0]
-        if i==context[1] or score<self.sensitivity.get() or (len(scores)>1 and score-scores[1][0]<.12):
-            self.candidate=None;self.pending=None;self.suggestion.set('Keine eindeutige andere Folie');return
-        if self.candidate!=i:
-            self.candidate=i;self.pending=None;return
-        self.pending=(context,i);self.suggestion.set(f'Folie {i+1}: {context[2][i][0]} ({score:.0%} Textübereinstimmung)')
-        if self.mode.get()=='Vollautomatik':self.apply_song()
+            self.last_context=context;self.pending=None
+            self.app.parts.clear_song_tracking()
+            self.follower.reset(context[2] if context else (),context[1] if context else 0,time.monotonic())
+            self.show_song_status('Warte auf eindeutigen Gesang …' if context else 'Warte auf ein aktives Lied · Automatik pausiert')
+        return context
+
+    def match_song(self,observation):
+        context=self.sync_song_context()
+        if not context:return
+        now=time.monotonic()
+        result=self.follower.observe(observation,now,self.sensitivity.get())
+        self.pending=(context,result.suggested,now) if result.suggested is not None and self.mode.get()!='Manuell' else None
+        self.app.parts.set_song_tracking(self.app.parts.live_row,context[1],result)
+        message=result.message
+        if result.score:message+=f' · letzte bestätigte Übereinstimmung {result.score:.0%}'
+        self.show_song_status(message)
+        if self.pending and result.automatic and self.mode.get()=='Vollautomatik':self.apply_song()
 
     def apply_song(self):
         if not self.pending or self.mode.get()=='Manuell' or not self.session or self.session.stop_event.is_set():return
-        context,i=self.pending;self.pending=None
-        if context!=self.song_context():return
+        context,i,created=self.pending;self.pending=None
+        if context!=self.song_context() or time.monotonic()-created>4.0:
+            self.show_song_status('Vorschlag nicht mehr aktuell');return
         app=self.app
         app.parts.selection_clear(0,'end');app.parts.selection_set(i);app.parts.see(i)
         app.preview_slide();app.go()
-        self.last_change=time.monotonic();self.candidate=None
+        self.sync_song_context()
 
     def destroyed(self,event):
         if event.widget is self.window:self.shutdown()
@@ -465,6 +492,7 @@ class SpeechBibleDialog:
         if self.closed:return
         self.closed=True
         if not self.lyrics:self.app.inline_speech_requested=False
+        else:self.clear_song_tracking()
         self.download_stop.set()
         if self.session:self.session.stop()
         if self.job is not None:

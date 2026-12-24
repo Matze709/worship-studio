@@ -465,6 +465,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(audio_level,text='Pegel',bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right')
         tk.Label(self.audio_controls,textvariable=self.audio_device,bg=WELL,fg=MUTED,anchor='w',wraplength=360,justify='left').pack(fill='x',pady=(3,0))
         tk.Label(self.audio_controls,textvariable=self.audio_status,bg=WELL,fg=INK,anchor='w',wraplength=360,justify='left').pack(fill='x')
+        self.song_follow_controls=ttk.Frame(work,padding=(4,4))
+        follow_actions=ttk.Frame(self.song_follow_controls);follow_actions.pack(fill='x')
+        self.song_follow_mode=tk.StringVar(master=self.r,value='KI · Manuell')
+        ttk.Label(follow_actions,textvariable=self.song_follow_mode,style='DialogSection.TLabel').pack(side='left')
+        ttk.Button(follow_actions,text='Audio / KI …',command=self.speech_song_dialog).pack(side='right')
+        ttk.Button(follow_actions,text='Pause / Manuell',command=self.pause_song_follow).pack(side='right',padx=4)
+        self.song_follow_apply=ttk.Button(follow_actions,text='Übernehmen',command=self.apply_song_follow,state='disabled')
+        self.song_follow_apply.pack(side='right')
+        self.song_follow_message=tk.StringVar(master=self.r,value='')
+        ttk.Label(self.song_follow_controls,textvariable=self.song_follow_message,style='DialogMuted.TLabel',wraplength=390).pack(anchor='w',fill='x',pady=(3,0))
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)
         self.parts.bind('<<ListboxSelect>>',self.preview_slide)
         for widget in (self.parts.canvas,self.parts.native):bind_context(widget,lambda e,w=widget:self.context_selected(e,w))
@@ -623,6 +633,22 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.tile_size.set(name)
         for key,check in self.tile_checks.items():check.set(key==name)
         self.parts.set_size(self.tile_sizes[name]);self.cfg['tile_size']=name;self.prefs()
+
+    def show_song_follow_status(self,message,mode,can_apply):
+        self.song_follow_mode.set('KI · '+mode);self.song_follow_message.set(message)
+        self.song_follow_apply.configure(state='normal' if can_apply else 'disabled')
+        if not self.song_follow_controls.winfo_manager():self.song_follow_controls.pack(fill='x',before=self.parts,pady=(0,5))
+
+    def clear_song_follow_status(self):
+        self.song_follow_controls.pack_forget();self.song_follow_apply.configure(state='disabled')
+
+    def pause_song_follow(self):
+        controller=getattr(self,'speech_bible_controller',None)
+        if controller and controller.lyrics and not controller.closed:controller.mode.set('Manuell')
+
+    def apply_song_follow(self):
+        controller=getattr(self,'speech_bible_controller',None)
+        if controller and controller.lyrics and not controller.closed:self.guarded(controller.apply_song)
 
     def update_click_mode_hint(self):
         self.click_mode_hint.configure(text='Ein Klick sendet sofort live.' if single_click_live_enabled(self.cfg) else 'Ein Klick bereitet vor. Doppelklick sendet live.')

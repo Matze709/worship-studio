@@ -170,7 +170,7 @@ def text_geometry(canvas,payload,width,height):
     return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
                 foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
 
-def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=()):
+def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=(),body_lines=None):
     """Render the canonical text layout at arbitrary physical pixel dimensions."""
     if draw_background:canvas.create_rectangle(x,y,x+w,y+h,fill=payload[2],outline='',tags=tags)
     head,body,bg,fg,family,size,kind,footer=payload
@@ -191,7 +191,7 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
                 canvas.create_text(cx+dx*offset,cy+dy*offset,anchor=anchor,text=text,fill=stroke,font=font,tags=(*extra_tags,'song-text-effect'))
         if style.get('shadow'):
             canvas.create_text(cx+2*offset,cy+2*offset,anchor=anchor,text=text,fill=stroke,font=font,tags=(*extra_tags,'song-text-effect'))
-        canvas.create_text(cx,cy,anchor=anchor,text=text,fill=fill,font=font,tags=extra_tags)
+        return canvas.create_text(cx,cy,anchor=anchor,text=text,fill=fill,font=font,tags=extra_tags)
     def scaled_font(px,weight='normal'):
         font=tkfont.Font(root=canvas,family=family,size=-max(1,round(px*scale)),weight=weight)
         fonts.append(font);return font
@@ -239,6 +239,11 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
     align='left' if kind=='bible_reference' else style.get('align','center')
     anchor={'left':'w','center':'center','right':'e'}[align]
     cx={'left':pad,'center':width/2,'right':width-pad}[align]
+    ranges=None
+    if body_lines is not None and kind=='song':
+        from song_follow import line_word_ranges
+        ranges=line_word_ranges(body,lines)
     for i,line in enumerate(lines):
-        draw_styled(x+cx*scale,y+(first+i*lh)*scale,line,font,fg,anchor)
+        item=draw_styled(x+cx*scale,y+(first+i*lh)*scale,line,font,fg,anchor)
+        if ranges is not None:body_lines.append((item,*ranges[i],fg,bg))
     return fonts
