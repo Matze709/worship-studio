@@ -1,3 +1,10 @@
+## Unveröffentlicht – Automatische ChurchTools-Liedvorschau
+
+- Beim Anwählen eines CT-Liedes lädt die Bibliothek dessen SNG-Text nach kurzer Entprellung automatisch im Hintergrund. Bei mehreren Dateien wird ein vom Katalog angegebenes Standardarrangement bevorzugt, sonst die erste verfügbare SNG. Dateiname/Arrangement werden in der Vorschau genannt; „Liedtext neu laden“ ermöglicht die erneute Abfrage oder Auswahl eines anderen Arrangements.
+- Auswahlwechsel und Fensterschließung brechen veraltete Vorschauabrufe ab bzw. verwerfen deren Ergebnis. Nur das ausgewählte Lied wird abgerufen, keine Massendownloads. Bereits geladene Texte werden bis zur Katalogaktualisierung im Arbeitsspeicher wiederverwendet; kein dauerhafter Bibliotheksimport oder Live-Schalten durch die Vorschau. Hinzufügen oder Bearbeiten während der ersten Abfrage wartet auf das gewählte Lied; fehlende SNG, Netzwerk- und Berechtigungsfehler werden im Vorschaufeld angezeigt.
+- Die Auswahl autorisiert ausschließlich die temporäre Lesevorschau dieser einen CT-SNG (maximal 4 MiB). Bestehende Schutzmechanismen für HTTPS, Weiterleitungen, Dateigröße und vollständige Übertragung bleiben erhalten; die separate Download-Bestätigung des Ablaufimports, der Eventanhänge und der Schreibvorgänge ist unverändert. CT-Dateiherkunft und Hash bleiben für Bearbeiten/Zuordnen erhalten; lokale Liedvorschau bleibt unverändert.
+- Regression: 423 Tests, 382 bestanden, 41 umgebungsbedingt übersprungen (9 gezielte Vorschautests, 8 bestanden, 1 native GUI übersprungen). Simulierte HTTP-Transfers, Auswahlwechsel, Entprellung, Cache, Hinzufügen während des Abrufs, Fehlerfälle und Sicherheitsgrenzen geprüft. Keine Live-Verbindung zur tatsächlichen CT-Instanz und keine native macOS-/Windows-GUI getestet. Kein neuer Installer.
+
 ## Unveröffentlicht – Windows-Tastenkürzel ohne fälschliches Alt
 
 - Die Windows-Tk-Ereignismaske unterscheidet Num Lock (0x8) und echtes Alt (0x20000). Num Lock, Caps Lock und Scroll Lock verändern weder die erfasste Belegung noch das Auslösen oder die Anzeige von Tastenkürzeln. Absichtlich belegte Alt-Kombinationen bleiben erhalten, macOS/Linux bleiben unverändert.

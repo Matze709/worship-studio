@@ -2105,9 +2105,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         except (OSError,ValueError) as e:message=str(e)
         self.status.set(message);return message
     def library(self,assign_row=None):
-        import threading,queue,tempfile
+        import threading,queue
         from churchtools_client import ChurchTools
-        from download_confirmation import approval_for
+        from churchtools_song_preview import PreviewRequests,preferred_file,read_song_preview
         from churchtools_connection import load_connection
         assigning=assign_row is not None
         action='Lied zuordnen' if assigning else 'Zum Ablauf hinzufügen'
@@ -2151,17 +2151,28 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
         preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
         data=[];catalog=[];cache={};client=None;busy=False
-        file_options={};preview_errors={};arrangement_picker=None
+        file_options={};preview_errors={};preview_labels={};arrangement_picker=None
+        requests=PreviewRequests();preview_job=None;poll_job=None
+        def cancel_preview_timer():
+            nonlocal preview_job
+            if preview_job is not None:
+                w.after_cancel(preview_job);preview_job=None
+        def close_preview(event):
+            if event.widget is w:
+                requests.close();cancel_preview_timer()
+                if poll_job is not None:w.after_cancel(poll_job)
+        w.bind('<Destroy>',close_preview,add='+')
         def current_key():
             row=current()
             return str(row[3]['id']) if row and row[3] else None
         def current():
-            sel=table.selection()
+            try:sel=table.selection()
+            except tk.TclError:return None
             return data[int(sel[0])] if sel and sel[0].isdigit() and int(sel[0])<len(data) else None
         def show_text(value):
             preview.configure(state='normal');preview.delete('1.0','end');preview.insert('1.0',value);preview.configure(state='disabled')
         def selected(e=None):
-            row=current()
+            row=current();requests.select(current_key());cancel_preview_timer()
             if not row:
                 preview_title.set('Lied auswählen');preview_meta.set('');show_text('');return
             title,raw,origin,item=row
@@ -2169,14 +2180,34 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             parsed=cache.get(str(item['id'])) if item else (normalize_song_sections(json.loads(raw)) if raw else None)
             if parsed:
                 meta=parsed.get('metadata',{})
-                preview_meta.set(' · '.join(v for v in (origin,meta.get('Author',''),meta.get('CCLI','')) if v))
+                preview_meta.set(' · '.join(v for v in (origin,preview_labels.get(str(item['id']),'') if item else '',meta.get('Author',''),meta.get('CCLI','')) if v))
                 show_text('\n\n'.join(part['label']+'\n'+part['text'] for part in parsed.get('sections',[])))
             elif item:
                 key=str(item['id'])
-                if key in preview_errors:show_text(preview_errors[key]+'\n\nMit „Liedtext laden“ erneut versuchen.')
-                else:
-                    show_text('Liedtext noch nicht geladen.\n\n„Liedtext laden“ auswählen, um den Download zu bestätigen.')
+                if key in preview_errors:show_text(preview_errors[key]+'\n\nMit „Liedtext neu laden“ erneut versuchen.')
+                elif client is None:show_text('ChurchTools ist nicht verbunden. Bitte Verbindung prüfen.')
+                else:show_text('Liedtext wird aus ChurchTools geladen …')
             else:show_text('Kein Liedtext vorhanden.')
+            schedule_preview()
+        def schedule_preview():
+            nonlocal preview_job
+            if requests.closed:return
+            cancel_preview_timer()
+            key=current_key()
+            if key is None or client is None or key in cache or key in preview_errors or busy or requests.active is not None or arrangement_picker is not None:return
+            def load():
+                nonlocal preview_job
+                preview_job=None
+                if current_key()==key:get_song(lambda *_:None,automatic=True)
+            preview_job=w.after(220,load)
+        def resume_preview():
+            if requests.closed or busy or arrangement_picker is not None:return
+            pending=requests.take_pending()
+            if pending:
+                key,done,force=pending
+                if current_key()==key:
+                    get_song(done,force=force);return
+            schedule_preview()
         def refresh(*args):
             data.clear();table.delete(*table.get_children())
             if source.get()=='ChurchTools':
@@ -2190,31 +2221,34 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 table.insert('','end',iid=str(n),values=(title,origin if origin in ('Intern','ChurchTools') else 'Liederordner'))
             count_text.set(f'{len(data)} Lieder');selected()
         def background(work,done,on_error=None):
-            nonlocal busy
-            if busy:return
+            nonlocal busy,poll_job
+            if busy or requests.closed:return
             busy=True;info.set('ChurchTools wird abgefragt …')
             out=queue.Queue()
             def worker():
                 try:out.put((True,work()))
                 except Exception as exc:out.put((False,exc))
             def poll():
-                nonlocal busy
-                if not w.winfo_exists():return
+                nonlocal busy,poll_job
+                poll_job=None
+                if requests.closed:return
                 try:ok,value=out.get_nowait()
-                except queue.Empty:w.after(100,poll);return
+                except queue.Empty:poll_job=w.after(80,poll);return
                 busy=False
-                if ok:self.guarded(lambda:done(value))
-                else:
-                    from urllib.error import HTTPError,URLError
-                    if isinstance(value,HTTPError):message=f'HTTP {value.code} – '+('Keine Leseberechtigung.' if value.code in (401,403) else 'ChurchTools-Anfrage fehlgeschlagen.')
-                    elif isinstance(value,URLError):message='Netzwerkverbindung fehlgeschlagen.'
-                    elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer','Download abgebrochen','Downloadziel','Download unvollständig','Dateigröße überschreitet')) else 'Lieddatei konnte nicht verarbeitet werden.'
-                    else:message='Liedimport fehlgeschlagen ('+type(value).__name__+').'
-                    if on_error is not None:on_error(message)
+                try:
+                    if ok:self.guarded(lambda:done(value))
                     else:
-                        info.set('ChurchTools: '+message)
-                        mb.showwarning('ChurchTools-Liedimport',message,parent=w)
-            threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
+                        from urllib.error import HTTPError,URLError
+                        if isinstance(value,HTTPError):message=f'HTTP {value.code} – '+('Keine Leseberechtigung.' if value.code in (401,403) else 'ChurchTools-Anfrage fehlgeschlagen.')
+                        elif isinstance(value,(URLError,TimeoutError)):message='Netzwerkverbindung fehlgeschlagen.'
+                        elif isinstance(value,ValueError):message=str(value) if str(value).startswith(('Keine SNG-Datei abrufbar','Kein Liedtext','Externer Download','Server lieferte','Datei überschreitet','Datei ist leer','Download abgebrochen','Downloadziel','Download unvollständig','Dateigröße überschreitet')) else 'Lieddatei konnte nicht verarbeitet werden.'
+                        else:message='Liedimport fehlgeschlagen ('+type(value).__name__+').'
+                        if on_error is not None:on_error(message)
+                        else:
+                            info.set('ChurchTools: '+message)
+                            mb.showwarning('ChurchTools-Liedimport',message,parent=w)
+                finally:resume_preview()
+            threading.Thread(target=worker,daemon=True).start();poll_job=w.after(80,poll)
         def sync():
             nonlocal client
             if busy:return
@@ -2223,9 +2257,10 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 if not address or not secret:address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
                     info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
-                client=ChurchTools(address,secret,confirm_download=approval_for(self,w))
+                client=ChurchTools(address,secret)
                 def loaded(items):
-                    catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();refresh();info.set(f'{len(items)} ChurchTools-Lieder geladen.')
+                    catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();preview_labels.clear();refresh()
+                    if source.get()=='ChurchTools':info.set(f'{len(items)} ChurchTools-Lieder geladen.')
                 background(client.songs,loaded)
             else:
                 info.set(self.refresh_song_folder());refresh()
@@ -2246,62 +2281,65 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             for p in fd.askopenfilenames(parent=w,filetypes=[('SongBeamer','*.sng')]):
                 s=song(Path(p).read_bytes());s['metadata'].setdefault('Title',Path(p).stem);self.store(s)
             refresh()
-        def get_song(done,force=False):
+        def get_song(done,force=False,automatic=False):
             nonlocal arrangement_picker
+            cancel_preview_timer()
             row=current()
             if not row:return
             title,raw,origin,item=row
             if not item:
+                requests.select(None)
                 if raw:done(title,normalize_song_sections(json.loads(raw)))
                 return
-            key=str(item['id'])
-            if key in cache and not force:done(title,cache[key]);return
+            key=str(item['id']);requests.select(key)
+            if key in cache and not force and requests.active is None:done(title,cache[key]);return
             if not client:
                 info.set('Bitte zuerst die ChurchTools-Verbindung aktualisieren.');return
-            if busy:
-                info.set('Liedtext wird noch geladen. Bitte danach erneut auswählen.')
+            if busy or requests.active is not None:
+                if not automatic:requests.defer(key,done,force)
                 return
+            request=requests.begin(key);connection=client
             preview_errors.pop(key,None)
-            connection=client
+            if key not in cache:show_text('Liedtext wird aus ChurchTools geladen …')
             def still_selected():
-                return current_key()==key and client is connection
+                return not request.is_set() and not requests.closed and current_key()==key and client is connection
             def failed(message):
-                preview_errors[key]=message
-                if still_selected():
-                    info.set('ChurchTools: '+message);selected()
-                    if message!='Download abgebrochen.':mb.showwarning('ChurchTools-Liedimport',message,parent=w)
+                visible=still_selected()
+                requests.finish(request)
+                if visible:
+                    preview_errors[key]=message;info.set('ChurchTools: '+message);selected()
+                    if not automatic and message!='Download abgebrochen.':mb.showwarning('ChurchTools-Liedimport',message,parent=w)
             def got_files(files):
+                if not still_selected():requests.finish(request);return
                 file_options[key]=files
-                if not still_selected():return
                 if not files:
                     failed('Keine SongBeamer-Datei (.sng) für dieses Lied gefunden.');return
                 def download(index):
-                    if not still_selected():return
-                    url=files[index][1]
-                    def work():
-                        with tempfile.TemporaryDirectory() as temp:
-                            dest=Path(temp)/'song.sng'
-                            connection.download_file(url,dest,limit=4*1024*1024,purpose='Liedtext: '+title+' · '+files[index][0])
-                            raw=dest.read_bytes();parsed=song(raw)
-                            origin=getattr(connection,'song_file_origins',{}).get((int(item['id']),url))
-                            if origin:
-                                from churchtools_writeback import digest
-                                parsed['churchtools_origin']=dict(origin,sha256=digest(raw))
-                            if not any(x.get('text','').strip() for x in parsed.get('sections',[])):raise ValueError('Kein Liedtext')
-                            parsed['metadata'].setdefault('Title',title);return parsed
+                    if not still_selected():
+                        requests.finish(request);resume_preview();return
+                    entry=files[index]
                     def loaded(parsed):
-                        cache[key]=parsed;preview_errors.pop(key,None)
-                        if still_selected():
-                            selected();info.set('Liedtext geladen · '+files[index][0]+(' · Weitere Arrangements über „Liedtext laden“' if len(files)>1 else ''))
+                        visible=still_selected()
+                        requests.finish(request)
+                        if visible:
+                            cache[key]=parsed;preview_labels[key]=entry[0];preview_errors.pop(key,None)
+                            selected();info.set('Liedtext geladen · '+entry[0]+(' · Weitere Arrangements über „Liedtext neu laden“' if len(files)>1 else ''))
                             done(title,parsed)
-                    background(work,loaded,failed)
-                if len(files)==1:download(0);return
+                    background(lambda:read_song_preview(connection,item,entry,title,request),loaded,failed)
+                # Browsing uses the CT default (or first file) without a modal.
+                # Explicit reload allows a different arrangement to be chosen.
+                if len(files)==1 or not force:download(preferred_file(connection,item,files));return
                 picker=self.dialog_window('Arrangement auswählen','Gewünschte SongBeamer-Datei auswählen.',(640,420),parent=w)
-                arrangement_picker=picker
+                arrangement_picker=picker;accepted=[False]
                 def closed(e):
                     nonlocal arrangement_picker
                     if e.widget is picker:
                         arrangement_picker=None
+                        if not accepted[0]:
+                            visible=still_selected();requests.finish(request)
+                            if visible and key not in cache:
+                                preview_errors[key]='Arrangementauswahl abgebrochen.';selected()
+                            resume_preview()
                 picker.bind('<Destroy>',closed,add='+')
                 picker.grab_set()
                 frame=ttk.Frame(picker,padding=14);frame.pack(fill='both',expand=True)
@@ -2309,11 +2347,11 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 for label,_ in files:choices.insert('end',label)
                 def take(e=None):
                     sel=choices.curselection()
-                    if sel:picker.destroy();download(sel[0])
+                    if sel:accepted[0]=True;picker.destroy();download(sel[0])
                 ttk.Button(frame,text='Abbrechen',command=picker.destroy).pack(side='right',pady=8)
                 ttk.Button(frame,text='Übernehmen',command=take,style='Accent.TButton').pack(side='right',pady=8)
-                choices.bind('<Double-Button-1>',take);choices.selection_set(0)
-            if key in file_options and file_options[key]:got_files(file_options[key])
+                choices.bind('<Double-Button-1>',take);choices.selection_set(preferred_file(connection,item,files))
+            if key in file_options and file_options[key] and not force:got_files(file_options[key])
             else:background(lambda:connection.song_files(item),got_files,failed)
         def add():
             chosen=current()
@@ -2346,7 +2384,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         bind_context(table,context)
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
         ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left')
-        ttk.Button(buttons,text='Liedtext laden',command=lambda:get_song(lambda title,parsed:selected(),force=True)).pack(side='left',padx=6)
+        ttk.Button(buttons,text='Liedtext neu laden',command=lambda:get_song(lambda title,parsed:selected(),force=True)).pack(side='left',padx=6)
         ttk.Button(buttons,text=action,style='Accent.TButton',command=add).pack(side='right')
         ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
         if assigning:ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
