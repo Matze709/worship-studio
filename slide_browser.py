@@ -16,6 +16,10 @@ from template_tools import template_pages, draw_template
 from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
 from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, song_background_path, output_mode, NO_IMAGE, DIRECTION_LABELS
 
+def single_click_live_enabled(cfg):
+    # Old settings must never silently change the live-trigger behavior.
+    return cfg.get('single_click_live') is True
+
 def grid_metrics(width, target, directed=False):
     cols=max(1,int((max(1,width)-12)/(target+12)))
     tile=max(1,(width-12*(cols+1))//cols)
@@ -117,8 +121,8 @@ def draw_slide_footer(c,x,y,tile,bottom,row_bottom,label,bar,live,p,font,tag):
 class SlideBrowser(tk.Frame):
     """Listbox-compatible selection with an optional visual grid.
 
-    Selection changes only prepare a slide. A double click requests live
-    presentation through the existing application handler.
+    By default selection only prepares a slide. An explicit operator
+    preference allows a single pointer click to request live presentation.
     """
     def __init__(self,parent,app):
         self.p=app.ui_palette;p=self.p
@@ -140,7 +144,8 @@ class SlideBrowser(tk.Frame):
         self.native=tk.Listbox(self,bg=p['well'],fg=p['ink'],selectbackground=p['active'],selectforeground='white',
                                highlightthickness=0,borderwidth=0,exportselection=False,font=('TkDefaultFont',11))
         self.native.bind('<<ListboxSelect>>',self._notify)
-        self.native.bind('<Double-Button-1>',lambda e:self.app.go())
+        self.native.bind('<Button-1>',self._native_click)
+        self.native.bind('<Double-Button-1>',self._native_double)
         self.canvas.bind('<Configure>',lambda e:self.schedule())
         self.canvas.bind('<Destroy>',self.cancel_render,add='+')
         self.canvas.bind('<Button-1>',self._click)
@@ -234,13 +239,38 @@ class SlideBrowser(tk.Frame):
         for tag in tags:
             if tag.startswith('slide-'):return int(tag[6:])
         return None
+    def _pointer_select(self,i,double=False):
+        # Tk calls the single binding on the first press and the double
+        # binding on the second. Never send live twice for a double click.
+        single=single_click_live_enabled(self.app.cfg)
+        if double and single:return False
+        if i is None or not self._select(i):return False
+        if double or single:self.app.go()
+        return True
     def _click(self,e):
         self.canvas.focus_set()
-        i=self._at(e)
-        if i is not None:self._select(i)
+        self._pointer_select(self._at(e))
+        return 'break'
     def _double(self,e):
-        i=self._at(e)
-        if i is not None and self._select(i):self.app.go()
+        self._pointer_select(self._at(e),double=True)
+        return 'break'
+    def _native_at(self,e):
+        if not self.native.size():return None
+        i=self.native.nearest(e.y)
+        bounds=self.native.bbox(i)
+        # nearest() also returns the last row for clicks in empty space.
+        return i if bounds and bounds[1]<=e.y<bounds[1]+bounds[3] else None
+    def _native_click(self,e):
+        if not single_click_live_enabled(self.app.cfg):return None  # native selection
+        self.native.focus_set()
+        i=self._native_at(e)
+        if i is not None:
+            self.native.activate(i);self.native.selection_anchor(i)
+            self._pointer_select(i)
+        return 'break'
+    def _native_double(self,e):
+        self._pointer_select(self._native_at(e),double=True)
+        return 'break'
     def _step(self,d,vertical):
         cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,self.directed_count())
         sel=self.curselection()

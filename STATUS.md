@@ -1,3 +1,9 @@
+## Unveröffentlicht – Optionales Liveschalten per Einzelklick
+
+- Checkbox „Ein Klick schaltet Folien live“ direkt unter der Folienübersicht. Standardmäßig aus; im aktivierten Zustand schaltet ein einzelner Linksklick auf eine Folie (Kachel oder Liste) unmittelbar live. Doppelklick löst dann nicht erneut aus. Klick auf leeren Bereich, Rechtsklick, reine Tastaturauswahl und Auswahl im Ablaufplan bleiben ohne automatische Liveschaltung.
+- Einstellung wird in den bestehenden Update-sicheren Benutzereinstellungen gespeichert; bei Speicherfehler wird der alte Zustand wiederhergestellt. Umschalten selbst verändert die Live-Ausgabe nicht. Der Hinweis unter dem Kästchen zeigt den aktiven Modus.
+- Regression: 390 Tests, 351 bestanden, 39 umgebungsbedingt übersprungen; Einzel-/Doppelklick, Leerbereich, Tastaturauswahl, beide Darstellungen, Speicherfehler und Einstellungsübernahme geprüft. Native GUI nicht lokal geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Playback im Ablaufplan sichtbar
 
 - Liedpositionen mit zugeordnetem Audio erhalten eine eigene violette Playback-Kennzeichnung mit Play-Symbol und dem Namen der Audiodatei. Bei schmaler Ablaufspalte hat die Kennzeichnung Vorrang vor dem Dateinamen.

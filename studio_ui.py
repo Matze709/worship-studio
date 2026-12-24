@@ -6,7 +6,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from slide_browser import SlideBrowser
+from slide_browser import SlideBrowser, single_click_live_enabled
 from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
@@ -482,8 +482,14 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             ttk.Checkbutton(zoom,text=name,variable=check,command=lambda name=name:self.choose_tile_size(name)).pack(side='left',padx=6)
         self.parts.set_size(sizes[self.tile_size.get()])
         self.bible_editor_panel=ttk.Frame(work)
-        self.bible_editor_footer=tk.Label(work,text='Ein Klick bereitet vor. Doppelklick sendet live.',bg=PANEL,fg=MUTED,anchor='w')
+        self.bible_editor_footer=tk.Frame(work,bg=PANEL)
         self.bible_editor_footer.pack(fill='x',pady=(8,0))
+        self.single_click_live=tk.BooleanVar(master=self.r,value=single_click_live_enabled(self.cfg))
+        self.single_click_checkbox=ttk.Checkbutton(self.bible_editor_footer,text='Ein Klick schaltet Folien live',variable=self.single_click_live,command=lambda:self.guarded(self.choose_single_click_live))
+        self.single_click_checkbox.pack(anchor='w')
+        self.click_mode_hint=tk.Label(self.bible_editor_footer,bg=PANEL,fg=MUTED,anchor='w')
+        self.click_mode_hint.pack(fill='x',pady=(3,0))
+        self.update_click_mode_hint()
         from rich_notes import InlineNoteEditor
         self.inline_note_editor=InlineNoteEditor(work,self)
 
@@ -617,6 +623,20 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.tile_size.set(name)
         for key,check in self.tile_checks.items():check.set(key==name)
         self.parts.set_size(self.tile_sizes[name]);self.cfg['tile_size']=name;self.prefs()
+
+    def update_click_mode_hint(self):
+        self.click_mode_hint.configure(text='Ein Klick sendet sofort live.' if single_click_live_enabled(self.cfg) else 'Ein Klick bereitet vor. Doppelklick sendet live.')
+
+    def choose_single_click_live(self):
+        previous=single_click_live_enabled(self.cfg)
+        self.cfg['single_click_live']=bool(self.single_click_live.get())
+        try:self.prefs()
+        except Exception:
+            self.cfg['single_click_live']=previous
+            self.single_click_live.set(previous)
+            self.update_click_mode_hint()
+            raise
+        self.update_click_mode_hint()
 
     def switch_appearance(self):
         old=dict(self.ui_palette)

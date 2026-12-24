@@ -834,6 +834,53 @@ class StudioFeatures(unittest.TestCase):
             self.assertLess(stage[1]+stage[3],beamer[1])
             self.assertLessEqual(beamer[1]+beamer[3],12+height-42)
 
+    def test_single_click_live_is_opt_in_and_double_click_is_not_duplicated(self):
+        from types import SimpleNamespace
+        from slide_browser import SlideBrowser,single_click_live_enabled
+        class Browser:
+            _pointer_select=SlideBrowser._pointer_select
+            _click=SlideBrowser._click
+            _double=SlideBrowser._double
+            _native_at=SlideBrowser._native_at
+            _native_click=SlideBrowser._native_click
+            _native_double=SlideBrowser._native_double
+            _step=SlideBrowser._step
+        b=Browser();b.app=SimpleNamespace(cfg={},go=Mock());b.canvas=Mock();b.native=Mock()
+        b.native.size.return_value=3;b.native.nearest.return_value=1;b.native.bbox.return_value=(0,20,180,20)
+        b.canvas.winfo_width.return_value=600;b.target=200;b.directed_count=lambda:0
+        b._at=Mock(return_value=1);b._select=Mock(return_value=True);b.curselection=lambda:(0,)
+        e=SimpleNamespace(y=25)
+        self.assertFalse(single_click_live_enabled({}));self.assertFalse(single_click_live_enabled({'single_click_live':'false'}))
+        b._click(e);b._select.assert_called_once_with(1);b.app.go.assert_not_called()
+        b._double(e);b.app.go.assert_called_once_with()
+        b.app.go.reset_mock();b._select.reset_mock()
+        b.app.cfg['single_click_live']=True
+        b._click(e);b._double(e);b.app.go.assert_called_once_with();b._select.assert_called_once_with(1)
+        b.app.go.reset_mock();b._at.return_value=None;b._click(e);b._double(e);b.app.go.assert_not_called()
+        b._step(1,False);b.app.go.assert_not_called()  # keyboard selection remains preview-only
+        b._native_click(e);b._native_double(e);b.app.go.assert_called_once_with()
+        b.app.go.reset_mock();b._native_click(SimpleNamespace(y=99));b.app.go.assert_not_called()
+        b.app.cfg['single_click_live']=False
+        self.assertIsNone(b._native_click(e));b.app.go.assert_not_called()
+        b._native_double(e);b.app.go.assert_called_once_with()
+
+    def test_single_click_checkbox_updates_setting_and_rolls_back_on_failure(self):
+        from types import SimpleNamespace
+        from studio_ui import StudioUI
+        a=SimpleNamespace(cfg={},single_click_live=Mock(),prefs=Mock(),click_mode_hint=Mock())
+        a.update_click_mode_hint=lambda:StudioUI.update_click_mode_hint(a)
+        a.single_click_live.get.return_value=True
+        StudioUI.choose_single_click_live(a)
+        self.assertIs(a.cfg['single_click_live'],True);a.prefs.assert_called_once_with()
+        a.click_mode_hint.configure.assert_called_with(text='Ein Klick sendet sofort live.')
+        a.single_click_live.get.return_value=False
+        a.prefs.side_effect=OSError('Test')
+        with self.assertRaises(OSError):StudioUI.choose_single_click_live(a)
+        self.assertIs(a.cfg['single_click_live'],True);a.single_click_live.set.assert_called_with(True)
+        a.prefs.side_effect=None;StudioUI.choose_single_click_live(a)
+        self.assertIs(a.cfg['single_click_live'],False)
+        a.click_mode_hint.configure.assert_called_with(text='Ein Klick bereitet vor. Doppelklick sendet live.')
+
     def test_grid_metrics(self):
         cols,tile,h=grid_metrics(600,175)
         self.assertEqual(cols,3)
@@ -933,6 +980,15 @@ class StudioFeatures(unittest.TestCase):
                         with patch.object(app.fd,'askopenfilename',return_value='Test.zip'),patch.object(a,'open_path') as opened:
                             a.open_menu.invoke(entry)
                             opened.assert_called_once_with('Test.zip',mode)
+                    self.assertFalse(a.single_click_live.get())
+                    with patch.object(a,'go') as go:
+                        a.single_click_checkbox.invoke()
+                        self.assertTrue(a.single_click_live.get())
+                        self.assertIs(app.load_json(Path(d)/'settings.json',{})['single_click_live'],True)
+                        a.single_click_checkbox.invoke()
+                        self.assertFalse(a.single_click_live.get())
+                        self.assertIs(app.load_json(Path(d)/'settings.json',{})['single_click_live'],False)
+                        go.assert_not_called()
                     self.assertEqual(a.tile_size.get(),'Kompakt')
                     self.assertEqual(a.tile_sizes,{'Kompakt':200,'Detailansicht':300})
                     a.choose_tile_size('Detailansicht')
