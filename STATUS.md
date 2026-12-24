@@ -1,3 +1,9 @@
+## Unveröffentlicht – Windows-Tastenkürzel ohne fälschliches Alt
+
+- Die Windows-Tk-Ereignismaske unterscheidet Num Lock (0x8) und echtes Alt (0x20000). Num Lock, Caps Lock und Scroll Lock verändern weder die erfasste Belegung noch das Auslösen oder die Anzeige von Tastenkürzeln. Absichtlich belegte Alt-Kombinationen bleiben erhalten, macOS/Linux bleiben unverändert.
+- Bereits falsch gespeicherte Alt-Kombinationen lassen sich unter Einstellungen → Tastenkürzel durch erneutes Erfassen korrigieren. Hinweis im Windows-Dialog; keine automatische Änderung absichtlicher Alt-Belegungen.
+- Regression: 414 Tests, 374 bestanden, 40 umgebungsbedingt übersprungen; 7 Tastenkürzeltests erfolgreich. Windows-Ereignismasken und Dispatcher mit simulierten Zuständen geprüft, kein nativer Windows-Tastaturtest. Kein neuer Installer.
+
 ## Unveröffentlicht – Sichtbare Ablaufdateien beim Speichern
 
 - Eigener Speicherdialog im Worship-Studio-Design statt des plattformabhängigen Dateifilters. ZIP-, JSON- und COL-Dateien im gewählten Ordner werden gleichzeitig mit Dateiname, Format und Änderungsdatum angezeigt. Ein Klick übernimmt den Namen und das passende Speicherformat; COL bleibt ein reines Importformat.

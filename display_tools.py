@@ -251,7 +251,10 @@ class DisplayTools:
 
     def shortcut_settings(self):
         from shortcuts import ACTIONS, DEFAULTS, capture_shortcut, validate_shortcuts, install_shortcuts
-        w=self.dialog_window('Tastenkürzel','Tasten und Tastenkombinationen frei festlegen.',(820,530))
+        description='Tasten und Tastenkombinationen frei festlegen.'
+        if sys.platform=='win32' and any('Alt' in value.split(' + ') for value in self.shortcuts.values()):
+            description+=' Falls Alt früher unbeabsichtigt erfasst wurde, die gewünschte Taste ohne Alt neu festlegen und speichern.'
+        w=self.dialog_window('Tastenkürzel',description,(820,550))
         w.minsize(680,450)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text='PRÄSENTATIONSSTEUERUNG',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))

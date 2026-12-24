@@ -51,6 +51,10 @@ def capture_shortcut(event,platform=None):
     if platform=='darwin':
         if state & 0x8:mods.append('Cmd')
         if state & 0x10:mods.append('Alt')
+    elif platform=='win32':
+        # Tk/Windows reports Num Lock as Mod1 (0x8) and Scroll Lock
+        # as Mod3 (0x20). Only its dedicated ALT_MASK means Alt is held.
+        if state & 0x20000:mods.append('Alt')
     else:
         if state & (0x8|0x80|0x20000):mods.append('Alt')
     if state & 0x1:mods.append('Umschalt')

@@ -33,6 +33,43 @@ class ShortcutTests(unittest.TestCase):
         for value in ('Cmd + Q','Strg + S','Cmd + Umschalt + F12','F11','Escape'):
             with self.assertRaises(ValueError):validate_shortcuts(dict(DEFAULTS,next=value))
 
+    def test_windows_lock_flags_are_not_modifiers(self):
+        from shortcuts import capture_shortcut
+        # Caps Lock, Num Lock, Scroll Lock, extended/numpad flag.
+        for locks in (0,0x2,0x8,0x20,0x80,0x40000,0x2|0x8|0x20|0x40000):
+            with self.subTest(locks=locks):
+                self.assertEqual(capture_shortcut(Mock(keysym='B',state=locks),'win32'),'B')
+                self.assertEqual(capture_shortcut(Mock(keysym='b',state=locks|0x20000),'win32'),'Alt + B')
+                self.assertEqual(capture_shortcut(Mock(keysym='b',state=locks|4),'win32'),'Strg + B')
+                self.assertEqual(capture_shortcut(Mock(keysym='B',state=locks|1),'win32'),'Umschalt + B')
+
+    def test_windows_dispatch_matches_display_with_num_lock(self):
+        from unittest.mock import patch
+        a=Mock()
+        a.shortcuts=dict(DEFAULTS,next='B',black='Alt + B')
+        a.shortcut_buttons={}
+        root=a.r
+        root.winfo_toplevel.return_value=root
+        root.grab_current.return_value=None
+        root.bindtags.return_value=('.', 'all')
+        root.winfo_children.return_value=[]
+        install_shortcuts(a)
+        handler=root.bind_class.call_args.args[2]
+        event=Mock(keysym='b')
+        event.widget.winfo_toplevel.return_value=root
+        event.widget.winfo_class.return_value='Canvas'
+        with patch('shortcuts.sys.platform','win32'):
+            for state,action in ((0,'next'),(8,'next'),(8|0x20|2,'next'),(0x20000,'black'),(0x20008,'black')):
+                with self.subTest(state=state):
+                    a.guarded.reset_mock()
+                    event.state=state
+                    self.assertEqual(handler(event),'break')
+                    a.guarded.assert_called_once_with(getattr(a,action))
+        self.assertEqual(shortcut_label('Nächste Folie',a.shortcuts['next']),'Nächste Folie · B')
+        self.assertEqual(shortcut_label('Ausblenden',a.shortcuts['black']),'Ausblenden · Alt + B')
+        # A saved intentional Alt combination stays intact; no silent migration.
+        self.assertEqual(load_shortcuts({'shortcuts':a.shortcuts}),a.shortcuts)
+
     def test_modified_dispatch(self):
         from unittest.mock import patch
         a=Mock()
