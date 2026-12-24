@@ -1,3 +1,9 @@
+## Unveröffentlicht – Playback im Ablaufplan sichtbar
+
+- Liedpositionen mit zugeordnetem Audio erhalten eine eigene violette Playback-Kennzeichnung mit Play-Symbol und dem Namen der Audiodatei. Bei schmaler Ablaufspalte hat die Kennzeichnung Vorrang vor dem Dateinamen.
+- Bildregie, SNG-Fehlermeldungen, Ausgabebeschränkung und Liedfarbe bleiben unabhängig sichtbar. Zusätzliche Zeile fließt in Zeilenhöhe, Scroll- und Drag-/Drop-Berechnung ein. Wechseln/Trennen des Playbacks aktualisiert die Kennzeichnung über die bestehende Ablaufaktualisierung. Keine Änderung der Audio-/Live-Steuerung.
+- Regression: 388 Tests, 349 bestanden, 39 umgebungsbedingt übersprungen; Canvas-Aufrufe, helles/dunkles Design, schmale Spalten, Bildregie, Ausgabehinweise, Zeilenpositionen und Trennen geprüft. Native GUI nicht lokal geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Feste Bildschirmreihenfolge bei Bild-Lied-Kombinationen
 
 - Folienübersicht reserviert für gemischte Bild-Lied-Abläufe durchgehend Beamer oben und Stage unten, unabhängig von Profilreihenfolge, Anzeigenamen, Bildzuordnung oder Bildwechsel. Auch bei „Kein Bild“, Schwarz und Liedtext auf beiden Ausgaben bleiben die beiden Positionen stabil.

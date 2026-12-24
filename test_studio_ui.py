@@ -307,6 +307,51 @@ class StudioFeatures(unittest.TestCase):
         canvas.reset_mock()
         draw_song_error_label(canvas,40,37,5,font)
         canvas.create_polygon.assert_not_called();canvas.create_text.assert_not_called()
+    def test_playback_badge_priority_and_width(self):
+        from workspace_style import draw_playback_label
+        c=Mock();font=Mock();font.measure.side_effect=lambda text:len(text)*7
+        track={'title':'Sehr langer Name der Playback-Datei.wav'}
+        draw_playback_label(c,40,59,160,font,track,'#204A74')
+        self.assertEqual(c.create_polygon.call_args_list[0].kwargs['fill'],'#694596')
+        self.assertEqual(c.create_text.call_args_list[0].kwargs['text'],'Playback')
+        self.assertTrue(c.create_text.call_args_list[1].kwargs['text'].endswith('…'))
+        c.reset_mock();draw_playback_label(c,40,59,84,font,track,'#204A74')
+        self.assertEqual(c.create_text.call_count,1)
+        self.assertEqual(c.create_text.call_args.kwargs['text'],'Playback')
+        c.reset_mock();draw_playback_label(c,40,59,5,font,track,'#204A74')
+        c.create_text.assert_not_called();c.create_polygon.assert_not_called()
+
+    def test_plan_playback_badge_preserves_image_direction_output_hint_and_offsets(self):
+        from types import SimpleNamespace
+        from audio_playback_tools import detach_playback
+        track={'kind':'media','media_type':'audio','title':'Instrumental.wav','path':'/test.wav'}
+        song={'kind':'song','title':'Lied','song':{'metadata':{}},'playback':track,
+              'image_direction':{'0':'/image.jpg'},'outputs':['Stage']}
+        ordinary={'kind':'song','title':'Anderes Lied','song':{'metadata':{}}}
+        a=SimpleNamespace(rows=[song,ordinary],row_output_hint=lambda row:'Nur Stagemonitor' if row.get('outputs') else '')
+        class Browser:
+            base_height=PlanBrowser.base_height
+            row_offsets=PlanBrowser.row_offsets
+            row_at=PlanBrowser.row_at
+            render=PlanBrowser.render
+        b=Browser();b.app=a;b.items=['Lied','Anderes Lied'];b.selected=0;b.row_height=56;b.child_height=44
+        b.p=palette('light');b.canvas=Mock();b.canvas.winfo_width.return_value=300;b.canvas.winfo_height.return_value=300
+        b.title_font=Mock();b.title_font.measure.side_effect=lambda text:len(text)*7
+        b.meta_font=b.title_font;b.cancel_render=Mock();b.dragging=False
+        for theme in ('light','dark'):
+            b.p=palette(theme);b.canvas.reset_mock();b.render()
+            self.assertEqual(b.row_offsets(),[0,104,160])
+            self.assertEqual(b.row_at(90),0);self.assertEqual(b.row_at(105),1)
+            labels={call.kwargs['text']:call.args[1] for call in b.canvas.create_text.call_args_list}
+            self.assertEqual(labels['Bildregie aktiv'],37)
+            self.assertEqual(labels['Playback'],59)
+            self.assertEqual(labels['Instrumental.wav'],59)
+            self.assertEqual(labels['Nur Stagemonitor'],83)
+        detach_playback(a.rows,song);b.items.insert(1,'Audio');b.canvas.reset_mock();b.render()
+        self.assertEqual(b.row_offsets(),[0,80,136,192])
+        labels=[call.kwargs['text'] for call in b.canvas.create_text.call_args_list]
+        self.assertNotIn('Playback',labels);self.assertIn('Audio',labels)
+
     def test_event_attachment_heading_colors(self):
         from workspace_style import heading_colors
         for mode in ('light','dark'):

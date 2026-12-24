@@ -5,6 +5,7 @@ from tkinter import ttk, font as tkfont
 from editing_tools import safe_color
 from plan_groups import drag_boundary, group_end
 from combination_tools import child_rows, position_label
+from audio_playback_tools import playback_track
 
 PALETTES={
     'light':dict(bg='#F3F5F7',panel='#FFFFFF',well='#F3F6F7',raised='#E9EEF0',
@@ -82,6 +83,21 @@ def draw_song_error_label(canvas,x,y,max_width,font):
     right=x+font.measure(label)+2*pad
     rounded(canvas,x,y-9,right,y+9,5,fill='#AE344B',outline='',tags=('song-error-label',))
     canvas.create_text(x+pad,y,text=label,anchor='w',fill='#FFFFFF',font=font,tags=('song-error-label-text',))
+
+PLAYBACK_BADGE_HEIGHT=24
+
+def draw_playback_label(canvas,x,y,max_width,font,track,foreground):
+    """Dedicated assignment badge: preserve the label before file name."""
+    pad=6;icon=10
+    label=ellipsis('Playback',font,max_width-2*pad-icon-4)
+    if not label:return
+    width=font.measure(label)+2*pad+icon+4
+    rounded(canvas,x,y-10,x+width,y+10,5,fill='#694596',outline='',tags=('playback-badge',))
+    canvas.create_polygon(x+pad,y-4,x+pad,y+4,x+pad+7,y,fill='#FFFFFF',outline='',tags=('playback-badge-icon',))
+    canvas.create_text(x+pad+icon+4,y,text=label,anchor='w',fill='#FFFFFF',font=font,tags=('playback-badge-text',))
+    # The track name is secondary; long names never hide the badge.
+    name=ellipsis(str(track.get('title') or 'Audiodatei'),font,max_width-width-8)
+    if name:canvas.create_text(x+width+8,y,text=name,anchor='w',fill=foreground,font=font,tags=('playback-track-name',))
 
 # Small, resolution-independent line icons for operator controls.
 def draw_toolbar_icon(canvas,name,x,y,color,size=18):
@@ -253,7 +269,9 @@ class PlanBrowser(tk.Frame):
         i=int(index)
         if 0<=i<len(self.items):self.selected=i;self.schedule()
     def selection_clear(self,*a):self.selected=None;self.schedule()
-    def base_height(self,row):return (36 if row.get('kind')=='heading' and row.get('churchtools_section') is True and not row.get('project') else self.row_height)+(24 if self.app.row_output_hint(row) else 0)
+    def base_height(self,row):
+        base=36 if row.get('kind')=='heading' and row.get('churchtools_section') is True and not row.get('project') else self.row_height
+        return base+(PLAYBACK_BADGE_HEIGHT if playback_track(row) else 0)+(24 if self.app.row_output_hint(row) else 0)
     def row_offsets(self):
         offsets=[0]
         for row in self.app.rows[:len(self.items)]:
@@ -370,13 +388,15 @@ class PlanBrowser(tk.Frame):
             combination=row.get('kind')=='combination'
             children=child_rows(row) if combination else []
             main_height=self.base_height(row)
+            track=playback_track(row)
             def draw_hint(left):
                 if not hint or w-left<24:return
                 label=ellipsis(hint,self.meta_font,max(0,w-left-27))
                 if not label:return
                 right=min(w-8,left+self.meta_font.measure(label)+14)
-                rounded(c,left,y+49,right,y+70,5,fill=p['danger'],outline=p['red'],width=1)
-                c.create_text(left+7,y+59,text=label,anchor='w',fill=p['red'],font=self.meta_font)
+                hint_y=y+59+(PLAYBACK_BADGE_HEIGHT if track else 0)
+                rounded(c,left,hint_y-10,right,hint_y+11,5,fill=p['danger'],outline=p['red'],width=1)
+                c.create_text(left+7,hint_y,text=label,anchor='w',fill=p['red'],font=self.meta_font)
             if row.get('kind')=='heading':
                 section=row.get('churchtools_section') is True and not row.get('project')
                 grouped=row.get('churchtools_section') is not False or grouped
@@ -403,7 +423,6 @@ class PlanBrowser(tk.Frame):
             desc=names.get(row.get('kind'),'Eintrag')
             if row.get('kind')=='song' and row.get('song_background'):desc='Lied · Hintergrundbild'
             if row.get('kind')=='song' and (row.get('image_direction') or row.get('image_direction_outputs')):desc='Lied · Bildregie aktiv'
-            if row.get('kind')=='song' and row.get('playback'):desc+=' · Playback'
             if row.get('kind')=='media':desc='Audio' if row.get('media_type')=='audio' else 'Video' if row.get('media_type')=='video' else desc
             if error:desc='Lied · .sng fehlt / ungültig'
             elif row.get('warning'):desc+=' · Hinweis'
@@ -414,13 +433,14 @@ class PlanBrowser(tk.Frame):
                 left=40+indent
                 c.create_text(left,y+37,text='Lied',anchor='w',fill=fg,font=self.meta_font)
                 left+=self.meta_font.measure('Lied')+12
-                label=ellipsis('Bildregie aktiv · Playback' if row.get('playback') else 'Bildregie aktiv',self.meta_font,max(0,w-left-38))
+                label=ellipsis('Bildregie aktiv',self.meta_font,max(0,w-left-38))
                 if label:
                     right=left+self.meta_font.measure(label)+12
                     rounded(c,left-3,y+27,right,y+47,5,fill='#086C73',outline='')
                     c.create_text(left+3,y+37,text=label,anchor='w',fill='#FFFFFF',font=self.meta_font)
             else:
                 c.create_text(40+indent,y+37,text=ellipsis(desc,self.meta_font,max(0,w-68-indent)),anchor='w',fill=p['red'] if error or row.get('warning') else fg if combination or row.get('kind') in p['plan_colors'] else p['muted'],font=self.meta_font)
+            if track:draw_playback_label(c,40+indent,y+59,max(0,w-48-indent),self.meta_font,track,fg)
             draw_hint(40+indent)
             if children:
                 left=18+indent
