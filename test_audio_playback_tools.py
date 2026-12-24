@@ -23,18 +23,18 @@ def song_row():
 class AudioHarness(AudioPlaybackTools):
     def __init__(self):
         self.r=Scheduler();self.audio_owner=None;self.audio_track=None;self.audio_session=None
-        for key in ('audio_title','audio_status','audio_device','audio_elapsed','audio_controls','audio_start_button','audio_pause_button','audio_stop_button','status','live','parts','audio_volume','audio_loop'):
+        for key in ('audio_title','audio_status','audio_device','audio_elapsed','audio_controls','audio_start_button','audio_pause_button','audio_stop_button','status','live','parts','audio_seekbar','audio_seek_value','audio_remaining','audio_loop','audio_meter'):
             setattr(self,key,Mock())
-        self.audio_volume.get.return_value=.7;self.audio_loop.get.return_value=False
-        self.media_playback=None;self.audio_meter={}
+        self.audio_loop.get.return_value=False
+        self.media_playback=None
     stop_media=App.stop_media
 
 class DummyAudio:
     def __init__(self,root,row,finished,**kw):
-        self.finished=finished;self.paused=False;self.closed=False;self.volume=kw['volume']
+        self.finished=finished;self.paused=False;self.closed=False;self.volume=kw['volume'];self.duration=kw.get('duration');self.position=kw.get('start_position',0.);self.peak=0.;self.started=True;self.device='Test'
     def start(self):pass
     def pause(self):self.paused=not self.paused;return self.paused
-    def set_volume(self,value):self.volume=value
+    def seek(self,value):self.position=value;return True
     def close(self):self.closed=True
 
 class AudioPlaybackTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class AudioPlaybackTests(unittest.TestCase):
                 a.start_audio();self.assertIs(a.audio_session,first);factory.assert_called_once()
                 a.pause_audio();self.assertTrue(first.paused)
                 a.pause_audio();self.assertFalse(first.paused)
-                a.set_audio_volume(.4);self.assertEqual(first.volume,.4)
+                self.assertEqual(first.volume,1.0);a.seek_audio(.25);self.assertEqual(first.position,.25)
                 a.stop_media(keep_audio=True);self.assertIs(a.audio_session,first)
                 a.stop_audio();self.assertIsNone(a.audio_session);self.assertFalse(a.r.pending)
                 self.assertIs(a.audio_owner,row)
@@ -131,8 +131,13 @@ class AudioPlaybackTests(unittest.TestCase):
                         a.rows=[row];a.refresh(0)
                         self.assertIs(a.audio_owner,row)
                         self.assertEqual(a.audio_controls.winfo_manager(),'pack')
+                        self.assertEqual(a.audio_seekbar.winfo_manager(),'pack')
+                        self.assertEqual(a.audio_meter.winfo_manager(),'pack')
+                        self.assertFalse(hasattr(a,'audio_volume'))
+                        a.seek_audio(.25)
                         a.audio_start_button.invoke()
                         self.assertIsNotNone(a.audio_session)
+                        self.assertEqual(a.audio_session.position,.25)
                         a.audio_pause_button.invoke()
                         self.assertTrue(a.audio_session.paused)
                         a.audio_pause_button.invoke()
@@ -224,3 +229,76 @@ class AudioPlaybackTests(unittest.TestCase):
             self.assertGreater(session.position,.45)
             self.assertGreater(max(float(abs(c.args[0]).max()) for c in sink.write.call_args_list),.1)
             sd.OutputStream.assert_called_once_with(samplerate=48000,channels=2,dtype='float32',latency='low')
+
+    def test_seek_before_start_and_time_display(self):
+        from audio_playback_tools import meter_segments,format_audio_time
+        from audio_output import audio_duration
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d);a=AudioHarness()
+            self.assertAlmostEqual(audio_duration(track),.5)
+            a.arm_audio(track,track)
+            a.audio_duration_seconds=185.
+            a.seek_audio(65)
+            a.audio_elapsed.set.assert_called_with('01:05 / 03:05')
+            a.audio_remaining.set.assert_called_with('Rest 02:00')
+            with patch('audio_output.AudioPlayback',side_effect=DummyAudio) as factory:
+                a.start_audio()
+                self.assertEqual(factory.call_args.kwargs['start_position'],65.)
+                a.pause_audio()
+                a.seek_audio(90)
+                self.assertTrue(a.audio_session.paused)
+                self.assertEqual(a.audio_session.position,90.)
+                a.stop_audio()
+                a.audio_elapsed.set.assert_called_with('00:00 / 03:05')
+        self.assertEqual(format_audio_time(3661),'1:01:01')
+        self.assertEqual(set(meter_segments(0)),{None})
+        self.assertIn('#38AB79',meter_segments(.1))
+        self.assertIn('#E4AA38',meter_segments(1))
+        self.assertIn('#E05252',meter_segments(1))
+
+    def test_pcm_seek_initial_position_exact_samples(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d);scheduler=Scheduler();finished=Mock();stream=Mock()
+            data=np.arange(100,dtype='float32').reshape(-1,1)/100
+            @contextlib.contextmanager
+            def backend(path):
+                yield stream,iter([data[:35],data[35:]]),100,'Test'
+            session=AudioPlayback(scheduler,track,finished,backend=backend,duration=1.,start_position=.44)
+            session.start();session.thread.join(2);scheduler.step()
+            self.assertFalse(session.thread.is_alive())
+            np.testing.assert_array_equal(np.concatenate([c.args[0] for c in stream.write.call_args_list]),data[44:])
+            finished.assert_called_once_with(None)
+            self.assertAlmostEqual(session.position,1.)
+
+    def test_seek_while_paused_coalesces_to_latest_and_preserves_pause(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d);scheduler=Scheduler();finished=Mock()
+            data=np.arange(100,dtype='float32').reshape(-1,1)/100
+            first_write=threading.Event();release=threading.Event();second_open=threading.Event()
+            streams=[]
+            @contextlib.contextmanager
+            def backend(path):
+                stream=Mock();streams.append(stream)
+                if len(streams)==1:
+                    def wait_write(samples):
+                        first_write.set();release.wait(2)
+                    stream.write.side_effect=wait_write
+                else:second_open.set()
+                yield stream,iter([data]),100,'Test'
+            session=AudioPlayback(scheduler,track,finished,backend=backend,duration=1.)
+            try:
+                session.start();self.assertTrue(first_write.wait(2))
+                self.assertTrue(session.pause())
+                self.assertTrue(session.seek(.25));self.assertTrue(session.seek(.6))
+                release.set();self.assertTrue(second_open.wait(2))
+                self.assertTrue(session.paused);self.assertAlmostEqual(session.position,.6)
+                streams[0].abort.assert_called_once()
+                streams[1].write.assert_not_called()
+                self.assertFalse(session.pause())
+                session.thread.join(2);scheduler.step()
+                self.assertFalse(session.thread.is_alive())
+                np.testing.assert_array_equal(np.concatenate([c.args[0] for c in streams[1].write.call_args_list]),data[60:])
+                finished.assert_called_once_with(None)
+            finally:release.set();session.close()

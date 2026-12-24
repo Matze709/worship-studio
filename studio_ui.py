@@ -12,6 +12,7 @@ from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
 from display_tools import DisplayTools
 from output_profiles import selected_outputs, output_background_fill, payload_background_mode
+from audio_playback_tools import meter_segments
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools,fit_camera_frame
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
@@ -119,6 +120,21 @@ def countdown_settings(row,mode,duration,target,now=None):
     else:raise ValueError('Bitte Timerdauer oder Zieluhrzeit auswählen.')
     value['title']=original.get('title') if original.get('title') and original['title']!=old_default else title
     return value
+
+class AudioMeter(tk.Canvas):
+    """Compact segmented level display; redraw only when peak band changes."""
+    def __init__(self,parent,palette,**kwargs):
+        super().__init__(parent,width=105,height=14,bg=palette['well'],highlightthickness=0,**kwargs)
+        self.cells=[];self.last=None;self.inactive=palette['edge']
+        for i in range(14):
+            x=2+i*7.4
+            self.cells.append(self.create_rectangle(x,2,x+5.4,12,outline='',fill=self.inactive))
+    def set_level(self,peak):
+        colors=meter_segments(peak)
+        if colors==self.last:return
+        self.last=colors
+        for cell,color in zip(self.cells,colors):self.itemconfigure(cell,fill=color or self.inactive)
+
 
 class SlideSurface(tk.Canvas):
     """Resizable, letterboxed preview or full-area presentation canvas."""
@@ -420,11 +436,20 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.audio_controls=tk.Frame(work,bg=WELL,padx=12,pady=10)
         self.audio_title=tk.StringVar(master=self.r,value='')
         self.audio_status=tk.StringVar(master=self.r,value='')
-        self.audio_elapsed=tk.StringVar(master=self.r,value='00:00')
+        self.audio_elapsed=tk.StringVar(master=self.r,value='00:00 / –:––')
+        self.audio_remaining=tk.StringVar(master=self.r,value='Rest –:––')
+        self.audio_seek_value=tk.DoubleVar(master=self.r,value=0.)
         self.audio_device=tk.StringVar(master=self.r,value='System-Tonausgabe')
         audio_head=tk.Frame(self.audio_controls,bg=WELL);audio_head.pack(fill='x')
         tk.Label(audio_head,textvariable=self.audio_title,bg=WELL,fg=INK,font=('TkDefaultFont',11,'bold'),anchor='w',wraplength=390,justify='left').pack(side='left',fill='x',expand=True)
-        tk.Label(audio_head,textvariable=self.audio_elapsed,bg=WELL,fg=MUTED,font=('TkDefaultFont',11,'bold')).pack(side='right')
+        tk.Label(audio_head,textvariable=self.audio_remaining,bg=WELL,fg=INK,font=('TkDefaultFont',11,'bold')).pack(side='right',padx=(8,0))
+        self.audio_seekbar=ttk.Scale(self.audio_controls,from_=0,to=1,variable=self.audio_seek_value,orient='horizontal',state='disabled')
+        self.audio_seekbar.pack(fill='x',pady=(6,0))
+        for event,phase in (('<ButtonPress-1>','press'),('<B1-Motion>','move'),('<ButtonRelease-1>','release')):
+            self.audio_seekbar.bind(event,lambda e,phase=phase:self.audio_seek_pointer(e,phase))
+        for key,delta in (('Left',-5),('Right',5)):
+            self.audio_seekbar.bind('<'+key+'>',lambda e,delta=delta:self.audio_seek_relative(delta))
+        tk.Label(self.audio_controls,textvariable=self.audio_elapsed,bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='e')
         audio_buttons=tk.Frame(self.audio_controls,bg=WELL);audio_buttons.pack(fill='x',pady=(7,5))
         self.audio_start_button=Action(audio_buttons,'Start',self.start_audio,p,'primary',width=90,height=36,icon='play')
         self.audio_start_button.pack(side='left')
@@ -432,16 +457,12 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.audio_pause_button.pack(side='left',padx=5)
         self.audio_stop_button=Action(audio_buttons,'Stopp',self.stop_audio,p,'danger',width=91,height=36,icon='stop')
         self.audio_stop_button.pack(side='left')
-        audio_volume=tk.Frame(self.audio_controls,bg=WELL);audio_volume.pack(fill='x')
-        self.audio_volume=tk.DoubleVar(master=self.r,value=1.0)
         self.audio_loop=tk.BooleanVar(master=self.r,value=False)
-        tk.Label(audio_volume,text='Lautstärke',bg=WELL,fg=MUTED).pack(side='left')
-        ttk.Scale(audio_volume,from_=0,to=1,variable=self.audio_volume,command=self.set_audio_volume).pack(side='left',fill='x',expand=True,padx=6)
-        ttk.Checkbutton(audio_volume,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='right')
-        audio_level=tk.Frame(self.audio_controls,bg=WELL);audio_level.pack(fill='x',pady=(5,0))
-        tk.Label(audio_level,text='Pegel',bg=WELL,fg=MUTED).pack(side='left')
-        self.audio_meter=ttk.Progressbar(audio_level,maximum=100,mode='determinate')
-        self.audio_meter.pack(side='left',fill='x',expand=True,padx=6)
+        audio_level=tk.Frame(self.audio_controls,bg=WELL);audio_level.pack(fill='x',pady=(3,0))
+        ttk.Checkbutton(audio_level,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='left')
+        self.audio_meter=AudioMeter(audio_level,p)
+        self.audio_meter.pack(side='right',padx=(5,0))
+        tk.Label(audio_level,text='Pegel',bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right')
         tk.Label(self.audio_controls,textvariable=self.audio_device,bg=WELL,fg=MUTED,anchor='w',wraplength=360,justify='left').pack(fill='x',pady=(3,0))
         tk.Label(self.audio_controls,textvariable=self.audio_status,bg=WELL,fg=INK,anchor='w',wraplength=360,justify='left').pack(fill='x')
         self.parts=SlideBrowser(work,self);self.parts.pack(fill='both',expand=True)

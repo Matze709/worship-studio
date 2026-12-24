@@ -41,6 +41,20 @@ def detach_playback(rows,song):
     return i
 
 
+def format_audio_time(seconds):
+    if seconds is None:return '–:––'
+    seconds=max(0,int(seconds))
+    return f'{seconds//3600}:{seconds//60%60:02d}:{seconds%60:02d}' if seconds>=3600 else f'{seconds//60:02d}:{seconds%60:02d}'
+
+def meter_segments(peak,count=14):
+    """Logarithmic peak meter, from -48 dBFS to 0; green/amber/red."""
+    import math
+    peak=max(0.,min(1.,float(peak)))
+    level=max(0.,1+20*math.log10(peak)/48) if peak else 0.
+    active=round(level*count)
+    return tuple(('#E05252' if (i+1)/count>.93 else '#E4AA38' if (i+1)/count>.76 else '#38AB79') if i<active else None for i in range(count))
+
+
 class AudioPlaybackTools:
     def playback_dialog(self,song):
         import tkinter as tk
@@ -124,10 +138,15 @@ class AudioPlaybackTools:
     def arm_audio(self,owner,track):
         self.clear_audio()
         self.audio_owner=owner;self.audio_track=copy.deepcopy(track)
-        volume,loop=playback_options(track)
-        self.audio_volume.set(volume);self.audio_loop.set(loop)
+        from audio_output import audio_duration
+        _,loop=playback_options(track)
+        self.audio_loop.set(loop)
+        self.audio_duration_seconds=audio_duration(track)
+        self.audio_position=0.;self.audio_seek_dragging=False
+        self.audio_seekbar.configure(to=self.audio_duration_seconds or 1,state='normal' if self.audio_duration_seconds else 'disabled')
+        self.update_audio_time(0.)
         self.audio_title.set('Playback · '+str(track.get('title','Audio')) if owner.get('kind')=='song' else str(track.get('title','Audio')))
-        self.audio_elapsed.set('00:00');self.audio_meter['value']=0;self.audio_device.set('System-Tonausgabe')
+        self.audio_meter.set_level(0);self.audio_device.set('System-Tonausgabe')
         self.audio_controls.pack(fill='x',pady=(0,8),before=self.parts)
         self.audio_state('Bereit')
 
@@ -138,7 +157,7 @@ class AudioPlaybackTools:
         self.audio_pause_button.set_enabled(session is not None)
         self.audio_pause_button.set_text('Weiter' if session is not None and session.paused else 'Pause')
         self.audio_stop_button.set_enabled(session is not None)
-        if session is None or session.paused:self.audio_meter['value']=0
+        if session is None or session.paused:self.audio_meter.set_level(0)
 
     def start_audio(self):
         track=getattr(self,'audio_track',None)
@@ -149,12 +168,18 @@ class AudioPlaybackTools:
         def finished(error):
             if self.audio_session is not session:return
             self.audio_session=None
+            if not error:
+                if session.position>0:self.audio_duration_seconds=session.position
+                self.audio_seekbar.configure(to=self.audio_duration_seconds or 1,state='normal' if self.audio_duration_seconds else 'disabled')
+                self.audio_seek_dragging=False
+                self.update_audio_time(self.audio_duration_seconds or session.position)
+                self.audio_position=0.  # Start again from the beginning.
             self.audio_state('Fehler: '+str(error) if error else 'Beendet')
             self.status.set('Audiofehler: '+str(error) if error else 'Audiowiedergabe beendet')
             if not error and getattr(self,'audio_selected',self.audio_owner) is not self.audio_owner:
                 self.sync_audio_selection(self.audio_selected)
         try:
-            session=AudioPlayback(self.r,track,finished,progress=self.audio_progress,volume=self.audio_volume.get(),loop=self.audio_loop.get())
+            session=AudioPlayback(self.r,track,finished,progress=self.audio_progress,volume=1.,loop=self.audio_loop.get(),duration=self.audio_duration_seconds,start_position=self.audio_position)
             self.audio_session=session
             session.start()
             self.audio_state('Audiogerät wird geöffnet …')
@@ -167,11 +192,17 @@ class AudioPlaybackTools:
 
     def audio_progress(self,session):
         if self.audio_session is not session:return
-        seconds=int(session.position)
-        self.audio_elapsed.set(f'{seconds//60:02d}:{seconds%60:02d}')
+        if session.duration is not None and session.duration!=self.audio_duration_seconds:
+            self.audio_duration_seconds=session.duration
+            self.audio_seekbar.configure(to=session.duration,state='normal')
+        if not self.audio_seek_dragging:
+            self.audio_position=session.position
+            self.update_audio_time(session.position)
         if session.device:self.audio_device.set('Ausgabe: '+session.device)
-        self.audio_meter['value']=0 if session.paused else min(100,round(session.peak*100))
-        if session.started and not session.paused:self.audio_status.set('Wird abgespielt')
+        self.audio_meter.set_level(0 if session.paused else session.peak)
+        if getattr(session,'seeking',False):self.audio_status.set('Spulen …')
+        elif session.paused:self.audio_status.set('Pausiert')
+        elif session.started:self.audio_status.set('Wird abgespielt')
 
     def pause_audio(self):
         session=getattr(self,'audio_session',None)
@@ -191,7 +222,7 @@ class AudioPlaybackTools:
                 session.close();self.status.set('Audiowiedergabe gestoppt')
         except Exception as exc:self.status.set('Audiofehler: '+str(exc))
         if getattr(self,'audio_owner',None) is not None:
-            self.audio_state('Gestoppt');self.audio_elapsed.set('00:00')
+            self.audio_state('Gestoppt');self.audio_position=0.;self.audio_seek_dragging=False;self.update_audio_time(0.)
         if follow_selection and getattr(self,'audio_selected',self.audio_owner) is not self.audio_owner:
             self.sync_audio_selection(self.audio_selected)
 
@@ -200,11 +231,43 @@ class AudioPlaybackTools:
         self.audio_owner=None;self.audio_track=None
         if hasattr(self,'audio_controls'):self.audio_controls.pack_forget()
 
-    def set_audio_volume(self,value):
+    def update_audio_time(self,position):
+        from audio_output import clamp_position
+        duration=getattr(self,'audio_duration_seconds',None)
+        position=clamp_position(position,duration)
+        self.audio_seek_value.set(position)
+        self.audio_elapsed.set(f'{format_audio_time(position)} / {format_audio_time(duration)}')
+        self.audio_remaining.set('Rest '+format_audio_time(max(0,duration-position) if duration is not None else None))
+
+    def seek_audio(self,seconds):
+        from audio_output import clamp_position
+        duration=getattr(self,'audio_duration_seconds',None)
+        if duration is None:return
+        target=clamp_position(seconds,duration)
         session=getattr(self,'audio_session',None)
-        if session is not None:
-            try:session.set_volume(float(value))
-            except Exception as exc:self.status.set('Audiofehler: '+str(exc))
+        if session is not None and not session.seek(target):return
+        self.audio_position=target
+        self.update_audio_time(target)
+        if session is not None:self.audio_status.set('Spulen …')
+
+    def audio_seek_pointer(self,event,phase):
+        # Absolute click/drag position, not Tk's default small step on click.
+        duration=getattr(self,'audio_duration_seconds',None)
+        if not duration:return 'break'
+        if phase=='press':
+            event.widget.focus_set();self.audio_seek_dragging=True
+        if not self.audio_seek_dragging:return 'break'
+        width=max(1,event.widget.winfo_width()-16)
+        target=max(0.,min(1.,(event.x-8)/width))*duration
+        self.update_audio_time(target)
+        if phase=='release':
+            self.audio_seek_dragging=False;self.seek_audio(target)
+        return 'break'
+
+    def audio_seek_relative(self,seconds):
+        if getattr(self,'audio_duration_seconds',None):
+            self.seek_audio(self.audio_seek_value.get()+seconds)
+        return 'break'
 
     def set_audio_loop(self):
         session=getattr(self,'audio_session',None)

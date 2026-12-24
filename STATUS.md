@@ -1,3 +1,10 @@
+## Unveröffentlicht – Kompakte Audiosteuerung und Spulen
+
+- Lautstärkeregler der Audio-Steuerleiste entfernt; Audio nutzt die Systemlautstärke, Videoeinstellungen bleiben unverändert. Kompakte farbige Pegelanzeige mit grünen, gelben und roten Segmenten.
+- Laufzeit, Gesamtdauer und Restlaufzeit; Positionsleiste zum Klicken/Ziehen vor dem Start, während der Wiedergabe oder im pausierten Zustand. Pfeiltasten bei fokussierter Positionsleiste springen fünf Sekunden. Liedfolien bleiben unabhängig steuerbar. Start, Pause, Weiter, Stopp und Wiederholung bleiben erhalten.
+- Spulen öffnet den PCM-Decoder im Hintergrund erneut und verwirft Samples bis zur Zielposition; bei unbekannter Dauer bleibt die Positionsleiste deaktiviert. Bei langen Dateien kann das Spulen entsprechend etwas dauern.
+- Regression: 385 Tests, 346 bestanden, 39 umgebungsbedingt übersprungen; Laufzeit, Pegel, Wiedergabeposition, pausiertes Spulen und Sample-genauer Einstieg mit Testdaten geprüft. Native GUI, realer Ton und PyAV-Wiedergabe nicht lokal geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Hintergrund je Ausgabegerät
 
 - Einstellungen → Bildschirme / Ausgaben: Standard (bisher), Hintergrund randlos und Nur Schrift (weiß auf schwarz) für jedes Ausgabeprofil separat. Persistiert über die stabile Ausgabe-ID, alte Profile bleiben unverändert.
