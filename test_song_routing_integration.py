@@ -59,6 +59,23 @@ class SongRoutingTests(unittest.TestCase):
         self.assertEqual(next_slide_text(a.windows['Stage'][1].text_slide.call_args.args[-1]),'')
         self.assertNotIn('side',a.windows)
 
+    def test_per_output_background_modes_for_live_and_explicit_picture(self):
+        a=self.make_app()
+        a.output_profiles[0]['background_mode']='text'
+        a.output_profiles[1]['background_mode']='fill'
+        row={'kind':'song','title':'Lied','song_background':'background.png'}
+        App.go_song(a,row,*a.slides[0],0,['Beamer','Stage'],'#123456','#FF0000')
+        beamer=a.windows['Beamer'][1].text_slide.call_args.args
+        self.assertEqual(beamer[2:4],('#000000','#FFFFFF'))
+        stage=a.windows['Stage'][1].directed_slide.call_args.args
+        self.assertEqual(stage[0],'background.png')
+        self.assertEqual(stage[1][-1]['output_background'],'fill')
+        a.windows['Beamer'][1].reset_mock()
+        row['image_direction']={'0':'chosen.png'}
+        row['image_direction_outputs']={'Beamer':'images'}
+        App.go_song(a,row,*a.slides[0],0,['Beamer','Stage'],'#123456','#FF0000')
+        a.windows['Beamer'][1].image_slide.assert_called_once_with('chosen.png')
+
     def test_background_on_every_lyrics_output_and_preview(self):
         a=self.make_app()
         row={'kind':'song','title':'Lied','song':{'sections':[]},'song_background':'background.png'}

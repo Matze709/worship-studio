@@ -24,7 +24,7 @@ from native_powerpoint import native_slides
 from native_powerpoint_ui import NativePowerPointUI
 from output_ownership import OutputOwnership
 from audio_playback_tools import AudioPlaybackTools,is_audio,playback_track
-from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection
+from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection, background_mode, apply_output_background, background_direction, TEXT_KINDS
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
 from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
@@ -940,7 +940,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if row['kind']=='heading':return max(18,min(120,int(row.get('heading_size',56))))
         return 92 if row['kind']=='countdown' else self.size.get()
     def image_direction(self,row,index,output):
-        return direction_content(row,index,output)
+        return background_direction(*direction_content(row,index,output),background_mode(getattr(self,'output_profiles',[]),output))
 
     def paint_song_output(self,view,mode,image,payload,rich_runs=None,preview=False):
         if mode=='none':view.clear('Keine Ausgabe' if preview else '')
@@ -1193,15 +1193,18 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ttk.Button(footer,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
 
-    def slide_payload(self,row,head,body,bg,fg,output,index):
+    def slide_payload(self,row,head,body,bg,fg,output,index,*,apply_background=True):
         header=self.headers.get(output)
         default=header.get() if header is not None else output=='Stage'
         if row['kind']=='song':
             from song_settings import song_payload
-            return song_payload(self.cfg,row,self.slides,index,head,body,bg,fg,output,default,
+            payload=song_payload(self.cfg,row,self.slides,index,head,body,bg,fg,output,default,
                                 self.override.get(),self.font.get(),self.slide_size(row))
-        show=slide_heading(row['kind'],self.override.get(),default)
-        return (head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],'')
+        else:
+            show=slide_heading(row['kind'],self.override.get(),default)
+            payload=(head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],'')
+        mode=background_mode(getattr(self,'output_profiles',[]),output) if apply_background else 'standard'
+        return apply_output_background(payload,mode)
     def refresh_countdown_preview(self):
         self.countdown_preview_job=None
         try:
@@ -1334,7 +1337,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         row=self.rows[i];h,t=self.slides[sel[0]];bg,fg=self.colors()
         try:
             from song_settings import multiple_song_styles
-            if direction_enabled(row) or multiple_song_styles(self.cfg,row,self.output_profiles):
+            if direction_enabled(row) or multiple_song_styles(self.cfg,row,self.output_profiles) or (row['kind'] in TEXT_KINDS and len({background_mode(self.output_profiles,p['id']) for p in self.output_profiles})>1):
                 selected=self.row_outputs(row)
                 ids=[p['id'] for p in self.output_profiles]
                 primary=self.monitor_output
@@ -1380,7 +1383,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             elif row['kind']=='countdown':
                 style=countdown_layout(row.get('countdown_layout'))
                 self.preview.countdown_slide(t,bg,fg,self.font.get(),style,countdown_image(style))
-            elif song_background_path(row):
+            elif song_background_path(row) and background_mode(self.output_profiles,self.monitor_output)!='text':
                 payload=self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0])
                 load_image(self.preview,song_background_path(row),lambda image:self.paint_song_output(self.preview,'background',image,payload,row.get('rich_runs'),preview=True))
             elif row['kind']=='media':
@@ -1560,7 +1563,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         return result
     def draw_combo_view(self,view,row,content,image,head,body,bg,fg,n,settings=None,index=0):
         from song_settings import without_next_slide
-        if settings is None:payload=without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index))
+        if settings is None:payload=without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index,**({'apply_background':False} if background_mode(getattr(self,'output_profiles',[]),n)!='standard' else {})))
         else:
             saved=settings[n]
             payload=(saved[0],body,*saved[2:])
@@ -1610,7 +1613,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             self.combo_session=session
         else:session=old
         from song_settings import without_next_slide
-        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings={n:without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index)) for n in active})
+        session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings={n:without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index,**({'apply_background':False} if background_mode(getattr(self,'output_profiles',[]),n)!='standard' else {}))) for n in active})
         if content['kind']=='countdown':
             if session['deadline'] is None:session['deadline']=self.countdown_deadline(row if 'seconds' in row else content)
             session['body']=format_timer(max(0,session['deadline']-time.monotonic()))
@@ -1819,6 +1822,11 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 elif image is not None:self.live.image_slide(image)
                 else:self.live.text_slide(*payload,rich_runs=row.get('rich_runs'))
                 self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
+        if row['kind'] in TEXT_KINDS and any(background_mode(self.output_profiles,n)!='standard' for n in self.targets):
+            self.song_live_ids=list(active)
+            monitors={n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()}
+            self.sync_song_live_monitors(monitors,active)
+            self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':
             self.live_countdown_row=row

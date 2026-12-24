@@ -1,3 +1,10 @@
+## Unveröffentlicht – Hintergrund je Ausgabegerät
+
+- Einstellungen → Bildschirme / Ausgaben: Standard (bisher), Hintergrund randlos und Nur Schrift (weiß auf schwarz) für jedes Ausgabeprofil separat. Persistiert über die stabile Ausgabe-ID, alte Profile bleiben unverändert.
+- Randlos füllt bei Lied-/Bibel-/Text-/projizierten Überschriften die ganze physische Bildschirmfläche mit der gewählten Farbe; dekorative Liedhintergrundbilder werden bildfüllend beschnitten. Schriftlayout bleibt unverzerrt im bisherigen 16:9-Bereich. Nur Schrift setzt Text und Liedvorschau auf Weiß/Schwarz, blendet dekorative Liedhintergrundbilder aus und färbt keinen Desktop transparent. Konfigurierte Uhr bleibt unabhängig.
+- Bildregie mit ausdrücklich zugeordneten Bildern, Kombinationen, eigenständige Bilder, Videos, Countdown, Vorlagen und PowerPoint behalten ihren bisherigen Bildmodus. Einstellungen wirken ab der nächsten Live-Schaltung; Vorschau und Live-Monitor berücksichtigen unterschiedliche Ausgabeprofile.
+- Regression: 382 Tests, 343 bestanden, 39 umgebungsbedingt übersprungen; Profil-Persistenz, 4:3-Ausgabe und Vorschau-Schirmfläche, Textfarbe, Medien-Ausnahmen, Live-Bildregie geprüft. Reale Beamer/Windows-/macOS-Darstellung noch nicht getestet. Kein neuer Installer.
+
 ## Version 0.17.42 (macOS arm64 Preview) – Build beauftragt
 
 - Bibelmodule: ausgewählte lokal installierte Übersetzung über „Ausgewählte Übersetzung als XML exportieren …“ als UTF-8 Zefania-XML speichern; Dateiname und Zielordner frei wählbar. Kein Export anderer Module oder der Liedbibliothek.

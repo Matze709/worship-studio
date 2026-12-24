@@ -2,7 +2,7 @@
 import sys
 import tkinter as tk
 from tkinter import ttk, messagebox as mb
-from output_profiles import validate_outputs, new_output, selected_outputs, output_names
+from output_profiles import validate_outputs, new_output, selected_outputs, output_names, BACKGROUND_MODES
 
 def windows_displays():
     import ctypes as c
@@ -431,7 +431,7 @@ class DisplayTools:
 
     def display_settings(self):
         import copy
-        w=self.dialog_window('Bildschirme / Ausgaben','Ausgaben anlegen, benennen und angeschlossenen Bildschirmen zuordnen.',(940,780))
+        w=self.dialog_window('Bildschirme / Ausgaben','Ausgaben anlegen, benennen und angeschlossenen Bildschirmen zuordnen.',(940,810))
         w.minsize(680,480)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         profiles=copy.deepcopy(self.output_profiles)
@@ -454,13 +454,16 @@ class DisplayTools:
         ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(6,3))
         ttk.Button(left,text='Ausgabe entfernen',command=lambda:self.guarded(remove_output)).pack(fill='x')
         right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
-        name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);heading=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w)
+        name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);heading=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w);background=tk.StringVar(master=w)
         ttk.Label(right,text='ANZEIGENAME',style='DialogSection.TLabel').pack(anchor='w')
         ttk.Entry(right,textvariable=name).pack(fill='x',pady=(4,12))
         ttk.Label(right,text='ZUGEORDNETER BILDSCHIRM',style='DialogSection.TLabel').pack(anchor='w')
         combo=ttk.Combobox(right,state='readonly');combo.pack(fill='x',pady=(4,8))
         ttk.Checkbutton(right,text='Standardmäßig für neue Positionen verwenden',variable=default).pack(anchor='w',pady=4)
         ttk.Checkbutton(right,text='Abschnittsüberschriften anzeigen',variable=heading).pack(anchor='w',pady=4)
+        ttk.Label(right,text='HINTERGRUND FÜR TEXTFOLIEN',style='DialogSection.TLabel').pack(anchor='w',pady=(10,3))
+        ttk.Combobox(right,textvariable=background,values=list(BACKGROUND_MODES.values()),state='readonly').pack(fill='x',pady=(0,3))
+        ttk.Label(right,text='Randlos füllt die gesamte Ausgabe. Nur Schrift blendet dekorative Hintergründe aus. Bilder, Videos und PowerPoint bleiben unverändert.',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w')
         ttk.Label(right,text='Manuelle Fensterposition (falls kein Bildschirm zugeordnet)',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=(10,3))
         ttk.Entry(right,textvariable=geometry).pack(fill='x')
         ttk.Label(right,text='Namen und Zuordnungen bleiben beim Neustart erhalten. Bestehende individuelle Ablaufzuordnungen behalten ihre IDs.',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=8)
@@ -469,7 +472,7 @@ class DisplayTools:
         def flush():
             n=current[0]
             if n is None:return
-            p=profile(n);p.update(name=name.get(),default=default.get())
+            p=profile(n);p.update(name=name.get(),default=default.get(),background_mode=next((k for k,v in BACKGROUND_MODES.items() if v==background.get()),'standard'))
             headers[n]=heading.get();coords[n]=geometry.get()
             i=combo.current()
             if 0<=i<len(screen_ids):assignments[n]=screen_ids[i]
@@ -483,7 +486,7 @@ class DisplayTools:
             combo.configure(values=values);combo.current(screen_ids.index(selected))
         def load(n):
             current[0]=n;p=profile(n)
-            name.set(p['name']);default.set(p['default']);heading.set(headers.get(n,False));geometry.set(coords.get(n,'960x540+0+0'));set_combo(n)
+            name.set(p['name']);default.set(p['default']);heading.set(headers.get(n,False));geometry.set(coords.get(n,'960x540+0+0'));background.set(BACKGROUND_MODES.get(p.get('background_mode'),BACKGROUND_MODES['standard']));set_combo(n)
         def choose(e=None):
             sel=tree.selection()
             if sel and sel[0]!=current[0]:

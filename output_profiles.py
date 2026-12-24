@@ -2,6 +2,41 @@
 import uuid
 
 LEGACY_OUTPUTS=('Beamer','Stage','Zusatz')
+BACKGROUND_MODES={'standard':'Standard (wie bisher)','fill':'Hintergrund randlos','text':'Nur Schrift (weiß auf schwarz)'}
+TEXT_KINDS={'song','bible_reference','note','heading'}
+
+def background_mode(profiles,identifier):
+    if not isinstance(profiles,(list,tuple)):return 'standard'
+    profile=next((p for p in profiles if p['id']==identifier),{})
+    mode=profile.get('background_mode','standard')
+    return mode if isinstance(mode,str) and mode in BACKGROUND_MODES else 'standard'
+
+def apply_output_background(payload,mode):
+    # Freeze this per-slide setting in the payload, so changing preferences
+    # never alters the current live output on a subsequent resize.
+    if mode=='standard' or mode not in BACKGROUND_MODES or payload[6] not in TEXT_KINDS:return payload
+    footer=dict(payload[-1]) if isinstance(payload[-1],dict) else {}
+    footer['output_background']=mode
+    if mode=='text':
+        if 'layout' in footer:
+            footer['layout']=dict(footer['layout'],color='#FFFFFF',background=False)
+        if 'song_text_color' in footer:footer['song_text_color']='#FFFFFF'
+        return (*payload[:2],'#000000','#FFFFFF',*payload[4:7],footer)
+    return (*payload[:-1],footer)
+
+def payload_background_mode(payload):
+    footer=payload[-1]
+    return footer.get('output_background','standard') if isinstance(footer,dict) else 'standard'
+
+def output_background_fill(payload,surface_mode):
+    if surface_mode=='text' and payload_background_mode(payload) in ('fill','text'):
+        return payload[2]
+    return None
+
+def background_direction(mode,path,setting):
+    # Only suppress a decorative song background, never user-routed pictures.
+    return ('lyrics','') if mode=='background' and setting=='text' else (mode,path)
+
 
 def load_outputs(cfg):
     raw=cfg.get('output_profiles')
@@ -18,7 +53,10 @@ def validate_outputs(profiles):
         if not identifier or identifier in ids:raise ValueError('Ausgabe-ID nicht eindeutig.')
         if not name or len(name)>60 or name.casefold() in names:raise ValueError('Bitte eindeutige Ausgabenamen mit 1 bis 60 Zeichen verwenden.')
         ids.add(identifier);names.add(name.casefold())
-        result.append({'id':identifier,'name':name,'default':bool(profile.get('default',True))})
+        clean={'id':identifier,'name':name,'default':bool(profile.get('default',True))}
+        mode=profile.get('background_mode','standard')
+        if isinstance(mode,str) and mode in BACKGROUND_MODES and mode!='standard':clean['background_mode']=mode
+        result.append(clean)
     return result
 
 def new_output(name):

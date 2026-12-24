@@ -11,6 +11,7 @@ from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
 from slide_layout import slide_rect, draw_text_region
 from song_settings import overlay_text_color
+from output_profiles import background_mode, background_direction
 from template_tools import template_pages, draw_template
 from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
 from image_direction_tools import effective_direction, direction_enabled, direction_content, direction_background, song_background_path, output_mode, NO_IMAGE, DIRECTION_LABELS
@@ -22,11 +23,11 @@ def grid_metrics(width, target, directed=False):
     count=2 if directed is True else int(directed or 0)
     return cols,tile,(preview_height+44)*count+42 if count else preview_height+42
 
-def direction_tile_info(row,index,output='Beamer'):
+def direction_tile_info(row,index,output='Beamer',setting='standard'):
     """Same inheritance and modes as the real output."""
     mapping=row.get('image_direction',{})
     value=effective_direction(mapping,index)
-    mode,path=direction_content(dict(row,kind='song'),index,output)
+    mode,path=background_direction(*direction_content(dict(row,kind='song'),index,output),setting)
     image_capable=output_mode(row,output) in ('images','both')
     inherited=bool(image_capable and value and not mapping.get(str(index)))
     return mode,path or (value if image_capable and value in DIRECTION_LABELS else ''),inherited
@@ -268,7 +269,7 @@ class SlideBrowser(tk.Frame):
         rects=direction_tile_rects(x,y,tile,rh,count)
         for group,rect in zip(groups,rects):
             profile=group[0];n=profile['id']
-            mode,value,inherited=direction_tile_info(row,i,n) if n in selected else ('none','',False)
+            mode,value,inherited=direction_tile_info(row,i,n,background_mode(profiles,n)) if n in selected else ('none','',False)
             name={'black':'Schwarz','lyrics':'Liedtext','none':'Keine Ausgabe'}.get(mode,'')
             if value==NO_IMAGE:
                 name='Kein Bild' if mode=='black' else 'Kein Bild + Liedtext'
@@ -356,7 +357,7 @@ class SlideBrowser(tk.Frame):
             deck=native_preview_pages(row)
         if row:
             visual=row.get('visual',{}) if row.get('kind')=='combination' else row
-            if song_background_path(row) and not directed:
+            if song_background_path(row) and not directed and background_mode(self.app.output_profiles,output)!='text':
                 image_path=song_background_path(row)
             elif visual.get('kind')=='image':
                 image_path=visual.get('path')
@@ -402,7 +403,7 @@ class SlideBrowser(tk.Frame):
                     if font is not None:self.rich_fonts.append(font)
                 elif row.get('kind') in ('image','media') and image_path:
                     self.draw_tile_file(image_path,(sx,sy,sw,sh),False,tag)
-                elif song_background_path(row):
+                elif song_background_path(row) and background_mode(self.app.output_profiles,output)!='text':
                     if not image_path:c.create_text(sx+sw/2,sy+sh/2,text='Hintergrundbild fehlt',fill=p['red'],tags=tag)
                     else:
                         self.draw_tile_file(image_path,(sx,sy,sw,sh),True,tag,darken=True)
@@ -414,7 +415,7 @@ class SlideBrowser(tk.Frame):
                     visual,text_rect,cover=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),sx,sy,sw,sh)
                     vx,vy,vw,vh=visual
                     c.create_rectangle(vx,vy,vx+vw,vy+vh,fill='#101820',outline='',tags=tag)
-                    payload=self.app.slide_payload(content,h,t,bg,fg,self.app.monitor_output,i)
+                    payload=self.app.slide_payload(content,h,t,bg,fg,self.app.monitor_output,i,**({'apply_background':False} if background_mode(self.app.output_profiles,self.app.monitor_output)!='standard' else {}))
                     # Combination output never uses a stage next-slide footer.
                     from song_settings import without_next_slide
                     payload=without_next_slide(payload)

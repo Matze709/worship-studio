@@ -11,7 +11,7 @@ from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
 from display_tools import DisplayTools
-from output_profiles import selected_outputs
+from output_profiles import selected_outputs, output_background_fill, payload_background_mode
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools,fit_camera_frame
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
@@ -246,6 +246,10 @@ class SlideSurface(tk.Canvas):
             # The neutral workspace outside the screen is not part of the output.
             self.create_rectangle(0,0,w,h,fill=self.master.cget('bg'),outline='')
             self.create_rectangle(sx,sy,sx+sw,sy+sh,fill='#07070b',outline='')
+        fill=output_background_fill(self.payload,self.mode)
+        if fill:
+            sx,sy,sw,sh=screen
+            self.create_rectangle(sx,sy,sx+sw,sy+sh,fill=fill,outline='',tags=('output-background',))
         x,y,vw,vh=content
         self.slide_scale=vw/960
         if self.mode=='countdown':
@@ -276,14 +280,18 @@ class SlideSurface(tk.Canvas):
                 return
             if self.mode=='directed' and getattr(self,'directed_cover',False):
                 from PIL import ImageOps
-                im=ImageOps.fit(self.original,(max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
+                # Decorative backgrounds may fill the physical output without
+                # distorting the 16:9 lyric layout.
+                ix,iy,iw,ih=screen if payload_background_mode(self.payload)=='fill' else content
+                im=ImageOps.fit(self.original,(max(1,round(iw)),max(1,round(ih))),Image.Resampling.LANCZOS)
             else:
+                ix,iy,iw,ih=content
                 im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
             if self.mode=='directed':
                 from image_direction_tools import direction_background
                 im=direction_background(im)
             self.photo=ImageTk.PhotoImage(im,master=self)
-            self.create_image(x+vw/2,y+vh/2,image=self.photo)
+            self.create_image(ix+iw/2,iy+ih/2,image=self.photo)
             if self.mode=='directed':
                 self.draw_text_region(self.payload,x,y,vw,vh,draw_background=False)
             return
