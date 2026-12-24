@@ -96,7 +96,7 @@ def install_shortcuts(app):
         if widget.winfo_toplevel()!=root:return
         grab=root.grab_current()
         if grab is not None and grab.winfo_toplevel()!=root:return
-        if widget.winfo_class() in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox','TButton','Button','TCheckbutton','Checkbutton','TRadiobutton','Radiobutton','Scale','TScale'):return
+        if widget.winfo_class() in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox','TButton','Button','TCheckbutton','Checkbutton','TRadiobutton','Radiobutton','Scale','TScale','TNotebook','Treeview','TTreeview'):return
         try:
             value=capture_shortcut(event)
             action=mapping.get(parse_shortcut(value)) if value is not None else None

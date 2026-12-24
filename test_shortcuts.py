@@ -111,8 +111,9 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(handler(event),'break')
         a.guarded.assert_called_once_with(a.next)
         a.guarded.reset_mock()
-        event.widget.winfo_class.return_value='Entry'
-        self.assertIsNone(handler(event))
+        for widget_class in ('Entry','TNotebook','Treeview','TTreeview'):
+            event.widget.winfo_class.return_value=widget_class
+            self.assertIsNone(handler(event))
         event.widget.winfo_class.return_value='Canvas'
         event.state=4
         self.assertIsNone(handler(event))

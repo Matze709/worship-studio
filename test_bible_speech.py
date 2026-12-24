@@ -394,7 +394,12 @@ class DialogTests(unittest.TestCase):
                 a=Mock();a.r=root;a.data_home=Path(d);a.db=db;a.ui_palette=palette('light');a.bible_books=BOOKS
                 a.version.get.return_value='TEST';a.dialog_window.side_effect=lambda *args:tk.Toplevel(root)
                 a.resolve_bible.side_effect=lambda ref:bible(db,ref,'TEST')
-                dialog=SpeechBibleDialog(a)
+                from tkinter import ttk
+                host=ttk.Frame(root);host.pack(fill='both',expand=True)
+                a.idx.return_value=None
+                dialog=SpeechBibleDialog(a,parent=host)
+                self.assertIs(dialog.window.winfo_toplevel(),root)
+                a.dialog_window.assert_not_called()
                 dialog.set_transcript('Johannes Kapitel drei Vers sechzehn')
                 self.assertIn('Johannes Kapitel drei',dialog.transcript.get('1.0','end'))
                 dialog.add_reference('Johannes 3,16')

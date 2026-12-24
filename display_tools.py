@@ -355,7 +355,7 @@ class DisplayTools:
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
                 ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
-                ('▤','Bibel-Assistent','Gesprochene Bibelstellen lokal erkennen und vorschlagen.',self.speech_bible_dialog)]),
+                ('▤','Bibel-Live-Erkennung','Gesprochene Bibelstellen direkt im Arbeitsbereich erkennen und vorschlagen.',lambda:(w.destroy(),self.speech_bible_dialog()))]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings)]),
             ('Lizenz & Info',[

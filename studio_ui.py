@@ -387,7 +387,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     menu.add_cascade(label=name,menu=submenu)
                 else:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bibel-Assistent (Sprache) …',self.speech_bible_dialog),('KI-Liedassistent …',self.speech_song_dialog),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bibel-Live-Erkennung',self.speech_bible_dialog),('KI-Liedassistent …',self.speech_song_dialog),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
@@ -398,10 +398,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         body=ttk.Panedwindow(root,orient='horizontal');body.grid(row=2,column=0,sticky='nsew')
         self.workspace_panes=body
         plan=tk.Frame(body,bg=PANEL,padx=14,pady=14)
-        work=tk.Frame(body,bg=PANEL,padx=16,pady=14)
+        workspace=tk.Frame(body,bg=PANEL,padx=12,pady=10)
         monitor=tk.Frame(body,bg=PANEL,padx=14,pady=14)
-        body.add(plan,weight=1);body.add(work,weight=4);body.add(monitor,weight=2)
-        plan.configure(width=235);work.configure(width=440);monitor.configure(width=300)
+        body.add(plan,weight=1);body.add(workspace,weight=4);body.add(monitor,weight=2)
+        plan.configure(width=235);workspace.configure(width=440);monitor.configure(width=300)
         restored=[False]
         def restore_sashes(event=None):
             if restored[0] or body.winfo_width()<300:return
@@ -427,7 +427,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.list.bind('<<ListboxSelect>>',self.select)
         bind_context(self.list.canvas,self.context_plan)
 
-        tk.Label(work,text='PRÄSENTATION',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9,'bold')).pack(anchor='w')
+        # Both views share the centre pane; the plan and output monitors remain visible.
+        self.workspace_tabs=ttk.Notebook(workspace,style='Workspace.TNotebook')
+        self.workspace_tabs.pack(fill='both',expand=True)
+        work=tk.Frame(self.workspace_tabs,bg=PANEL,padx=4,pady=8)
+        self.presentation_workspace=work
+        self.bible_speech_workspace=ttk.Frame(self.workspace_tabs)
+        self.workspace_tabs.add(work,text='Präsentation')
+        self.workspace_tabs.add(self.bible_speech_workspace,text='Bibel-Live-Erkennung')
+        self.workspace_tabs.bind('<<NotebookTabChanged>>',self.bible_workspace_changed)
+
         title=tk.Label(work,textvariable=self.selection_title,bg=PANEL,fg=INK,font=('TkDefaultFont',19,'bold'),anchor='w',justify='left',wraplength=390)
         title.pack(fill='x',pady=(4,0));work.bind('<Configure>',lambda e:title.configure(wraplength=max(180,e.width-36)))
         h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
@@ -582,6 +591,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         style=ttk.Style(self.r);style.theme_use('clam')
         style.configure('.',background=PANEL,foreground=INK,font=('TkDefaultFont',10))
         style.configure('TFrame',background=PANEL)
+        style.configure('Workspace.TNotebook',background=PANEL,borderwidth=0,tabmargins=(0,0,0,3))
+        style.configure('Workspace.TNotebook.Tab',background=WELL,foreground=INK,padding=(10,7),borderwidth=0)
+        style.map('Workspace.TNotebook.Tab',background=[('selected',ACCENT),('active',RAISED)],foreground=[('selected','white')])
         style.configure('TLabel',background=PANEL,foreground=INK)
         style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',9,'bold'))
         style.configure('DialogMuted.TLabel',background=PANEL,foreground=MUTED,font=('TkDefaultFont',10))

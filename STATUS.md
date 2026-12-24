@@ -1,3 +1,10 @@
+## Unveröffentlicht – Bibel-Live-Erkennung im mittleren Arbeitsbereich
+
+- Mittleres Feld mit zwei Reitern „Präsentation“ und „Bibel-Live-Erkennung“ im bestehenden Farbschema. Ablauf links und Vorschau/Livebild rechts bleiben sichtbar. Menü, Einstellungen und Bibelpositions-Editor öffnen denselben eingebetteten Assistenten statt eines separaten Fensters.
+- Start/Stopp, Mikrofonpegel, Status, Transkript, Vorschlagsverlauf, manuelle Referenzkorrektur, Übersetzung und Bibeltextvorschau im Reiter; Audioquelle, Eingangskanal und Modellverwaltung ausklappbar. Beim Wechsel zur Präsentation hört dieselbe Sitzung weiter, der Reiter zeigt den aktiven Zustand. Schließen stoppt und räumt die Sitzung auf; eine konkurrierende Lied-Erkennung wird verhindert.
+- Erkennung allein ändert weder Ablauf noch Live-Ausgabe. „Zum Ablauf“, bestätigtes „Live senden“ und gezieltes Ersetzen einer ausgewählten Bibelposition wechseln nach der Aktion zur Präsentation. Bestehende Modelle und Audioeingangs-Einstellungen bleiben erhalten; die separate Bestätigung des ersten Modell-Downloads und der Live-Übernahme bleibt bestehen.
+- Regression: 441 Tests, 400 bestanden, 41 umgebungsbedingt übersprungen; 32 gezielte Bibel-/Arbeitsbereich-/Tastenkürzeltests, 31 bestanden, 1 nativer GUI-Test übersprungen. Simulierte Aufnahme, Reiterwechsel, Vorschläge, explizite Übernahme, Abbruch, Schließen und gegenseitige Sperre der Assistenten geprüft. Native Darstellung und physisches Mikrofon unter macOS/Windows nicht geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Vereinfachtes Bildschirmlayout für die Uhr
 
 - Uhrzeit überall ausschließlich im Format HH:MM; die frühere Sekunden-Einstellung entfällt und wird bei alten Profilen ignoriert. Countdown-Medien bleiben unverändert.
