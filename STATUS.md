@@ -1,3 +1,10 @@
+## Unveröffentlicht – Vereinfachtes Bildschirmlayout für die Uhr
+
+- Uhrzeit überall ausschließlich im Format HH:MM; die frühere Sekunden-Einstellung entfällt und wird bei alten Profilen ignoriert. Countdown-Medien bleiben unverändert.
+- Keine Horizontal-/Vertikal-Regler mehr: Die Uhr erhält ausschließlich im Bildschirmlayout einen türkisen, gestrichelten Auswahlrahmen und lässt sich mit der Maus direkt am Text oder Rahmen greifen. Kein Positionssprung beim Anklicken; Begrenzung auf die sichtbare Ausgabefläche. Der Rahmen erscheint weder auf Beamer/Stagemonitor noch in den anderen Vorschauen.
+- Schriftgröße als editierbares Dropdown mit üblichen Größen von 12 bis 180 px (960 × 540-Referenz). Individuelle bisherige Werte bleiben erhalten, eigene ganzzahlige Werte sind möglich. Ungültige Eingaben werden erklärt und nicht gespeichert. Uhrposition, Farbe, Hintergrund und Einstellungen pro Ausgabe bleiben erhalten.
+- Regression: 437 Tests, 396 bestanden, 41 umgebungsbedingt übersprungen; 16 gezielte Layouttests, davon 13 bestanden und 3 native GUI-Tests übersprungen. Renderer, Altdaten, Rahmentrennung, Drag-Koordinaten, Dropdown und simulierte Dialogaktionen geprüft. Native Darstellung auf macOS/Windows nicht geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Übersichtliche Lied-Einstellungen mit echten Pixelgrößen
 
 - Dialog in vier kurze Bereiche gegliedert: Schrift (häufige Einstellungen), Titel (Liedtitel sowie Vers-/Refrainüberschriften pro Ausgabe), Nächste Folie (Vorschautext, Position, Hintergrund), Erweitert (Abstände, Effekte, Copyright/CCLI und Ablaufprüfung). Doppelte Vorschautextfarbe entfernt; Farbfelder mit sichtbarer Farbvorschau. Abhängige Optionen werden ausgegraut, wenn sie nicht wirken.

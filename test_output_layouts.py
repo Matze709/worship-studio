@@ -138,3 +138,189 @@ class OutputLayoutTests(unittest.TestCase):
             self.assertTrue(surface.find_withtag('output-clock'))
             self.assertEqual(surface.payload[1],'Jetzt')
         finally:root.destroy()
+
+    def test_legacy_seconds_are_removed_without_losing_clock_settings(self):
+        old={'enabled':True,'seconds':True,'x':.17,'y':.42,'size':31,'color':'#FFCC00','background_version':1,'auto_open':True}
+        layout=clock_layout(old)
+        self.assertNotIn('seconds',layout)
+        self.assertEqual({key:layout[key] for key in old if key!='seconds'},
+                         {key:val for key,val in old.items() if key!='seconds'})
+        self.assertEqual(clock_visual_signature(old),clock_visual_signature(dict(old,seconds=False)))
+
+    def test_clock_font_sizes_include_custom_values_and_validate_input(self):
+        from output_layouts import clock_size_options,parse_clock_size
+        options=clock_size_options(31)
+        self.assertEqual(options,sorted(set(options)))
+        self.assertIn(31,options)
+        self.assertIn(42,options)
+        self.assertEqual((options[0],options[-1]),(12,180))
+        for value in ('12','31','180',' 48 '):
+            self.assertEqual(parse_clock_size(value),int(value))
+        for value in ('','0','11','181','30.5','abc','nan','-1'):
+            with self.subTest(value=value),self.assertRaises(ValueError):
+                parse_clock_size(value)
+
+    def test_clock_renderer_and_editor_frame_are_separate(self):
+        from datetime import datetime
+        from unittest.mock import Mock,patch
+        from output_layouts import draw_clock,draw_clock_editor
+        layout=clock_layout({'enabled':True,'seconds':True,'size':30})
+        canvas=Mock()
+        now=datetime(2026,12,25,23,59,48)
+        with patch('tkinter.font.Font') as font:
+            font.return_value.measure.return_value=80
+            font.return_value.metrics.return_value=32
+            bounds=draw_clock(canvas,layout,(0,0,960,540),now)
+            self.assertEqual(canvas.create_text.call_args.kwargs['text'],'23:59')
+            canvas.create_rectangle.assert_not_called()
+            self.assertIsNotNone(bounds)
+            canvas.reset_mock()
+            self.assertEqual(draw_clock_editor(canvas,layout,(0,0,960,540),now),bounds)
+            self.assertEqual(canvas.create_rectangle.call_args.args,bounds)
+            self.assertEqual(canvas.create_rectangle.call_args.kwargs['tags'],('clock-editor-frame',))
+            self.assertEqual(canvas.create_rectangle.call_args.kwargs['fill'],'')
+            self.assertEqual(canvas.create_text.call_args.kwargs['tags'],('output-clock',))
+            canvas.reset_mock()
+            draw_clock(canvas,dict(layout,background=True),(0,0,960,540),now)
+            self.assertEqual(canvas.create_rectangle.call_count,1)
+            self.assertEqual(canvas.create_rectangle.call_args.kwargs['outline'],'')
+            self.assertEqual(canvas.create_rectangle.call_args.kwargs['tags'],('output-clock',))
+            canvas.reset_mock()
+            self.assertIsNone(draw_clock_editor(canvas,dict(layout,enabled=False),(0,0,960,540),now))
+            canvas.create_rectangle.assert_not_called()
+            canvas.create_text.assert_not_called()
+            canvas.delete.assert_any_call('clock-editor-frame')
+
+    def test_drag_only_inside_frame_without_jump_and_clamped_to_slide(self):
+        from output_layouts import clock_drag_offset,clock_drag_position
+        rect=(20,40,960,540)
+        bounds=(450,285,550,335)
+        self.assertIsNone(clock_drag_offset(None,490,300))
+        self.assertIsNone(clock_drag_offset(bounds,250,250))
+        offset=clock_drag_offset(bounds,490,300)
+        self.assertEqual(offset,(-10,-10))
+        self.assertEqual(clock_drag_position(rect,bounds,offset,490,300),(.5,.5))
+        self.assertEqual(clock_drag_position(rect,bounds,offset,730,435),(.75,.75))
+        self.assertEqual(clock_drag_position(rect,bounds,offset,-100,-100),(50/960,25/540))
+        self.assertEqual(clock_drag_position(rect,bounds,offset,2000,2000),(910/960,515/540))
+        self.assertIsNone(clock_drag_position(rect,bounds,None,400,300))
+
+
+class ClockLayoutFormTests(unittest.TestCase):
+    """Exercise the actual layout dialog callbacks without a display."""
+
+    def setUp(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest.mock import Mock,patch
+        from output_layouts import open_clock_layout_dialog
+        stack=ExitStack()
+        self.addCleanup(stack.close)
+        self.widgets=[];self.jobs={}
+        owner=self
+        class Variable:
+            def __init__(self,master=None,value=''):self.value=value;self.traces=[]
+            def set(self,value):
+                self.value=value
+                for fn in self.traces:fn()
+            def get(self):return self.value
+            def trace_add(self,mode,fn):self.traces.append(fn)
+        class Widget:
+            def __init__(self,master=None,**kw):
+                self.kind=type(self).__name__;self.kw=kw;self.callbacks={}
+                owner.widgets.append(self)
+            def __getattr__(self,key):return lambda *args,**kw:None
+            def configure(self,**kw):self.kw.update(kw)
+            def bind(self,event,fn,**kw):self.callbacks[event]=fn
+            def winfo_width(self):return 960
+            def winfo_height(self):return 540
+            def get(self):return self.kw['textvariable'].get()
+            def set(self,value):self.kw['textvariable'].set(value)
+            def invoke(self):return self.kw['command']()
+            def after(self,delay,fn):
+                job=object();owner.jobs[job]=fn;return job
+            def after_cancel(self,job):owner.jobs.pop(job,None)
+            def destroy(self):self.callbacks['<Destroy>'](SimpleNamespace(widget=self))
+        classes={name:type(name,(Widget,),{}) for name in ('Frame','Button','Label','Combobox','Checkbutton','Scale')}
+        stack.enter_context(patch.multiple('tkinter.ttk',**classes))
+        stack.enter_context(patch.multiple('tkinter',StringVar=Variable,BooleanVar=Variable,Canvas=type('Canvas',(Widget,),{})))
+        def render(canvas,layout,rect):
+            if not layout['enabled']:return None
+            cx,cy=clock_position(layout,rect,100,50)
+            return cx-50,cy-25,cx+50,cy+25
+        self.draw=stack.enter_context(patch('output_layouts.draw_clock_editor',side_effect=render))
+        self.app=Mock()
+        self.app.cfg={'output_layouts':{'Beamer':{'enabled':True,'x':.5,'y':.5,'size':31,'seconds':True},'Stage':{'enabled':True,'x':.25,'y':.75,'size':64}}}
+        self.app.output_profiles=[{'id':'Beamer','name':'Beamer'},{'id':'Stage','name':'Stage'}]
+        self.app.output_format_size.return_value=(960,540)
+        self.app.bg.get.return_value='#000000';self.app.fg.get.return_value='#FFFFFF'
+        self.app.dialog_window.side_effect=lambda *a,**kw:Widget()
+        self.app.guarded.side_effect=lambda fn:fn()
+        open_clock_layout_dialog(self.app)
+        self.canvas=self.widget('Canvas')
+        self.size=self.widget('Combobox',lambda w:31 in w.kw['values'])
+        self.scope=self.widget('Combobox',lambda w:w.kw['state']=='readonly')
+
+    def widget(self,kind,predicate=lambda w:True):
+        return next(w for w in self.widgets if w.kind==kind and predicate(w))
+
+    def click(self,name):
+        self.widget('Button',lambda w:w.kw.get('text')==name).invoke()
+
+    def switch(self,name):
+        self.scope.set(name);self.scope.callbacks['<<ComboboxSelected>>']()
+
+    def pointer(self,event,x,y):
+        from types import SimpleNamespace
+        self.canvas.callbacks[event](SimpleNamespace(x=x,y=y))
+
+    def test_removed_controls_and_editable_sizes_saved_per_output(self):
+        texts=[w.kw.get('text','') for w in self.widgets]
+        self.assertNotIn('Sekunden anzeigen',texts)
+        self.assertNotIn('Horizontal',texts)
+        self.assertNotIn('Vertikal',texts)
+        self.assertFalse(any(w.kind=='Scale' for w in self.widgets))
+        self.assertEqual(self.size.kw['state'],'normal')
+        self.assertEqual(int(self.size.get()),31)
+        self.size.set('48')
+        self.switch('Stage')
+        self.assertEqual(int(self.size.get()),64)
+        self.size.set('55')
+        self.switch('Beamer')
+        self.assertEqual(int(self.size.get()),48)
+        self.click('Speichern')
+        saved=self.app.save_output_layouts.call_args.args[0]
+        self.assertEqual((saved['Beamer']['size'],saved['Stage']['size']),(48,55))
+        self.assertNotIn('seconds',saved['Beamer'])
+        self.assertEqual((saved['Stage']['x'],saved['Stage']['y']),(.25,.75))
+        self.assertFalse(self.jobs)
+
+    def test_invalid_size_blocks_save_and_switch_without_mutating_previous_preview(self):
+        self.size.set('')
+        self.assertEqual(self.draw.call_args.args[1]['size'],31)
+        self.switch('Stage')
+        self.assertEqual(self.scope.get(),'Beamer')
+        self.click('Speichern')
+        self.app.save_output_layouts.assert_not_called()
+        self.assertTrue(any('12 bis 180 px' in str(w.kw['textvariable'].get())
+                            for w in self.widgets if w.kind=='Label' and 'textvariable' in w.kw))
+        self.click('Zurücksetzen')
+        self.assertEqual(int(self.size.get()),42)
+        self.click('Abbrechen')
+        self.app.save_output_layouts.assert_not_called()
+
+    def test_drag_only_via_clock_and_keep_position_on_output_switch(self):
+        self.pointer('<Button-1>',30,30)
+        self.pointer('<B1-Motion>',300,200)
+        self.pointer('<ButtonRelease-1>',300,200)
+        self.assertEqual(self.draw.call_args.args[1]['x'],.5)
+        self.pointer('<Button-1>',470,260)
+        self.pointer('<B1-Motion>',710,395)
+        self.pointer('<ButtonRelease-1>',710,395)
+        self.assertEqual((self.draw.call_args.args[1]['x'],self.draw.call_args.args[1]['y']),(.75,.75))
+        self.switch('Stage')
+        self.switch('Beamer')
+        self.click('Speichern')
+        saved=self.app.save_output_layouts.call_args.args[0]
+        self.assertEqual((saved['Beamer']['x'],saved['Beamer']['y']),(.75,.75))
+        self.assertEqual((saved['Stage']['x'],saved['Stage']['y']),(.25,.75))
