@@ -99,7 +99,7 @@ class SongSettingsFormTests(unittest.TestCase):
         self.open()
         notebook=next(x for x in self.widgets if x.kind=='Notebook')
         self.assertEqual([x[1]['text'] for x in notebook.tabs],['Schrift','Titel','Nächste Folie','Erweitert'])
-        self.assertEqual([self.size(label).get() for label in ('Liedtextgröße','Titel-/Überschriftgröße','Schriftgröße','Größe der Angaben')],[48,16,20,14])
+        self.assertEqual([self.size(label).get() for label in ('Minimale Liedtextgröße','Maximale Liedtextgröße','Titel-/Überschriftgröße','Schriftgröße','Größe der Angaben')],[24,48,16,20,14])
         self.assertEqual(sum(x.kind=='Label' and x.kw.get('text')=='Vorschautextfarbe' for x in self.widgets),1)
         self.assertIn('Design (Arial)',self.field('Schriftart','Combobox').kw['values'])
         self.assertIn('disabled',self.size('Größe der Angaben').state())
@@ -114,33 +114,53 @@ class SongSettingsFormTests(unittest.TestCase):
     def test_output_standard_reset_preserves_other_saved_fields(self):
         self.app.cfg={'song_settings':{'global':{'size':60},'outputs':{'Stage':{'size':0,'header_size':22,'next':{'size':35}}}}}
         self.open()
-        self.assertEqual(self.size('Liedtextgröße').get(),60)
+        self.assertEqual(self.size('Maximale Liedtextgröße').get(),60)
         self.switch('Ausgabe: Stage')
-        self.assertEqual(self.size('Liedtextgröße').get(),48)
+        self.assertEqual(self.size('Maximale Liedtextgröße').get(),48)
         self.assertEqual(self.size('Titel-/Überschriftgröße').get(),22)
-        reset=next(x for x in self.size('Liedtextgröße').master.children if x.kind=='Button')
+        reset=next(x for x in self.size('Maximale Liedtextgröße').master.children if x.kind=='Button')
         reset.invoke()
-        self.assertEqual(self.size('Liedtextgröße').get(),60)
+        self.assertEqual(self.size('Maximale Liedtextgröße').get(),60)
         self.button('Speichern').invoke()
         self.app.save_song_settings.assert_called_once_with({'global':{'size':60},'outputs':{'Stage':{'header_size':22,'next':{'size':35}}}},None)
 
     def test_design_size_can_still_override_custom_parent_without_visible_zero(self):
         self.app.cfg={'song_settings':{'global':{'size':60},'outputs':{'Stage':{'size':72}}}}
         self.open();self.switch('Ausgabe: Stage')
-        self.assertEqual(self.size('Liedtextgröße').get(),72)
+        self.assertEqual(self.size('Maximale Liedtextgröße').get(),72)
         self.button('Designgröße (48 px)').invoke()
-        self.assertEqual(self.size('Liedtextgröße').get(),48)
+        self.assertEqual(self.size('Maximale Liedtextgröße').get(),48)
         self.button('Speichern').invoke()
         self.app.save_song_settings.assert_called_once_with({'global':{'size':60},'outputs':{'Stage':{'size':0}}},None)
 
     def test_invalid_zero_never_saved_and_cancel_keeps_settings(self):
         self.open()
-        self.size('Liedtextgröße').set('0')
+        self.size('Maximale Liedtextgröße').set('0')
         self.button('Speichern').invoke()
         self.app.save_song_settings.assert_not_called()
-        self.assertTrue(any(x.kind=='Label' and x.kw.get('textvariable') and '18 bis 120 px' in str(x.kw['textvariable'].get()) for x in self.widgets))
+        self.assertTrue(any(x.kind=='Label' and x.kw.get('textvariable') and '12 bis 120 px' in str(x.kw['textvariable'].get()) for x in self.widgets))
         self.button('Abbrechen').invoke()
         self.app.save_song_settings.assert_not_called()
+
+    def test_font_range_edit_and_scope_preserves_preview_size(self):
+        self.open()
+        self.size('Minimale Liedtextgröße').set('30')
+        self.size('Maximale Liedtextgröße').set('52')
+        self.switch('Ausgabe: Stage')
+        self.assertEqual(self.size('Minimale Liedtextgröße').get(),30)
+        self.size('Schriftgröße').set('26')
+        self.size('Maximale Liedtextgröße').set('40')
+        self.button('Speichern').invoke()
+        self.app.save_song_settings.assert_called_once_with({'global':{'size':52,'min_size':30},'outputs':{'Stage':{'size':40,'next':{'size':26}}}},None)
+
+    def test_invalid_bounds_and_legacy_lower_size(self):
+        self.open()
+        self.size('Minimale Liedtextgröße').set('60')
+        self.button('Speichern').invoke()
+        self.app.save_song_settings.assert_not_called()
+        self.size('Maximale Liedtextgröße').set('60')
+        self.button('Speichern').invoke()
+        self.app.save_song_settings.assert_called_once_with({'global':{'size':60,'min_size':60}},None)
 
 
 if __name__=='__main__':unittest.main()

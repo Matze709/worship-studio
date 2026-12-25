@@ -9,7 +9,7 @@ import re
 from output_layouts import next_slide_layout, next_slide_payload
 
 DEFAULT_SONG_STYLE = {
-    'title': 'never', 'section': 'inherit', 'font': '', 'size': 0, 'text_color': '',
+    'title': 'never', 'section': 'inherit', 'font': '', 'size': 0, 'min_size': 0, 'text_color': '',
     'header_size': 16, 'weight': 'normal', 'align': 'center',
     'margin': 8.5, 'line_spacing': 100, 'fit': True, 'uniform_size': True,
     'shadow': False, 'outline': False, 'credits': 'never', 'credit_size': 14,
@@ -18,7 +18,7 @@ DEFAULT_SONG_STYLE = {
 CHOICES = {'title': ('never','first','always'), 'section': ('inherit','on','off'),
            'weight': ('normal','bold'), 'align': ('left','center','right'),
            'credits': ('never','first','last','always')}
-RANGES = {'size': (18,120), 'header_size': (8,60), 'margin': (3,24),
+RANGES = {'size': (12,120), 'min_size': (12,120), 'header_size': (8,60), 'margin': (3,24),
           'line_spacing': (100,180), 'credit_size': (8,36), 'line_warning': (0,6)}
 BOOLS = ('fit','shadow','outline','uniform_size')
 
@@ -111,13 +111,14 @@ def style_diff(values,parent):
 
 # The renderer uses pixels on a 960 × 540 reference slide. In saved settings
 # 0 is a historical sentinel, not a visible font size.
-PIXEL_SIZE_FIELDS=('size','header_size','next.size','credit_size')
+PIXEL_SIZE_FIELDS=('size','min_size','header_size','next.size','credit_size')
 
 def dialog_field_value(style,key):
     return style.get('next',{}).get(key[5:]) if key.startswith('next.') else style.get(key)
 
 def dialog_pixel_value(style,key,legacy_size):
     value=dialog_field_value(style,key)
+    if key=='min_size':return min(value or 24,style.get('size') or legacy_size)
     return legacy_size if key=='size' and value==0 else value
 
 def dialog_scope_patch(previous,values,parent,changed,reset_fields=()):
@@ -181,16 +182,17 @@ def song_title(row):
 
 def song_credits(row):
     meta=(row.get('song') or {}).get('metadata') or {}
+    from importer import song_metadata_value
     fields=[]
     for key,label in (('Author','Text: '),('Composer','Musik: '),('Copyright',''),('Publisher','Verlag: '),('CCLI','CCLI: ')):
-        value=' '.join(str(meta.get(key) or '').split())
+        value=' '.join(str(song_metadata_value(meta,key) or '').split())
         if value:fields.append(label+value)
     return ' · '.join(fields)
 
 def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legacy_override,legacy_font,legacy_size,_group=True):
     """Same tuple for tiles, preparation and live. Embed immutable render settings
     in the footer dictionary, so a saved draft cannot mutate an active slide.
-    No new fields are added to untouched legacy payloads.
+    The old size field remains the maximum; a missing minimum follows the default.
     """
     patch=effective_patch(cfg,row,output)
     style=resolve_song_style(cfg,row,output)
@@ -208,6 +210,7 @@ def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legac
         if _visible(style['credits'],index,len(slides)):
             render['credit_text']=song_credits(row)
         footer={**(footer if isinstance(footer,dict) else {}),'song_style':render}
+    footer={**(footer if isinstance(footer,dict) else {}),'song_min_size':dialog_pixel_value(style,'min_size',legacy_size)}
     if style['text_color']:
         footer={**(footer if isinstance(footer,dict) else {}),'song_text_color':style['text_color']}
     if _group and style['fit'] and style['uniform_size'] and len(slides)>1:
@@ -228,7 +231,7 @@ def without_next_slide(payload):
     """Combination layouts deliberately omit the next-song-slide overlay."""
     footer=payload[-1]
     if isinstance(footer,dict):
-        footer={k:footer[k] for k in ('song_style','song_text_color','bible_font_sizes') if k in footer}
+        footer={k:footer[k] for k in ('song_style','song_text_color','song_min_size','bible_font_sizes') if k in footer}
     else:footer=''
     return (*payload[:-1],footer or '')
 
@@ -255,6 +258,41 @@ def song_line_warnings(rows,cfg,profiles):
             maximum=resolve_song_style(cfg,row,p['id'])['line_warning']
             if maximum and longest>maximum:
                 warnings.append((i,f"{p['name']}: Liedfolie mit {longest} Textzeilen (gewünschtes Maximum: {maximum}). Bitte ggf. im Liededitor aufteilen."))
+    return warnings
+
+
+def song_font_warnings(canvas,rows,cfg,profiles,legacy_font,legacy_size,headers):
+    """Check actual configured ranges without changing slide order or routing."""
+    from importer import section_pages, section_key, normalize_song_sections
+    from output_profiles import selected_outputs
+    from image_direction_tools import direction_active_outputs,direction_content
+    from combination_tools import regions
+    from slide_layout import text_geometry
+    warnings=[]
+    for i,container in enumerate(rows):
+        combo=container.get('kind')=='combination'
+        row=container.get('content',{}) if combo else container
+        if row.get('kind')!='song' or not row.get('song'):continue
+        try:
+            data=normalize_song_sections(row['song'])
+            parts={section_key(p['label']):p for p in data['sections']}
+            slides=[(parts[section_key(k)]['label'],page) for k in data['order']
+                    for page in section_pages(parts[section_key(k)]['text'],row.get('song_max_lines',0))]
+            width,height=960,540
+            if combo:_,(_,_,width,height),_=regions(container['layout'],int(container.get('ratio',50)),container.get('reverse',False),0,0,width,height)
+        except (KeyError,TypeError,AttributeError,ValueError):continue
+        ids=direction_active_outputs(container,selected_outputs(container,profiles))
+        for p in profiles:
+            output=p['id']
+            if output not in ids:continue
+            for index,(head,body) in enumerate(slides):
+                if not combo and direction_content(row,index,output)[0] in ('image','black','none'):continue
+                payload=song_payload(cfg,row,slides,index,head,body,'#000000','#FFFFFF',output,
+                    headers.get(output,output=='Stage'),container.get('heading','Standard'),legacy_font,legacy_size,False)
+                if combo:payload=without_next_slide(payload)
+                g=text_geometry(canvas,payload,width,height)
+                if g['minimum_missed'] or len(g['lines'])*g['lineheight']>g['bottom']-g['top']:
+                    warnings.append((i,f"{p['name']}: {head} (Folie {index+1}) passt nicht in den gewählten Schriftgrößenbereich. Bitte aufteilen oder Schriftgröße anpassen."))
     return warnings
 
 

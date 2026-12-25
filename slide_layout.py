@@ -157,6 +157,9 @@ def text_geometry(canvas,payload,width,height):
         limits=bible_font_sizes(footer['bible_font_sizes'],size)
         base=max(7,round(limits['max']*factor))
         minimum=max(7,min(base,round(limits['min']*factor)))
+    if kind=='song' and isinstance(footer,dict) and 'song_min_size' in footer:
+        base=max(7,round(size*factor))
+        minimum=max(7,min(base,round(footer['song_min_size']*factor)))
     header_size=max(8,round(style.get('header_size',16)*factor));foot_size=max(7,round(15*factor))
     top=height*.08;bottom=height*.92
     credit=None
@@ -189,12 +192,18 @@ def text_geometry(canvas,payload,width,height):
     weight=style.get('weight','normal')
     lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top),weight,
         style.get('line_spacing',100)/100,style.get('fit',True),minimum)
+    # Preserve the section and image-direction indices even for exceptional
+    # overflow. Only the affected slide may shrink below the requested floor.
+    if kind=='song' and style.get('fit',True) and len(lines)*lineheight>bottom-top and minimum>7:
+        lines,px,lineheight=fit_body(canvas,body,family,minimum,tw,max(1,bottom-top),weight,
+            style.get('line_spacing',100)/100,True,7)
     if kind=='song' and isinstance(footer,dict) and footer.get('song_fit_group'):
-        px=min(px,*(text_geometry(canvas,p,width,height)['px'] for p in footer['song_fit_group']))
+        group_px=min(px,*(text_geometry(canvas,p,width,height)['px'] for p in footer['song_fit_group']))
+        px=max(minimum,group_px) if px>=minimum else px
         lines,px,lineheight=fit_body(canvas,body,family,px,tw,max(1,bottom-top),weight,
             style.get('line_spacing',100)/100,False)
     return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
-                foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
+                foot_size=foot_size,lines=lines,px=px,minimum_missed=px<minimum,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
 
 def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=DESIGN_HEIGHT):
     """Split only verses that do not fit at the configured minimum.
@@ -215,13 +224,15 @@ def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=
     return result
 
 
-def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=(),body_lines=None):
+def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=(),body_lines=None,layout_warning=None):
     """Render the canonical text layout at arbitrary physical pixel dimensions."""
     if draw_background:canvas.create_rectangle(x,y,x+w,y+h,fill=payload[2],outline='',tags=tags)
     head,body,bg,fg,family,size,kind,footer=payload
     if not (head or body or footer) or scale<=0:return []
     width=round(w/scale,6);height=round(h/scale,6)
     g=text_geometry(canvas,payload,width,height)
+    if layout_warning and g['minimum_missed']:
+        layout_warning('Liedtext passt nicht bei Mindestgröße. Bitte Folie aufteilen oder Mindestgröße reduzieren.')
     pad,tw,top,bottom=(g[k] for k in ('pad','tw','top','bottom'))
     fonts=[]
     style=g['style']

@@ -23,7 +23,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         from importer import section_pages,section_key,normalize_song_sections
         try:
             data=normalize_song_sections(row['song']);parts={section_key(p['label']):p for p in data['sections']}
-            actual=[(parts[section_key(k)]['label'],page) for k in data['order'] for page in section_pages(parts[section_key(k)]['text'])]
+            actual=[(parts[section_key(k)]['label'],page) for k in data['order'] for page in section_pages(parts[section_key(k)]['text'],row.get('song_max_lines',0))]
             if actual:sample_row=row;sample_slides=actual
         except (KeyError,TypeError,AttributeError,ValueError):pass
     draft=[song_settings(app.cfg.get('song_settings') if row is None else row.get('song_settings'))]
@@ -144,13 +144,15 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     families.add(current_font)
     for name in sorted(families,key=str.casefold):font_options[name]=name
     choice(sty,'font','Schriftart',font_options)
-    pixel_size(sty,'size','Liedtextgröße',18,120)
+    pixel_size(sty,'min_size','Minimale Liedtextgröße',12,120)
+    pixel_size(sty,'size','Maximale Liedtextgröße',12,120)
     color(sty,'text_color','Liedtextfarbe',design=True)
     choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'})
     choice(sty,'align','Textausrichtung',{'Links':'left','Mittig':'center','Rechts':'right'})
     section(sty,'TEXT ANPASSEN')
     check(sty,'fit','Text automatisch verkleinern, falls nötig')
     check(sty,'uniform_size','Gleiche Schriftgröße für alle Liedfolien')
+    hint(sty,'Bei gleicher Mindest- und Maximalgröße bleibt der Text gleich groß. Bei sehr langen Folien kann die Mindestgröße unterschritten werden, damit der Text sichtbar bleibt.')
     hint(sty,'Alle Schriftgrößen sind Pixelwerte für 960 × 540. Auf größeren Ausgaben werden sie proportional skaliert.')
 
     section(titles,'LIEDTITEL')
@@ -196,7 +198,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     section(extra,'ABLAUFPRÜFUNG')
     choice(extra,'line_warning','Hinweis bei mehr als',{'Aus':0,**{f'{i} '+('Zeile' if i==1 else 'Zeilen'):i for i in range(1,7)}})
     hint(extra,'Der Hinweis meldet zu lange Folien, ohne Folienumbrüche oder Bildregie zu verändern.')
-    limits={'size':(18,120),'header_size':(8,60),'margin':(3,24),'line_spacing':(100,180),'credit_size':(8,36),
+    limits={'size':(12,120),'min_size':(12,120),'header_size':(8,60),'margin':(3,24),'line_spacing':(100,180),'credit_size':(8,36),
             'next.size':(12,90),'next.x':(0,100),'next.y':(0,100)}
     def read_fields():
         result={'next':{}}
@@ -221,6 +223,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
                     raise ValueError('Bitte eine gültige Farbe auswählen.')
             if key.startswith('next.'):result['next'][key[5:]]=value
             else:result[key]=value
+        if (result['min_size']>result['size'] and 'min_size' not in reset_fields
+                and ('min_size' in changed or scope_patch(draft[0],current[0]).get('min_size') is not None)):
+            raise ValueError('Die minimale Liedtextgröße darf nicht größer als die maximale sein.')
         return result
     def sources(settings):
         if row is None:return dict(app.cfg,song_settings=settings),{}
@@ -233,6 +238,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
             for control in controls_by_field[key]:
                 control.state(['!disabled'] if enabled else ['disabled'])
         enable('uniform_size',fields['fit'].get())
+        enable('min_size',fields['fit'].get())
         next_enabled=fields['next.enabled'].get()
         for key in ('next.size','next.color','next.x','next.y','next.background'):
             enable(key,next_enabled)
@@ -252,6 +258,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
             else:status.set(f'Eigener Wert · Standard: {standard} px')
     def reset_size(key):
         value=dialog_pixel_value(inherited(current[0]),key,legacy_size)
+        if key=='min_size':
+            try:value=min(value,int(fields['size'].get()))
+            except (ValueError,TypeError):pass
         fields[key].set(value)
         changed.add(key);reset_fields.add(key)
         if key=='size':design_selected[0]=False
@@ -320,7 +329,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         payload=song_payload(cfg,item,sample_slides,i,head,body,bg,fg,output,default,override,app.font.get(),app.size.get())
         _,rect=output_preview_rects(canvas.winfo_width(),canvas.winfo_height(),app.output_format_size(output));x,y,cw,ch=rect
         if cw<10 or ch<10:return
-        canvas.preview_fonts=draw_text_region(canvas,payload,x,y,cw,ch,cw/960)
+        canvas.preview_fonts=draw_text_region(canvas,payload,x,y,cw,ch,cw/960,layout_warning=error.set)
         draw_clock(canvas,app.output_clock_layout(output),rect)
     def queue_paint(*args):
         if loading[0] or pending[0] is not None:return
@@ -352,7 +361,19 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     def field_changed(key):
         if loading[0]:return
         changed.add(key);reset_fields.discard(key)
-        if key=='size':design_selected[0]=False
+        if key=='size':
+            design_selected[0]=False
+            if ('min_size' in reset_fields or ('min_size' not in changed
+                    and scope_patch(draft[0],current[0]).get('min_size') is None)):
+                try:
+                    cfg,item=sources(draft[0]);style=resolve_song_style(cfg,item,current[0])
+                    style['size']=int(fields['size'].get())
+                    if 'min_size' in reset_fields:style['min_size']=inherited(current[0])['min_size']
+                    if style['size']>=12:
+                        loading[0]=True
+                        try:fields['min_size'].set(dialog_pixel_value(style,'min_size',legacy_size))
+                        finally:loading[0]=False
+                except (ValueError,TypeError):pass
         if key in size_status:update_size_status()
         if key in ('fit','next.enabled','next.background','credits'):update_dependent_controls()
         queue_paint()

@@ -66,7 +66,7 @@ class SongSettingsTests(unittest.TestCase):
         for design in (48,62):
             parent=resolve_song_style({}, {})
             self.assertEqual([dialog_pixel_value(parent,key,design) for key in PIXEL_SIZE_FIELDS],
-                             [design,16,20,14])
+                             [design,24,16,20,14])
             values=copy.deepcopy(parent);values['size']=design
             self.assertEqual(dialog_scope_patch({},values,parent,set()),{})
             # Opening and saving a zero from an older version leaves the

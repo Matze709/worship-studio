@@ -6,7 +6,7 @@ import tkinter as tk
 from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb
 from pathlib import Path
-from importer import normalize_song_sections, section_key, section_pages
+from importer import normalize_song_sections, section_key, section_pages, song_metadata_value, update_song_metadata
 from context_menu_layout import context_anchor,menu_work_area,menu_available_size,fit_menu,place_menu,correct_windows_position,mapped_menu_size
 
 SECTION_COLORS={'verse':'#287DA1','chorus':'#B6693A','bridge':'#8056AA','prechorus':'#A04E79','intro':'#218674','outro':'#53677B','other':'#78909B'}
@@ -574,12 +574,32 @@ class EditingTools:
         ttk.Label(root,text='LIEDINFORMATIONEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
         meta=ttk.Frame(root);meta.pack(fill='x')
         variables={}
-        for i,(k,label) in enumerate([('Title','Titel'),('Author','Text / Autor'),('Composer','Musik'),('CCLI','CCLI'),('Copyright','Copyright'),('Publisher','Verlag')]):
+        for i,(k,label) in enumerate([('Title','Titel'),('Author','Text / Autor'),('Composer','Musik'),('CCLI','CCLI'),('Copyright','Copyright'),('Publisher','Verlag'),('Categories','Kategorien')]):
             f=ttk.Frame(meta);f.grid(row=i//2,column=i%2,sticky='ew',padx=5,pady=3)
             ttk.Label(f,text=label,width=13).pack(side='left')
-            v=tk.StringVar(value=original.get('metadata',{}).get(k,''));variables[k]=v
+            v=tk.StringVar(value=song_metadata_value(original.get('metadata',{}),k));variables[k]=v
             ttk.Entry(f,textvariable=v).pack(side='left',fill='x',expand=True)
         meta.columnconfigure(0,weight=1);meta.columnconfigure(1,weight=1)
+        def show_metadata():
+            # The SNG information includes technical fields needed by other
+            # applications. Display the original keys without guessing values.
+            values=update_song_metadata(original.get('metadata',{}),{k:v.get() for k,v in variables.items()})
+            values.update(VerseOrder=','.join(order))
+            details=self.dialog_window('SNG-Dateiinformationen','Originale Metadaten der Lieddatei.',(680,460),parent=w)
+            panel=ttk.Frame(details,padding=16);panel.pack(fill='both',expand=True)
+            data=tk.Text(panel,wrap='word',height=12)
+            bar=ttk.Scrollbar(panel,orient='vertical',command=data.yview);bar.pack(side='right',fill='y')
+            data.configure(yscrollcommand=bar.set);data.pack(fill='both',expand=True)
+            data.insert('1.0','\n'.join(f'#{k}={v}' for k,v in values.items()))
+            data.configure(state='disabled')
+            def close():
+                details.destroy()
+                if w.winfo_exists():w.grab_set()
+            details.protocol('WM_DELETE_WINDOW',close)
+            details.bind('<Escape>',lambda e:close())
+            ttk.Button(panel,text='Schließen',command=close).pack(anchor='e',pady=(8,0))
+            details.grab_set()
+        ttk.Button(meta,text='Weitere SNG-Informationen …',command=show_metadata).grid(row=3,column=1,sticky='e',padx=5,pady=3)
         body=ttk.Frame(root);body.pack(fill='both',expand=True,pady=12)
         body.columnconfigure(0,weight=1);body.columnconfigure(1,weight=3);body.columnconfigure(2,weight=1);body.rowconfigure(0,weight=1)
         left=ttk.Frame(body);left.grid(row=0,column=0,sticky='nsew',padx=(0,8))
@@ -682,7 +702,10 @@ class EditingTools:
             if busy[0]:return
             flush()
             try:
-                result=validate_song(original,{k:v.get() for k,v in variables.items()},sections,order,self.section_key,
+                metadata=update_song_metadata(original.get('metadata',{}),{k:v.get() for k,v in variables.items()})
+                # Title is the application's canonical database key.
+                metadata['Title']=variables['Title'].get()
+                result=validate_song(original,metadata,sections,order,self.section_key,
                                      confirm_duplicates=lambda duplicates:confirm_duplicate_sections(w,duplicates))
                 if result is None:return
                 if row is not None and not any(x is row for x in self.rows):raise ValueError('Ablauf wurde inzwischen geändert.')

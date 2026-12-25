@@ -162,6 +162,34 @@ def normalize_plan_songs(rows):
         if row.get('kind')=='combination':
             normalize_plan_songs([child for k in ('visual','content') if isinstance((child:=row.get(k)),dict)])
 
+# Read SNG aliases without changing the original header keys. In particular
+# SongBeamer's #(c) is copyright, not an unknown extra field.
+SONG_METADATA_ALIASES={
+    'Title':('Title',), 'Author':('Author',),
+    'Composer':('Composer','Music'), 'CCLI':('CCLI','CCLI-Lizenz','CCLI-License'),
+    'Copyright':('Copyright','(c)','©'), 'Publisher':('Publisher','Verlag'),
+    'Categories':('Categories','Category'),
+}
+def song_metadata_value(metadata,key):
+    aliases=SONG_METADATA_ALIASES.get(key,(key,))
+    for alias in aliases:
+        for name,value in metadata.items():
+            if name.casefold()==alias.casefold() and str(value).strip():return value
+    return ''
+
+def update_song_metadata(metadata,values):
+    """Apply edits to original SNG keys, preserving all untouched headers."""
+    result=dict(metadata)
+    for key,value in values.items():
+        if value==song_metadata_value(metadata,key):continue
+        aliases=SONG_METADATA_ALIASES.get(key,(key,))
+        matches=[name for name in metadata if name.casefold() in {a.casefold() for a in aliases}]
+        if matches:
+            for name in matches:result[name]=value
+        elif value or key=='Title':result[key]=value
+    return result
+
+
 def song(data):
     text=decode(data); meta={}
     # The first separator introduces the lyric body; subsequent double
