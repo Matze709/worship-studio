@@ -17,7 +17,7 @@ from combination_tools import combination_parts, combination_slides, migrate_com
 from presentation_import import presentation_pages
 from template_tools import template_pages, template_slides
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
-from display_tools import list_displays, resolve_outputs, resolve_live_outputs, place_display, mac_online_display_ids
+from display_tools import list_displays, resolve_outputs, resolve_live_outputs, live_output_notice, place_display, mac_online_display_ids
 from shortcuts import load_shortcuts, install_shortcuts
 from presenter import GlobalPresenter
 from native_powerpoint import native_slides
@@ -808,6 +808,21 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             size=self.output_format_size(n)
             self.direction_panels[key][1].set_output_size(size)
             self.direction_format_text[key].set(self.output_name(n)+' · '+label(size))
+        App.update_live_output_notice(self)
+
+    def update_live_output_notice(self):
+        banner=vars(self).get('live_offline_banner')
+        if banner is None:return
+        monitor=getattr(self,'live_output_id',None) or self.monitor_output
+        message=live_output_notice(vars(self).get('_display_notice_screens'),
+            self.cfg.get('display_assignments',{}),monitor,vars(self).get('_offline_live_ids',set()))
+        if message:
+            if banner.cget('text')!=message:banner.configure(text=message)
+            if not banner.winfo_manager():
+                # Across the top of the live image, inside its red frame.
+                banner.place(relx=0,rely=0,x=3,y=3,relwidth=1,width=-6)
+            banner.lift()
+        elif banner.winfo_manager():banner.place_forget()
 
     def remember_screen_sizes(self,screens):
         from slide_layout import valid_output_size
@@ -1408,7 +1423,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             if allow_missing:
                 try:screens=list_displays()
                 except ValueError:
+                    self._display_notice_screens=None
                     screens=[]
+                else:self._display_notice_screens=screens
                 return resolve_live_outputs(assignments,active,screens,self.windows)
             return resolve_outputs(assignments,active,list_displays())
         except ValueError as exc:
@@ -1501,14 +1518,18 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.display_watch_job=None
         try:
             tracked=[(n,w,getattr(w,'assigned_screen',None)) for n,(w,_) in list(self.windows.items()) if w.winfo_exists()]
-            # Also track manually positioned fullscreen windows on topology changes.
-            if tracked or any(self.cfg.get('display_assignments',{}).values()):
+            configured=any(self.cfg.get('display_assignments',{}).values())
+            # Also check topology before any output window opens so the
+            # operator knows that the live view is internal-only.
+            if tracked or configured or vars(self).get('live_offline_banner') is not None:
                 try:
                     screens=list_displays()
                     self.remember_screen_sizes(screens)
                     signature=tuple(sorted((s['id'],s['x'],s['y'],s['width'],s['height'],s['primary']) for s in screens))
+                    self._display_notice_screens=screens
                 except Exception:
                     screens=[];signature=None
+                    self._display_notice_screens=None
                 previous=getattr(self,'display_signature',None)
                 self.display_signature=signature
                 by_id={s['id']:s for s in screens}
@@ -1525,8 +1546,10 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                         if unsafe:self.native_display_lost()
                     if unsafe:
                         self.close_output(n);closed.append(self.output_name(n))
-                self.sync_output_visibility()
-                self.refresh_monitor_formats()
+                if tracked or configured:
+                    self.sync_output_visibility()
+                    self.refresh_monitor_formats()
+                else:App.update_live_output_notice(self)
                 if closed:
                     if getattr(self,'native_session',None) is None:
                         self.r.deiconify();self.r.lift()

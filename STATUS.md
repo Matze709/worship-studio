@@ -1,3 +1,8 @@
+## Unveröffentlicht – Roter Bildschirmhinweis im Livebild
+
+- Roter Warnstreifen mit weißer Schrift quer am oberen Rand der internen Live-Ansicht: „Kein externer Bildschirm verbunden“. Sichtbar schon vor der ersten Liveschaltung, unabhängig vom ausgewählten Inhalt, ohne die Folie selbst zu verändern. Auch fehlende einzelne zugeordnete Ausgaben und nach Wiederanschluss noch nicht live gesendete Ausgaben werden unterschieden. Hinweis wird automatisch aktualisiert und bei wieder verfügbarer Ausgabe entfernt; eine erneute Liveschaltung bleibt bewusst erforderlich, falls bislang nur intern gesendet wurde.
+- Warnstreifen ist ein ausschließlich im Bedienfenster platzierter Label-Overlay, nie Bestandteil von Beamer, Stagemonitor, PowerPoint oder Export. Regression: 451 Tests, 410 bestanden, 41 umgebungsbedingt übersprungen; Topologie-, Warntext- und Ein-/Ausblendlogik geprüft. Physische Monitore und native GUI nicht separat getestet. Kein neuer Installer.
+
 ## Unveröffentlicht – Ein-Klick-Liveschaltung ohne angeschlossenen Beamer
 
 - Fehlende zugeordnete Bildschirme blockieren das Liveschalten normaler Folien nicht länger. Die interne Live-Anzeige zeigt den tatsächlichen Folieninhalt mit rotem Rahmen und die Kachel erhält den vorhandenen roten LIVE-Rahmen samt Badge. Angeschlossene Ausgaben funktionieren weiterhin; nicht verbundene Ausgaben öffnen kein Ersatzfenster auf dem Bedienbildschirm und werden als „Nur intern“ gekennzeichnet. Bei weiterhin manuell benutzten Ausgabefenstern bleibt die manuelle Zuordnung erhalten. Native PowerPoint-Wiedergabe bleibt an verfügbare Ausgabefenster gebunden.

@@ -134,6 +134,27 @@ def resolve_live_outputs(assignments,active,screens,existing=()):
     routed.update({n:None for n in missing})
     return routed
 
+def live_output_notice(screens,assignments,monitor,offline=()):
+    """Short operator-only warning, independent of the rendered slide.
+
+    None means display detection failed or has not yet run. An empty list
+    means detection succeeded but found no screens. Don't claim a screen is
+    disconnected just because the OS query failed.
+    """
+    if screens is None:
+        return 'Bildschirmausgabe nicht verfügbar' if offline else ''
+    if not any(not screen['primary'] for screen in screens):
+        return 'Kein externer Bildschirm verbunden'
+    online={screen['id'] for screen in screens}
+    if offline:
+        missing={n for n in offline if assignments.get(n) and assignments[n] not in online}
+        if monitor in missing:return 'Bildschirm nicht verbunden · nur intern'
+        if missing:return 'Weitere Bildschirmausgabe fehlt'
+        return 'Ausgabe noch nicht live · erneut live schalten'
+    if assignments.get(monitor) and assignments[monitor] not in online:
+        return 'Zugeordneter Bildschirm nicht verbunden'
+    return ''
+
 def screen_geometry(screen):
     return f"{screen['width']}x{screen['height']}+{screen['x']}+{screen['y']}"
 

@@ -979,6 +979,17 @@ class StudioFeatures(unittest.TestCase):
                         label=next(w for w in monitor.winfo_children() if isinstance(w,tk.Label) and str(w.cget('textvariable'))==str(variable))
                         self.assertEqual(int(label.grid_info()['row']),grid_row)
                     self.assertEqual(monitor.grid_rowconfigure(1)['weight'],monitor.grid_rowconfigure(4)['weight'])
+                    self.assertIs(a.live_offline_banner.master,a.live_frame)
+                    original=a.live.payload
+                    a._display_notice_screens=[{'id':'laptop','primary':True}]
+                    a.refresh_monitor_formats()
+                    self.assertEqual(a.live_offline_banner.winfo_manager(),'place')
+                    self.assertEqual(a.live_offline_banner.cget('bg'),'#B4233C')
+                    self.assertEqual(a.live_offline_banner.cget('text'),'Kein externer Bildschirm verbunden')
+                    a._display_notice_screens.append({'id':'projector','primary':False})
+                    a.refresh_monitor_formats()
+                    self.assertEqual(a.live_offline_banner.winfo_manager(),'')
+                    self.assertEqual(a.live.payload,original)
 
                     self.assertEqual(a.appearance,'light')
                     self.assertEqual(a.parts.mode,'grid')

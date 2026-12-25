@@ -126,5 +126,27 @@ class OfflineLiveTests(unittest.TestCase):
             canvas.itemconfigure.assert_any_call(10,fill=p['well'],outline=p['edge'],width=1)
             canvas.itemconfigure.assert_called_with(11,fill=p['danger'],outline=p['red'],width=3)
 
+    def test_notice_shows_before_live_and_disappears_on_reconnection(self):
+        # Same watcher used even when no presentation output is open.
+        banner=Mock();banner.winfo_manager.return_value=''
+        a=SimpleNamespace(cfg={},monitor_output='Beamer',windows={},close_pending=False,
+            live_offline_banner=banner,remember_screen_sizes=Mock(),r=Mock(),
+            live=memory_surface())
+        a.watch_displays=lambda:App.watch_displays(a)
+        laptop={'id':'laptop','primary':True,'x':0,'y':0,'width':1440,'height':900}
+        beamer={'id':'projector','primary':False,'x':1440,'y':0,'width':1920,'height':1080}
+        old_payload=a.live.payload
+        with patch('app.list_displays',return_value=[laptop]):
+            App.watch_displays(a)
+        banner.configure.assert_called_once_with(text='Kein externer Bildschirm verbunden')
+        banner.place.assert_called_once_with(relx=0,rely=0,x=3,y=3,relwidth=1,width=-6)
+        banner.lift.assert_called_once()
+        banner.winfo_manager.return_value='place'
+        with patch('app.list_displays',return_value=[laptop,beamer]):
+            App.watch_displays(a)
+        banner.place_forget.assert_called_once()
+        self.assertEqual(old_payload,a.live.payload)
+        self.assertFalse(a.windows)
+
 
 if __name__=='__main__':unittest.main()

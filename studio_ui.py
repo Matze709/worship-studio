@@ -518,6 +518,11 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(monitor,textvariable=self.live_monitor_title,bg=PANEL,fg=INK,font=('TkDefaultFont',18,'bold'),wraplength=240,justify='left').grid(row=3,column=0,sticky='w',pady=(6,10))
         self.live_frame=tk.Frame(monitor,bg=p['edge'],padx=3,pady=3);self.live_frame.grid(row=4,column=0,sticky='nsew')
         self.live=SlideSurface(self.live_frame,preview=True,width=245,height=115);self.live.pack(fill='both',expand=True);self.live.clear()
+        # A separate operator widget: never part of SlideSurface, exported
+        # presentation images, native PowerPoint or physical output windows.
+        self.live_offline_banner=tk.Label(self.live_frame,bg='#B4233C',fg='#FFFFFF',
+            font=('TkDefaultFont',10,'bold'),padx=8,pady=5,justify='center',wraplength=230)
+        self.live_frame.bind('<Configure>',lambda e:self.live_offline_banner.configure(wraplength=max(100,e.width-22)),add='+')
         live_info=tk.Frame(monitor,bg=PANEL);live_info.grid(row=5,column=0,sticky='ew',pady=(7,0))
         self.live_status_label=tk.Label(live_info,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.pack(anchor='w')
         self.live_format_text=tk.StringVar(master=self.r,value='')

@@ -1,5 +1,5 @@
 import unittest
-from display_tools import resolve_outputs, resolve_live_outputs, screen_geometry, display_label
+from display_tools import resolve_outputs, resolve_live_outputs, live_output_notice, screen_geometry, display_label
 
 class DisplayTests(unittest.TestCase):
     def setUp(self):
@@ -38,3 +38,16 @@ class DisplayTests(unittest.TestCase):
             screens=mac_displays()
             self.assertIsInstance(screens,list)
             self.assertTrue(all(s['id'].startswith('mac:') and s['width']>0 for s in screens))
+
+    def test_operator_notice_for_topology_and_pending_output(self):
+        assignments={'Beamer':'projector','Stage':'stage'}
+        connected=[self.main,self.projector]
+        self.assertEqual(live_output_notice(None,assignments,'Beamer'),'')
+        self.assertEqual(live_output_notice([self.main],{},'Beamer'),'Kein externer Bildschirm verbunden')
+        self.assertEqual(live_output_notice([],assignments,'Beamer'),'Kein externer Bildschirm verbunden')
+        self.assertEqual(live_output_notice(connected,assignments,'Beamer'),'')
+        self.assertEqual(live_output_notice(connected,assignments,'Stage'),'Zugeordneter Bildschirm nicht verbunden')
+        self.assertEqual(live_output_notice(connected,assignments,'Beamer',{'Stage'}),'Weitere Bildschirmausgabe fehlt')
+        self.assertEqual(live_output_notice(connected,assignments,'Stage',{'Stage'}),'Bildschirm nicht verbunden · nur intern')
+        self.assertEqual(live_output_notice(connected,assignments,'Beamer',{'Beamer'}),'Ausgabe noch nicht live · erneut live schalten')
+        self.assertEqual(live_output_notice(None,assignments,'Beamer',{'Beamer'}),'Bildschirmausgabe nicht verfügbar')
