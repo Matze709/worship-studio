@@ -1,5 +1,5 @@
 name: Worship Studio Installationspakete
-run-name: "Worship Studio 0.17.42 – macOS Apple Silicon"
+run-name: "Worship Studio 0.17.43 – macOS und Windows"
 on:
   push:
     branches: [release/0.17.16-macos]
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare-release:
-    if: github.event.before == '33128dc258c54e2e80f93f16d60f2a4114efc5ae'
+    if: github.event.before == '8a9c4465b87194683ddb23f7b926520487348f2e'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,13 +22,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.42-preview
+          tag=v0.17.43-preview
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "33128dc258c54e2e80f93f16d60f2a4114efc5ae" or .targetCommitish == "'"$GITHUB_SHA"'")' | grep -qx true
+            gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "8a9c4465b87194683ddb23f7b926520487348f2e" or .targetCommitish == "'"$GITHUB_SHA"'")' | grep -qx true
             gh release edit "$tag" --target "$GITHUB_SHA"
           else
             for attempt in 1 2 3; do
-              if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.42 – macOS Apple Silicon Preview" --notes "Bibelmodule: ausgewählte lokal installierte Übersetzung als UTF-8 Zefania-XML exportieren. Lokale Daten bleiben unverändert, gespeicherte Rechte- und Quellenangaben werden übernommen. Enthält auch die Liedabschnitts-Korrektur aus 0.17.41. macOS Apple Silicon Preview."; then break; fi
+              if gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Worship Studio 0.17.43 – macOS und Windows Preview" --notes "Bibel-Live-Erkennung im mittleren Arbeitsbereich integriert; Erkennung läuft beim Reiterwechsel weiter. Native Mikrofontests stehen aus."; then break; fi
               if [ "$attempt" -eq 3 ]; then exit 1; fi
               sleep 15
             done
@@ -78,7 +78,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :NSCameraUsageDescription string Live-Kamera fuer die Beamerausgabe' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string Lokale Spracherkennung fuer Bibelstellen und Liedtexte' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :NSAppleEventsUsageDescription string PowerPoint-Folien importieren und Bildschirmpräsentationen steuern' "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.42' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.17.43' "$APP/Contents/Info.plist"
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           lipo "$APP/Contents/MacOS/Worship Studio" -verify_arch "$ARCH"
@@ -87,7 +87,7 @@ jobs:
           ln -s /Applications staging/Applications
           cp assets/WorshipStudio.icns staging/.VolumeIcon.icns
           if command -v SetFile >/dev/null 2>&1; then SetFile -a C staging; fi
-          DMG="release/Worship-Studio-0.17.42-macOS-${ARCH}.dmg"
+          DMG="release/Worship-Studio-0.17.43-macOS-${ARCH}.dmg"
           for attempt in 1 2 3; do
             if hdiutil create -volname 'Worship Studio' -srcfolder staging -ov -format UDZO "$DMG"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -103,8 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           retry() { for attempt in 1 2 3 4; do if "$@"; then return 0; fi; if [ "$attempt" -eq 4 ]; then return 1; fi; sleep 15; done; }
-          tag=v0.17.42-preview
-          DMG="release/Worship-Studio-0.17.42-macOS-${ARCH}.dmg"
+          tag=v0.17.43-preview
+          DMG="release/Worship-Studio-0.17.43-macOS-${ARCH}.dmg"
           test -s "$DMG"
           retry gh release view "$tag" --json isDraft,targetCommitish --jq '.isDraft and (.targetCommitish == "${{ github.sha }}")' | grep -qx true
           for attempt in 1 2 3; do
@@ -115,20 +115,85 @@ jobs:
           expected=$(stat -f %z "$DMG")
           actual=$(retry gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$DMG")\") | .size")
           test "$actual" = "$expected"
+  windows:
+    needs: [prepare-release]
+    permissions:
+      contents: write
+    name: Windows (x64)
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -c "import faster_whisper, sounddevice, ctranslate2, onnxruntime; assert 'int8' in ctranslate2.get_supported_compute_types('cpu')"
+      - run: python packaging/prepare_branding.py
+      - name: Syntax und Regressionstests
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          python -m compileall -q .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import faulthandler, unittest; faulthandler.dump_traceback_later(120, repeat=True); unittest.main(module=None, argv=['unittest','discover','-v'])"
+      - name: App und Windows-Setup erstellen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -c "import struct; assert struct.calcsize('P') == 8"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Worship Studio' --icon assets/WorshipStudio.ico --add-data 'assets/logo.png:assets' --add-data 'assets/template-efk-logo.png:assets' --add-data 'assets/template-weekly-logo.png:assets' --add-data 'assets/template-weekly-logo-original.png:assets' --add-data 'assets/template-weekly-font.ttf:assets' --add-data 'assets/template-weekly-font-OFL.txt:assets' --add-data 'assets/template-birthday.png:assets' --add-data 'assets/template-birthday-logo-original.png:assets' --add-data 'assets/template-birthday-cake-original.png:assets' --add-data 'assets/template-birthday-italic.ttf:assets' --add-data 'assets/app-icon.png:assets' --add-data 'assets/mac-app-icon.png:assets' --collect-all keyring --collect-data certifi --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all ffpyplayer --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all av --collect-all tokenizers --collect-all huggingface_hub --hidden-import sounddevice --collect-all _sounddevice_data --collect-all tkinterdnd2 --hidden-import PIL.ImageTk app.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; import struct; b=Path('dist/Worship Studio/Worship Studio.exe').read_bytes(); assert struct.unpack_from('<H',b,struct.unpack_from('<I',b,60)[0]+4)[0]==0x8664"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc 'packaging/windows.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = Get-Item 'release/Worship-Studio-Setup-0.17.43-Windows-x64.exe'
+          if ($setup.Length -lt 1000000) { throw 'Windows-Setup fehlt oder ist unvollständig.' }
+      - name: Windows-Setup in den Release-Entwurf hochladen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.17.43-preview'
+          $setup = Get-Item 'release/Worship-Studio-Setup-0.17.43-Windows-x64.exe'
+          $release = gh release view $tag --json isDraft,targetCommitish | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft -or $release.targetCommitish -ne $env:GITHUB_SHA) { throw 'Falscher Release-Entwurf' }
+          for ($i=1; $i -le 3; $i++) {
+            gh release upload $tag $setup.FullName --clobber
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($i -eq 3) { exit $LASTEXITCODE }
+            Start-Sleep 15
+          }
+          $release = gh release view $tag --json assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $asset = $release.assets | Where-Object name -eq $setup.Name
+          if ($asset.size -ne $setup.Length) { throw 'Windows-Upload unvollständig' }
   publish-preview:
-    needs: [prepare-release, mac]
+    needs: [prepare-release, mac, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Mac-DMG prüfen und veröffentlichen
+      - name: Beide Installer prüfen und veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.17.42-preview
-          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.42-macOS-arm64.dmg"])' | grep -qx true
+          tag=v0.17.43-preview
+          gh release view "$tag" --json isDraft,targetCommitish,assets --jq '.isDraft and (.targetCommitish == "${{ github.sha }}") and (([.assets[] | select(.size > 1000000) | .name] | sort) == ["Worship-Studio-0.17.43-macOS-arm64.dmg","Worship-Studio-Setup-0.17.43-Windows-x64.exe"])' | grep -qx true
           gh release edit "$tag" --draft=false --prerelease
           gh release view "$tag" --json isDraft,url,assets
 
