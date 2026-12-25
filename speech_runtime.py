@@ -25,6 +25,7 @@ TARGET_RATE=16000
 BIBLE_MIN_SECONDS=2.0
 BIBLE_HOP_SECONDS=1.5
 BIBLE_OVERLAP_SECONDS=4.5
+BIBLE_CONTEXT_SECONDS=6.0
 SONG_MIN_SECONDS=2.5
 SONG_HOP_SECONDS=1.5
 SONG_OVERLAP_SECONDS=5.0
@@ -315,11 +316,10 @@ class SpeechSession:
                 transcript=' '.join(' '.join(s.text.split()) for s in segments).strip()
                 if self.stop_event.is_set():break
                 context=transcript
-                if bible_mode and previous_transcript and transcript and end-previous_end<=self.rate*BIBLE_OVERLAP_SECONDS:
-                    from bible_speech import join_reference_context
-                    context=join_reference_context(previous_transcript,transcript)
+                if bible_mode and previous_transcript and transcript and end-previous_end<=self.rate*BIBLE_CONTEXT_SECONDS:
+                    context=self.detector.extend_context(previous_transcript,transcript)
                 references=self.detector.detect(context)
-                previous_transcript=transcript;previous_end=end
+                previous_transcript=context[-240:] if bible_mode else transcript;previous_end=end
                 self._emit('transcript',transcript[-1000:])
                 if song_mode:
                     from song_follow import SongObservation,TimedWord

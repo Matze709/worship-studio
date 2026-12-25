@@ -1,3 +1,10 @@
+## Unveröffentlicht – Bibel-Live-Erkennung: zusammenhängende Referenzen und Sprachvarianten
+
+- Gesprochene Bibelstellen werden auch bei typischen Whisper-Varianten erkannt: getrennte Buchnamen, ähnlich geschriebene Namen, Punkt statt Komma zwischen Ziffern, „im dritten Kapitel“, „im Vers“, „Vers Nummer“ und nummerierte Briefe mit leicht abweichender Schreibweise. Unklare nummerierte Briefe werden weiterhin nicht geraten.
+- Der lokale Erkennungsdienst hält einen kurzen, begrenzten Referenzkontext über aufeinanderfolgende Audioblöcke (max. 6 Sekunden zwischen Blöcken, max. 240 Zeichen) und verbindet passende Buch-, Kapitel-, Vers- und Bereichsfragmente. Unabhängige neue Referenzen haben Vorrang; bei Stille oder größerer Unterbrechung wird der Kontext verworfen.
+- Erkannte, in der ausgewählten Übersetzung nicht verfügbare Referenzen erscheinen im Verlauf als „nicht verfügbar“, ohne einen gültigen ausgewählten Vorschlag zu verdrängen. Keine automatische Liveschaltung.
+- Regression: 454 Tests, 413 bestanden, 41 umgebungsbedingt übersprungen; 24 gezielte Sprachtests, davon 23 bestanden und 1 nativer GUI-Test übersprungen. Simulierte Whisper-Ausgaben über mehrere Audioblöcke geprüft. Physisches Mikrofon, echtes Whisper-Modell und native macOS-/Windows-GUI nicht geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Roter Bildschirmhinweis im Livebild
 
 - Roter Warnstreifen mit weißer Schrift quer am oberen Rand der internen Live-Ansicht: „Kein externer Bildschirm verbunden“. Sichtbar schon vor der ersten Liveschaltung, unabhängig vom ausgewählten Inhalt, ohne die Folie selbst zu verändern. Auch fehlende einzelne zugeordnete Ausgaben und nach Wiederanschluss noch nicht live gesendete Ausgaben werden unterschieden. Hinweis wird automatisch aktualisiert und bei wieder verfügbarer Ausgabe entfernt; eine erneute Liveschaltung bleibt bewusst erforderlich, falls bislang nur intern gesendet wurde.

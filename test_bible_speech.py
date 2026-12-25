@@ -74,6 +74,41 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(join_reference_context('Johannes drei','Vers sechzehn'),'Vers sechzehn')
         self.assertEqual(join_reference_context('Heute ist es schön und warm','und warm, Vers sechzehn'),'und warm, Vers sechzehn')
 
+    def test_whisper_punctuation_and_spoken_citation_cues(self):
+        for text,expected in {
+            'Johann es 3 16':'Johannes 3,16',
+            'Johannis Kapitel 3 im Vers 16':'Johannes 3,16',
+            'Johannes im dritten Kapitel Vers sechzehn':'Johannes 3,16',
+            'Johannes 3.16':'Johannes 3,16',
+            'Johannes Kapitel drei und der Vers sechzehn':'Johannes 3,16',
+            'Johannes 3, Vers Nummer 16':'Johannes 3,16',
+            'Erster Korinterbrief 13,4':'1. Korinther 13,4',
+            'Mathäus Kapitel 5 Vers 3':'Matthäus 5,3',
+        }.items():
+            with self.subTest(text=text):self.assertEqual(self.detect(text),[expected])
+        self.assertEqual(self.detect('Johannes 3. 1. Mose 1,1'),['Johannes 3','1. Mose 1,1'])
+        self.assertEqual(self.detect('Johannes 3, Vers Nummer'),[])
+
+    def test_recent_context_recovers_split_citations_without_guessing_prose(self):
+        for chunks,expected in [
+            (['Johanes','Kapitel drei','Vers sechzehn'],'Johannes 3,16'),
+            (['Johannes Kapitel','3','Vers','16'],'Johannes 3,16'),
+            (['Johannes Kapitel 3 Vers','Vers 16'],'Johannes 3,16'),
+            (['Johannes 3','3 Vers 16'],'Johannes 3,16'),
+            (['Johannes 3','16'],'Johannes 3,16'),
+            (['Johannes','3 16'],'Johannes 3,16'),
+            (['Johannes 3,16 bis','18'],'Johannes 3,16-18'),
+            (['Johannes 3','Römer 8,28'],'Römer 8,28'),
+        ]:
+            with self.subTest(chunks=chunks):
+                context=''
+                for chunk in chunks:context=self.detector.extend_context(context,chunk)
+                self.assertEqual(self.detect(context),[expected])
+        for before,after in [('Markus war gestern','Vers 16'),('Wir sehen Markus','3 Kinder'),
+                             ('Johannes 3,16','Vers 17'),('Johannes 3','3'),('Korinther','Kapitel 13 Vers 4')]:
+            with self.subTest(before=before,after=after):
+                self.assertEqual(self.detect(self.detector.extend_context(before,after)),[])
+
     def test_confirmed_reference_and_safe_routing(self):
         db=sqlite3.connect(':memory:')
         db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
@@ -208,6 +243,29 @@ class AudioTests(unittest.TestCase):
                 self.assertEqual(model.transcribe.call_args.kwargs['vad_parameters']['min_silence_duration_ms'],400)
             finally:session.stop();session.thread.join(3)
         self.assertTrue(closed.is_set());self.assertFalse(session.thread.is_alive())
+
+    def test_live_worker_retains_citation_context_across_three_windows(self):
+        import numpy as np
+        device=AudioDevice(0,'Test mic',0,'Test',2,48000)
+        model=Mock()
+        texts=['Johanes','Kapitel drei','Vers sechzehn']
+        model.transcribe.side_effect=[([SimpleNamespace(text=t)],None) for t in texts]
+        session=SpeechSession('test',device,1,ReferenceDetector(BOOKS),model_factory=lambda path:model)
+        windows=iter([(48000*(i+2),np.ones(96000,dtype=np.float32)*.05) for i in range(3)])
+        def capture():
+            session.rate=48000
+            session.buffer=SimpleNamespace(snapshot=lambda *args,**kw:next(windows,None))
+            session.capture_ready.set()
+        with patch.object(session,'_capture',side_effect=capture):
+            session.start();events=[]
+            try:
+                deadline=time.monotonic()+3
+                while time.monotonic()<deadline:
+                    event=session.events.get(timeout=1);events.append(event)
+                    if event==('reference','Johannes 3,16'):break
+                self.assertIn(('reference','Johannes 3,16'),events)
+                self.assertEqual([v for k,v in events if k=='transcript'],texts)
+            finally:session.stop();session.thread.join(3)
 
     def test_song_runtime_emits_timestamped_observation_from_short_window(self):
         from song_follow import SongTranscriptDetector
@@ -370,11 +428,15 @@ class DialogTests(unittest.TestCase):
             dialog.reference=SimpleNamespace(value='');dialog.reference.get=lambda:dialog.reference.value
             dialog.reference.set=lambda value:setattr(dialog.reference,'value',value)
             dialog.tree=Mock();dialog.history={};dialog.counter=0;dialog.last_seen={};dialog.latest_reference=''
+            dialog.add_reference('Johannes 3,98');self.assertEqual(dialog.reference.get(),'')
+            self.assertIn('Johannes 3,98',dialog.history.values())
             dialog.add_reference('Johannes 3');self.assertEqual(dialog.reference.get(),'Johannes 3')
             dialog.add_reference('Johannes 3,16');self.assertEqual(dialog.latest_reference,'Johannes 3,16');self.assertEqual(dialog.reference.get(),'Johannes 3,16')
             dialog.add_reference('Johannes 3');self.assertEqual(dialog.latest_reference,'Johannes 3,16')
             dialog.add_reference('Johannes 3,99');self.assertEqual(dialog.latest_reference,'Johannes 3,16')
             self.assertIn('nicht verfügbar',dialog.status.set.call_args.args[0])
+            self.assertIn('Johannes 3,99',dialog.history.values())
+            self.assertIn('nicht verfügbar',dialog.tree.insert.call_args.kwargs['values'][0])
             dialog.reference.set('Manuelle Eingabe');dialog.add_reference('Johannes 3,17')
             self.assertEqual(dialog.latest_reference,'Johannes 3,17');self.assertEqual(dialog.reference.get(),'Manuelle Eingabe')
             dialog.app.go.assert_not_called();dialog.app.append.assert_not_called()

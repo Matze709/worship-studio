@@ -385,30 +385,32 @@ class SpeechBibleDialog:
         # verse. Do not let a later clipped chapter replace a precise result.
         if now-self.last_seen.get(reference,-10000)<12:return
         if old_latest and old_latest.startswith(reference+',') and now-self.last_seen.get(old_latest,-10000)<15:return
+        unavailable=None
         try:
             version=self.version.get()
             if version not in installed_versions(self.app.db):raise ValueError('Keine Bibelübersetzung installiert')
             self.app.resolve_bible(confirmed_reference(reference,version))
         except Exception as exc:
-            self.status.set('Bibelstelle erkannt, aber nicht verfügbar: '+reference+' · '+str(exc));return
-        self.latest_reference=reference
+            unavailable='Bibelstelle erkannt, aber nicht verfügbar: '+reference+' · '+str(exc)
+        if unavailable is None:self.latest_reference=reference
         self.last_seen[reference]=now
         # Keep manual edits/older chosen entries intact; follow new suggestions
         # automatically if the operator is still on the last recognized one.
-        follow=not self.reference.get().strip() or self.reference.get()==old_latest
+        follow=unavailable is None and (not self.reference.get().strip() or self.reference.get()==old_latest)
         previous=next((key for key,ref in self.history.items() if ref==reference),None)
         stamp=dt.datetime.now().strftime('%H:%M:%S')
+        label=reference+(' · nicht verfügbar' if unavailable else '')
         if previous is not None:
-            self.tree.item(previous,values=(reference,stamp));self.tree.move(previous,'',0)
+            self.tree.item(previous,values=(label,stamp));self.tree.move(previous,'',0)
         else:
             self.counter+=1;key=str(self.counter);self.history[key]=reference
-            self.tree.insert('',0,iid=key,values=(reference,stamp));previous=key
+            self.tree.insert('',0,iid=key,values=(label,stamp));previous=key
             while len(self.history)>40:
                 old=self.tree.get_children()[-1];removed=self.history.pop(old)
                 self.last_seen.pop(removed,None);self.tree.delete(old)
         if follow:
             self.tree.selection_set(previous);self.reference.set(reference)
-        self.status.set('Erkannt: '+reference+' · hört weiter zu')
+        self.status.set(unavailable or 'Erkannt: '+reference+' · hört weiter zu')
 
     def select_reference(self,event=None):
         selected=self.tree.selection()
