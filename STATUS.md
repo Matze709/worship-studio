@@ -1,3 +1,9 @@
+## Unveröffentlicht – Ein-Klick-Liveschaltung ohne angeschlossenen Beamer
+
+- Fehlende zugeordnete Bildschirme blockieren das Liveschalten normaler Folien nicht länger. Die interne Live-Anzeige zeigt den tatsächlichen Folieninhalt mit rotem Rahmen und die Kachel erhält den vorhandenen roten LIVE-Rahmen samt Badge. Angeschlossene Ausgaben funktionieren weiterhin; nicht verbundene Ausgaben öffnen kein Ersatzfenster auf dem Bedienbildschirm und werden als „Nur intern“ gekennzeichnet. Bei weiterhin manuell benutzten Ausgabefenstern bleibt die manuelle Zuordnung erhalten. Native PowerPoint-Wiedergabe bleibt an verfügbare Ausgabefenster gebunden.
+- „VORBEREITEN“ statt „VORSCHAU“ in der rechten oberen Anzeige; türkis markiert eine nur vorbereitete Kachel. Umschalt + Klick bereitet vor, auch bei aktivierter Ein-Klick-Liveschaltung. Die rote Markierung folgt ausschließlich der erfolgreich übernommenen Live-Folie, nicht der bloßen Auswahl.
+- Regression: 449 Tests, 408 bestanden, 41 umgebungsbedingt übersprungen. Simulierte fehlende/teilweise verbundene Bildschirme, Ein-Klick-Aktion, Vorbereitung, Weiterklicken, schwarze Ausgabe, roter Live-Rahmen und Wechsel der Kachelmarkierung geprüft. Physische Bildschirme und native GUI nicht separat getestet. Kein neuer Installer.
+
 ## Unveröffentlicht – ChurchTools-Import für alle unterstützten Medien
 
 - Event-Anhänge verwenden nun die zentrale Formatliste der Medienbibliothek: MP3/WAV/M4A/AAC/OGG/FLAC, MP4/MOV/WEBM/MKV/AVI/M4V, PNG/JPG/JPEG/BMP/WEBP/GIF, PPT/PPTX/PDF und direkt angehängte SNG-Dateien. Die Audio-/Videodateien werden als Originale dauerhaft mit korrektem Titel in der lokalen Medienbibliothek und als Audio-/Video-Position im Ablauf gespeichert. Der PowerPoint-Modus und der Download ausschließlich nach Bestätigung bleiben unverändert.

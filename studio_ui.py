@@ -540,7 +540,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         ttk.Label(volume,text='Lautstärke').pack(side='left')
         self.media_volume=tk.DoubleVar(master=self.r,value=1.0)
         ttk.Scale(volume,from_=0,to=1,variable=self.media_volume,command=self.set_media_volume).pack(side='left',fill='x',expand=True,padx=4)
-        self.preview_format_text=tk.StringVar(master=self.r,value='VORSCHAU')
+        self.preview_format_text=tk.StringVar(master=self.r,value='VORBEREITEN')
         tk.Label(monitor,textvariable=self.preview_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',13,'bold')).grid(row=0,column=0,sticky='w',pady=(0,8))
         self.preview_frame=tk.Frame(monitor,bg=PANEL,padx=3,pady=3);self.preview_frame.grid(row=1,column=0,sticky='nsew')
         self.preview=SlideSurface(self.preview_frame,preview=True,width=240,height=95);self.preview.pack(fill='both',expand=True);self.preview.clear('Vorschau')
@@ -663,7 +663,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if controller and controller.lyrics and not controller.closed:self.guarded(controller.apply_song)
 
     def update_click_mode_hint(self):
-        self.click_mode_hint.configure(text='Ein Klick sendet sofort live.' if single_click_live_enabled(self.cfg) else 'Ein Klick bereitet vor. Doppelklick sendet live.')
+        self.click_mode_hint.configure(text='Ein Klick sendet live. Umschalt + Klick bereitet vor.' if single_click_live_enabled(self.cfg) else 'Ein Klick bereitet vor. Doppelklick sendet live.')
 
     def choose_single_click_live(self):
         previous=single_click_live_enabled(self.cfg)
@@ -946,7 +946,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                 if name in self.windows and self.windows[name][0].winfo_exists():
                     self.windows[name][1].countdown_slide(s,bg,fg,family,style,image)
             monitor=getattr(self,'live_output_id',self.monitor_output)
-            if monitor in active and monitor in self.windows and self.windows[monitor][0].winfo_exists():
+            if monitor in active:
                 self.live.countdown_slide(s,bg,fg,family,style,image)
             if n>0:self.timer_job=self.r.after(200,tick)
         tick()

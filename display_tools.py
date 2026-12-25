@@ -118,6 +118,22 @@ def resolve_outputs(assignments,active,screens):
         result[name]=by_id[identifier]
     return result
 
+def resolve_live_outputs(assignments,active,screens,existing=()):
+    """None means internal-only, not an unassigned manual window.
+
+    Never move a disconnected output onto the operator's display. When a
+    configured screen is missing and only the operator's display remains,
+    don't open additional unassigned windows either. Ordinary manual
+    output setups and already opened manual windows remain usable.
+    """
+    available={s['id'] for s in screens}
+    missing=[n for n in active if assignments.get(n) and assignments[n] not in available]
+    routed=resolve_outputs(assignments,[n for n in active if n not in missing],screens)
+    if missing and len(screens)<=1:
+        missing.extend(n for n in active if not assignments.get(n) and n not in existing)
+    routed.update({n:None for n in missing})
+    return routed
+
 def screen_geometry(screen):
     return f"{screen['width']}x{screen['height']}+{screen['x']}+{screen['y']}"
 

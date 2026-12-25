@@ -17,7 +17,7 @@ from combination_tools import combination_parts, combination_slides, migrate_com
 from presentation_import import presentation_pages
 from template_tools import template_pages, template_slides
 from song_folder import init_folder_index, scan_folder, library_entries, recover_missing_songs
-from display_tools import list_displays, resolve_outputs, place_display, mac_online_display_ids
+from display_tools import list_displays, resolve_outputs, resolve_live_outputs, place_display, mac_online_display_ids
 from shortcuts import load_shortcuts, install_shortcuts
 from presenter import GlobalPresenter
 from native_powerpoint import native_slides
@@ -801,8 +801,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             known=((16,9),(16,10),(4,3),(5,4),(21,9),(9,16))
             ratio=next((f'{a}:{b}' for a,b in known if abs(w/h-a/b)<.005),None)
             return f'{w} × {h}'+(f' ({ratio})' if ratio else '')
-        self.live_format_text.set(self.output_name(main)+' · '+label(live_size))
-        self.preview_format_text.set('VORSCHAU · '+self.output_name(preview_id)+' · '+label(preview_size))
+        offline=vars(self).get('_offline_live_ids',set())
+        self.live_format_text.set(self.output_name(main)+' · '+label(live_size)+(' · Nur intern (kein Bildschirm)' if main in offline else ''))
+        self.preview_format_text.set('VORBEREITEN · '+self.output_name(preview_id)+' · '+label(preview_size))
         for key,n in self.direction_secondary.items():
             size=self.output_format_size(n)
             self.direction_panels[key][1].set_output_size(size)
@@ -1400,14 +1401,40 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 else:self.preview.clear(('Video' if row['media_type']=='video' else 'Audio')+' · '+row['title']+' (Vorschau stumm)')
             else:self.preview.text_slide(*self.slide_payload(row,h,t,bg,fg,self.monitor_output,sel[0]),rich_runs=row.get('rich_runs'))
         except Exception as e:self.preview.clear('Vorschau nicht verfügbar');self.status.set(str(e))
-    def output_screens(self,active):
+    def output_screens(self,active,*,allow_missing=False):
         assignments=self.cfg.get('display_assignments',{})
-        try:return resolve_outputs(assignments,active,list_displays()) if any(assignments.get(n) for n in active) else {}
+        try:
+            if not any(assignments.get(n) for n in active):return {}
+            if allow_missing:
+                try:screens=list_displays()
+                except ValueError:
+                    screens=[]
+                return resolve_live_outputs(assignments,active,screens,self.windows)
+            return resolve_outputs(assignments,active,list_displays())
         except ValueError as exc:
             message=str(exc)
             for n in active:
                 if message.startswith(n+':'):message=self.output_name(n)+message[len(n):];break
             raise ValueError(message) from exc
+    def prepare_live_output(self,n,screens):
+        if n not in screens or screens[n] is not None:
+            return self.window(n,screens.get(n),checked=True)
+        # An unmapped canvas retains the exact renderer payload for the
+        # internal live monitor, but never opens a new OS window.
+        surfaces=vars(self).setdefault('_offline_surfaces',{})
+        if n not in surfaces:
+            surfaces[n]=SlideSurface(self.r,preview=True)
+        view=surfaces[n]
+        view.set_output_size(self.output_format_size(n))
+        view.set_output_clock(self.output_clock_layout(n));view.cancel_clock()
+        return None,view
+    def remember_live_route(self,active,screens):
+        self._offline_live_ids={n for n in active if n in screens and screens[n] is None}
+    def live_route_status(self,title,active):
+        offline=vars(self).get('_offline_live_ids',set())
+        message='Live: '+title+' · '+', '.join(output_names(active,self.output_profiles))
+        if offline:message+=' · Nur intern: '+', '.join(output_names([n for n in active if n in offline],self.output_profiles))+' (Bildschirm nicht verbunden)'
+        self.status.set(message)
     def remember_manual_output_geometry(self,n,w):
         # Never replace an assigned display or a newly edited setting with a live window position.
         if n not in self.geometry or self.cfg.get('display_assignments',{}).get(n):return
@@ -1464,6 +1491,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def close_all_outputs(self,event=None):
         if not self.stop_native(self.close_all_outputs):return "break"
         for n in list(self.windows):self.close_output(n)
+        if vars(self).get('_offline_live_ids'):
+            self.black()
         if getattr(self,'audio_owner',None) is not None:self.clear_audio()
         self.r.deiconify();self.r.lift()
         self.status.set('Alle Ausgabefenster geschlossen')
@@ -1581,7 +1610,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             entry=self.windows.get(n)
             if entry and entry[0].winfo_exists():
                 yield n,entry[1]
-                if n==self.monitor_output:yield n,self.live
+            if n==self.monitor_output:yield n,self.live
     def paint_combo(self,session):
         if self.combo_session is not session:return
         for n,view in self.combo_views(session):
@@ -1612,13 +1641,17 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             old=self.combo_session
             reuse=old is not None and old['row'] is row
             image=old['image'] if reuse else (self.combo_image(visual) if visual['kind']=='image' else None)
-            for n in active:self.window(n,screens.get(n),checked=True)
+            for n in active:
+                if n not in screens or screens[n] is not None:self.window(n,screens.get(n),checked=True)
         except Exception as e:self.status.set('Kombination nicht verfügbar: '+str(e));return
         if not reuse:
             self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
             session={'row':row,'layout':{k:copy.deepcopy(row[k]) for k in ('layout','ratio','reverse','transparency') if k in row},'content':copy.deepcopy(content),'image':image,'deadline':None}
             self.combo_session=session
         else:session=old
+        App.remember_live_route(self,active,screens)
+        self.refresh_monitor_formats()
+        self.live.set_output_clock(self.output_clock_layout(self.monitor_output) if self.monitor_output in active else None)
         from song_settings import without_next_slide
         session.update(active=list(active),head=head,body=body,bg=bg,fg=fg,settings={n:without_next_slide(self.slide_payload(content,head,body,bg,fg,n,index,**({'apply_background':False} if background_mode(getattr(self,'output_profiles',[]),n)!='standard' else {}))) for n in active})
         if content['kind']=='countdown':
@@ -1633,7 +1666,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if visual['kind']=='camera' and (not reuse or self.cam_stop is None):
             self.start_camera(visual.get('device',0),active,on_frame=lambda im:self.combo_camera_frame(session,im),on_error=lambda message:self.combo_camera_error(session,message))
         if content['kind']=='countdown' and not reuse:self.combo_timer_tick(session)
-        self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
+        App.live_route_status(self,row.get('title',''),active)
     def go_song(self,row,head,body,index,selected,bg,fg):
         active=direction_active_outputs(row,selected)
         if not active:
@@ -1647,14 +1680,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             else:self.status.set('Kein Ausgabebildschirm gewählt')
             return
         try:
-            screens=self.output_screens(active)
+            screens=self.output_screens(active,allow_missing=True)
             specs={n:self.image_direction(row,index,n) for n in active}
             images={}
             # Decode every required image before altering any live output.
             for mode,path in specs.values():
                 if mode in ('image','both','background') and path not in images:
                     images[path]=self.combo_image({'path':path})
-            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            prepared={n:App.prepare_live_output(self,n,screens) for n in active}
         except Exception as e:
             self.status.set('Bildregie / Ausgabe: '+str(e));return
         track=playback_track(row)
@@ -1673,11 +1706,13 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             mode,path=specs[n]
             payload=self.slide_payload(row,head,body,bg,fg,n,index) if mode in ('lyrics','both','background') else None
             self.paint_song_output(v,mode,images.get(path),payload,row.get('rich_runs'))
+        App.remember_live_route(self,active,screens)
         self.song_live_ids=list(active)
         monitors={n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()}
+        monitors.update(prepared)
         self.sync_song_live_monitors(monitors,active)
         self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,index)
-        self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
+        App.live_route_status(self,row.get('title',''),active)
         if track is not None and not keep_audio:self.arm_audio(row,track)
 
     def stop_media(self,keep_audio=False):
@@ -1720,11 +1755,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from media_library import validate_av
         try:
             validate_av(row);factory=player_factory()
-            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            prepared={n:self.window(n,screens.get(n),checked=True) for n in active if n not in screens or screens[n] is not None}
             for w,_ in prepared.values():w.update_idletasks()
         except Exception as exc:self.status.set('Medienausgabe: '+str(exc));return
         self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         self.media_outputs=list(active)
+        App.remember_live_route(self,active,screens)
         from media_library import playback_options
         volume,loop=playback_options(row)
         self.media_volume.set(volume);self.media_loop.set(loop)
@@ -1757,7 +1793,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.media_pause_button.configure(text='Pause');self.media_controls.pack(fill='x',pady=(4,0))
         self.live_name.set(row['title']);self.parts.mark_live(row,index)
         self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
-        self.status.set('Live: '+row['title']+' · '+', '.join(output_names(active,self.output_profiles)))
+        App.live_route_status(self,row['title'],active)
 
     def go(self):
         if self.close_pending:return
@@ -1774,9 +1810,11 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
-        try:screens=self.output_screens(active)
+        try:screens=self.output_screens(active) if row['kind']=='native_presentation' else self.output_screens(active,allow_missing=True)
         except Exception as e:self.status.set(str(e));return
-        if row['kind']=='native_presentation':return self.start_native(row,active,screens)
+        if row['kind']=='native_presentation':
+            self._offline_live_ids=set()
+            return self.start_native(row,active,screens)
         if row['kind']=='media':return self.go_media(row,active,screens,sel[0])
         if row['kind']=='combination':
             self.song_live_ids=[]
@@ -1801,23 +1839,25 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 image=self.combo_image({'path':path})
             except Exception as e:self.status.set('Bild nicht verfügbar: '+str(e));return
         try:
-            prepared={n:self.window(n,screens.get(n),checked=True) for n in active}
+            prepared={n:App.prepare_live_output(self,n,screens) for n in active}
             if timer_style is not None:deadline=self.countdown_deadline(row)
         except Exception as e:
             self.status.set('Ausgabefenster nicht verfügbar: '+str(e));return
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        App.remember_live_route(self,active,screens)
         self.live_output_id=(self.monitor_output if self.monitor_output in active else active[0]) if timer_style is not None else self.monitor_output
         self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
         if timer_style is not None:self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
-        self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in self.windows else None)
+        self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in active else None)
         for n in self.targets:
             if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
                 if n==self.live_output_id and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
-            w,v=prepared[n];w.update_idletasks()
+            w,v=prepared[n]
+            if w is not None:w.update_idletasks()
             payload=self.slide_payload(row,h,t,bg,fg,n,sel[0])
             if timer_style is not None:v.countdown_slide(format_timer(max(0,deadline-time.monotonic())),bg,fg,self.font.get(),timer_style,image)
             elif template_page is not None:v.template_slide(template_page)
@@ -1832,13 +1872,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if row['kind'] in TEXT_KINDS and any(background_mode(self.output_profiles,n)!='standard' for n in self.targets):
             self.song_live_ids=list(active)
             monitors={n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()}
+            monitors.update(prepared)
             self.sync_song_live_monitors(monitors,active)
             self.live_name.set(row.get('title','Live'));self.parts.mark_live(row,sel[0])
         if row['kind']=='camera':self.start_camera(row.get('device',0),active)
         elif row['kind']=='countdown':
             self.live_countdown_row=row
             self.start_timer(int(row['seconds']),active,bg,fg,deadline=deadline,layout=timer_style,image=image)
-        self.status.set('Live: '+row.get('title','')+' · '+', '.join(output_names(active,self.output_profiles)))
+        App.live_route_status(self,row.get('title',''),active)
     def next(self):
         if getattr(self,'native_session',None) is not None:return self.native_submit('next')
         if getattr(self,'native_held_row',None) is not None:return
@@ -1862,6 +1903,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def black(self):
         if not self.stop_native(self.black):return
         self.native_held_row=None
+        self._offline_live_ids=set()
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():
@@ -1927,7 +1969,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     if n in self.windows:
                         w,v=self.windows[n]
                         if w.winfo_exists():v.camera_frame(data)
-                if self.monitor_output in active and self.monitor_output in self.windows and self.windows[self.monitor_output][0].winfo_exists():self.live.camera_frame(data)
+                if self.monitor_output in active:self.live.camera_frame(data)
             if not stop.is_set():
                 self.job=self.r.after(camera_poll_delay((time.monotonic()-began)*1000,kind=='frame'),tick)
         tick()

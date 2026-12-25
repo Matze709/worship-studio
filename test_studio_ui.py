@@ -867,6 +867,9 @@ class StudioFeatures(unittest.TestCase):
         b.app.go.reset_mock();b._at.return_value=None;b._click(e);b._double(e);b.app.go.assert_not_called()
         b._step(1,False);b.app.go.assert_not_called()  # keyboard selection remains preview-only
         b._native_click(e);b._native_double(e);b.app.go.assert_called_once_with()
+        b.app.go.reset_mock();b._at.return_value=1
+        b._click(SimpleNamespace(y=25,state=1));b._native_click(SimpleNamespace(y=25,state=1))
+        b.app.go.assert_not_called()
         b.app.go.reset_mock();b._native_click(SimpleNamespace(y=99));b.app.go.assert_not_called()
         b.app.cfg['single_click_live']=False
         self.assertIsNone(b._native_click(e));b.app.go.assert_not_called()
@@ -880,7 +883,7 @@ class StudioFeatures(unittest.TestCase):
         a.single_click_live.get.return_value=True
         StudioUI.choose_single_click_live(a)
         self.assertIs(a.cfg['single_click_live'],True);a.prefs.assert_called_once_with()
-        a.click_mode_hint.configure.assert_called_with(text='Ein Klick sendet sofort live.')
+        a.click_mode_hint.configure.assert_called_with(text='Ein Klick sendet live. Umschalt + Klick bereitet vor.')
         a.single_click_live.get.return_value=False
         a.prefs.side_effect=OSError('Test')
         with self.assertRaises(OSError):StudioUI.choose_single_click_live(a)

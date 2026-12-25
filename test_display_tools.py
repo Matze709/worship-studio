@@ -1,5 +1,5 @@
 import unittest
-from display_tools import resolve_outputs, screen_geometry, display_label
+from display_tools import resolve_outputs, resolve_live_outputs, screen_geometry, display_label
 
 class DisplayTests(unittest.TestCase):
     def setUp(self):
@@ -18,6 +18,17 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(screen_geometry(self.projector),'1280x720+-1280+-100')
         self.assertIn('Hauptbildschirm',display_label(self.main))
         self.assertIn('1280 × 720',display_label(self.projector))
+    def test_internal_live_when_assigned_screen_is_missing(self):
+        assignments={'Beamer':'projector','Stage':'stage'}
+        self.assertEqual(resolve_live_outputs(assignments,['Beamer','Stage','Zusatz'],[self.main]),
+                         {'Beamer':None,'Stage':None,'Zusatz':None})
+        self.assertEqual(resolve_live_outputs(assignments,['Beamer','Stage'],[self.main,self.projector]),
+                         {'Beamer':self.projector,'Stage':None})
+        self.assertEqual(resolve_live_outputs(assignments,['Beamer','Zusatz'],[self.main],['Zusatz']),
+                         {'Beamer':None})
+        self.assertEqual(resolve_live_outputs({},['Beamer'],[self.main]),{})
+        with self.assertRaises(ValueError):
+            resolve_live_outputs({'Beamer':'projector','Stage':'projector'},['Beamer','Stage'],[self.main,self.projector])
     def test_macos_imports(self):
         import sys
         if sys.platform=='darwin':

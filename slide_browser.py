@@ -240,20 +240,20 @@ class SlideBrowser(tk.Frame):
         for tag in tags:
             if tag.startswith('slide-'):return int(tag[6:])
         return None
-    def _pointer_select(self,i,double=False):
+    def _pointer_select(self,i,double=False,prepare_only=False):
         # Tk calls the single binding on the first press and the double
         # binding on the second. Never send live twice for a double click.
         single=single_click_live_enabled(self.app.cfg)
         if double and single:return False
         if i is None or not self._select(i):return False
-        if double or single:self.app.go()
+        if not prepare_only and (double or single):self.app.go()
         return True
     def _click(self,e):
         self.canvas.focus_set()
-        self._pointer_select(self._at(e))
+        self._pointer_select(self._at(e),prepare_only=bool(getattr(e,'state',0)&1))
         return 'break'
     def _double(self,e):
-        self._pointer_select(self._at(e),double=True)
+        self._pointer_select(self._at(e),double=True,prepare_only=bool(getattr(e,'state',0)&1))
         return 'break'
     def _native_at(self,e):
         if not self.native.size():return None
@@ -267,10 +267,10 @@ class SlideBrowser(tk.Frame):
         i=self._native_at(e)
         if i is not None:
             self.native.activate(i);self.native.selection_anchor(i)
-            self._pointer_select(i)
+            self._pointer_select(i,prepare_only=bool(getattr(e,'state',0)&1))
         return 'break'
     def _native_double(self,e):
-        self._pointer_select(self._native_at(e),double=True)
+        self._pointer_select(self._native_at(e),double=True,prepare_only=bool(getattr(e,'state',0)&1))
         return 'break'
     def _step(self,d,vertical):
         cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,self.directed_count())
