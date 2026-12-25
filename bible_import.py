@@ -118,6 +118,13 @@ def default_version(db,saved):
     saved=resolve_version(db,saved)
     return saved if saved in versions else (versions[0] if versions else '')
 
+def churchtools_default_version(db,saved,current):
+    """The CT preference is independent of the regular Bible selection."""
+    versions=installed_versions(db)
+    saved=resolve_version(db,saved) if isinstance(saved,str) and saved else ''
+    return saved if saved in versions else default_version(db,current)
+
+
 def resolve_version(db,name):
     """Old saved plans continue to work after a local module rename."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_version_aliases'").fetchone():return name

@@ -26,7 +26,7 @@ from output_ownership import OutputOwnership
 from audio_playback_tools import AudioPlaybackTools,is_audio,playback_track
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection, background_mode, apply_output_background, background_direction, TEXT_KINDS
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
-from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
+from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, churchtools_default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
 from settings_store import load_settings,save_settings,SettingsError
@@ -35,7 +35,7 @@ from countdown_layout import countdown_layout, countdown_image
 HOME=Path.home()/'.worship-studio'
 BOOKS='1. Mose|2. Mose|3. Mose|4. Mose|5. Mose|Josua|Richter|Rut|1. Samuel|2. Samuel|1. Könige|2. Könige|1. Chronik|2. Chronik|Esra|Nehemia|Ester|Hiob|Psalm|Sprüche|Prediger|Hohelied|Jesaja|Jeremia|Klagelieder|Hesekiel|Daniel|Hosea|Joel|Amos|Obadja|Jona|Micha|Nahum|Habakuk|Zefanja|Haggai|Sacharja|Maleachi|Matthäus|Markus|Lukas|Johannes|Apostelgeschichte|Römer|1. Korinther|2. Korinther|Galater|Epheser|Philipper|Kolosser|1. Thessalonicher|2. Thessalonicher|1. Timotheus|2. Timotheus|Titus|Philemon|Hebräer|Jakobus|1. Petrus|2. Petrus|1. Johannes|2. Johannes|3. Johannes|Judas|Offenbarung'.split('|')
 ALIASES={x.casefold():i+1 for i,x in enumerate(BOOKS)}
-ALIASES.update({'joh':43,'röm':45,'ps':19,'psalmen':19,'mt':40,'mk':41,'lk':42})
+ALIASES.update({'joh':43,'röm':45,'römerbrief':45,'roemerbrief':45,'ps':19,'psalmen':19,'mt':40,'mk':41,'lk':42})
 THEMES={'Dunkel':['#101820','#ffffff'],'Hell':['#f3eee4','#242424'],'Blau':['#193b62','#ffffff'],'Grün':['#16483e','#ffffff'],'Violett':['#211938','#ffffff'],'Mitternacht':['#0e1223','#f7f5ff'],'Editorial':['#eee8df','#292536'],'Studio':['#122A35','#F7FBFA'],'Küstenlicht':['#E9F1EF','#173A40'],'Sandstein':['#E8DFD2','#382D26']}
 OUTPUTS=('Beamer','Stage','Zusatz')
 def paste(raw):
@@ -327,11 +327,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         threading.Thread(target=work,daemon=True,name='worship-file-drop').start()
         self.r.after(100,lambda:self.guarded(finish))
 
+    def save_churchtools_bible_version(self,name):
+        if name not in installed_versions(self.db):raise ValueError('Bitte eine installierte Bibelübersetzung auswählen.')
+        old=dict(self.cfg)
+        self.cfg['churchtools_bible_version']=name
+        try:self.prefs()
+        except Exception:
+            self.cfg.clear();self.cfg.update(old)
+            raise
+
     def churchtools_settings(self):
         from churchtools_client import ChurchTools
         from download_confirmation import approval_for
         import threading, queue, re
-        w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Login-Token hinterlegen.',(620,420))
+        w=self.dialog_window('ChurchTools-Verbindung','Verbindung und Import-Standard festlegen.',(660,565))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         from churchtools_connection import load_connection,save_connection
         saved_url=self.cfg.get('churchtools_url','')
@@ -340,6 +349,21 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         except Exception:storage_error=True
         url=tk.StringVar(master=w,value=(getattr(self,'churchtools_url','') or saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
         token=tk.StringVar(master=w,value=(getattr(self,'churchtools_token','') or saved_token))
+        ttk.Label(f,text='BIBELSTELLEN-IMPORT',style='DialogSection.TLabel').pack(anchor='w')
+        versions=installed_versions(self.db)
+        translation=tk.StringVar(master=w,value=churchtools_default_version(self.db,self.cfg.get('churchtools_bible_version'),self.version.get()))
+        translation_row=ttk.Frame(f);translation_row.pack(fill='x',pady=(5,3))
+        ttk.Label(translation_row,text='Standardübersetzung').pack(side='left',padx=(0,8))
+        translation_box=ttk.Combobox(translation_row,textvariable=translation,values=versions,state='readonly' if versions else 'disabled')
+        translation_box.pack(side='left',fill='x',expand=True)
+        def save_translation_preference():
+            try:
+                self.save_churchtools_bible_version(translation.get())
+                info.set('Standardübersetzung für ChurchTools gespeichert.')
+            except Exception as exc:info.set('Standardübersetzung konnte nicht gespeichert werden: '+str(exc))
+        ttk.Button(translation_row,text='Speichern',command=save_translation_preference,state='normal' if versions else 'disabled').pack(side='left',padx=(8,0))
+        ttk.Label(f,text='Nur ohne Übersetzungsangabe in ChurchTools. Eine dort genannte Übersetzung bleibt erhalten.' if versions else 'Bitte zuerst unter Einstellungen → Bibelmodule eine Übersetzung installieren.',wraplength=570,style='DialogMuted.TLabel').pack(anchor='w',pady=(0,10))
+        ttk.Separator(f).pack(fill='x',pady=(0,10))
         ttk.Label(f,text='Gemeinde').pack(anchor='w')
         address=ttk.Frame(f);address.pack(fill='x')
         ttk.Label(address,text='https://').pack(side='left')
@@ -389,7 +413,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from tkinter import font as tkfont
         import threading, queue, copy
         from urllib.error import HTTPError
-        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,780))
+        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,840))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         info=tk.StringVar(master=w,value='Verbindung wird hergestellt …')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
@@ -397,7 +421,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         bar=ttk.Frame(f);bar.pack(fill='x',pady=(4,8))
         ttk.Label(bar,text='Veranstaltungen suchen').pack(side='left',padx=(0,12))
         ttk.Entry(bar,textvariable=search).pack(side='left',fill='x',expand=True)
-        table=ttk.Frame(f);table.pack(fill='x')
+        table=ttk.Frame(f);table.pack(fill='both',expand=True)
         style=ttk.Style(w)
         bg=style.lookup('Treeview','fieldbackground') or '#f1f4f5'
         ink=style.lookup('Treeview','foreground') or '#172d38'
@@ -543,10 +567,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             if busy or selected is None or client is None:return
             event=events[selected]
             with_files=include_files.get();with_sermon=include_sermon.get()
+            import_translation=translation.get()
+            if import_translation and import_translation not in installed_versions(self.db):
+                info.set('Bitte eine installierte Standardübersetzung wählen.');return
             def loaded(data):
                 sermon_warnings=[]
                 if with_sermon and data.get('_sermon_warning'):sermon_warnings.append(data['_sermon_warning'])
-                rows=agenda_rows(data,book_aliases=ALIASES if with_sermon else None,versions=installed_versions(self.db),sermon_warnings=sermon_warnings)
+                rows=agenda_rows(data,book_aliases=ALIASES,versions=installed_versions(self.db),sermon_warnings=sermon_warnings,
+                                 default_translation=import_translation,include_sermon=with_sermon)
                 for row in rows:
                     if row.get('churchtools_origin'):row['churchtools_origin']['base']=client.base
                 for row in rows:
@@ -612,6 +640,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             background(lambda:client.agenda_with_sermon(event['id'],event.get('name'),preview=True) if with_sermon else client.agenda_preview(event['id']),loaded,missing_agenda=True)
         include_sermon=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,0))
+        versions=installed_versions(self.db)
+        translation=tk.StringVar(master=w,value=churchtools_default_version(self.db,self.cfg.get('churchtools_bible_version'),self.version.get()))
+        translation_row=ttk.Frame(f);translation_row.pack(fill='x',pady=(7,0))
+        ttk.Label(translation_row,text='Standardübersetzung (nur ohne Angabe)').pack(side='left',padx=(0,10))
+        ttk.Combobox(translation_row,textvariable=translation,values=versions,state='readonly' if versions else 'disabled').pack(side='left',fill='x',expand=True)
+        if not versions:ttk.Label(f,text='Keine Bibelübersetzung installiert.',style='DialogMuted.TLabel').pack(anchor='w')
         include_files=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Event-Anhänge mit importieren (am Ende des Ablaufs)',variable=include_files).pack(anchor='w',pady=(12,0))
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))

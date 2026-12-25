@@ -71,6 +71,13 @@ class AgendaInfoTests(unittest.TestCase):
             root.geometry('1000x800');root.update()
             owner=DialogTools();owner.r=root;owner.ui_palette=palette('light')
             owner.churchtools_url='https://example.church.tools';owner.churchtools_token='test'
+            import sqlite3
+            owner.db=sqlite3.connect(':memory:')
+            self.addCleanup(owner.db.close)
+            owner.db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            owner.db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[(v,43,3,16,v) for v in ('Schlachter 2000','Luther 1912')])
+            owner.cfg={'churchtools_bible_version':'Schlachter 2000'}
+            owner.version=tk.StringVar(master=root,value='Luther 1912')
             owner.guarded=lambda fn:fn()
             client=Mock()
             client.events.return_value=[{'id':1,'name':'Gottesdienst','startDate':'2026-12-27T09:00:00Z'},
@@ -84,6 +91,12 @@ class AgendaInfoTests(unittest.TestCase):
                     for child in w.winfo_children():
                         yield child
                         yield from descendants(child)
+                from tkinter import ttk
+                selector=next(w for w in descendants(dialog) if isinstance(w,ttk.Combobox))
+                self.assertEqual(selector.get(),'Schlachter 2000')
+                self.assertEqual(set(selector['values']),{'Schlachter 2000','Luther 1912'})
+                selector.set('Luther 1912')
+                self.assertEqual(owner.cfg['churchtools_bible_version'],'Schlachter 2000')
                 canvas=next(w for w in descendants(dialog) if isinstance(w,tk.Canvas))
                 def labels():
                     return [(canvas.itemcget(i,'text'),canvas.coords(i)[1])

@@ -17,6 +17,7 @@ class SettingsPersistenceTests(unittest.TestCase):
             home=Path(d)/'.worship-studio';home.mkdir()
             path=home/'settings.json'
             old={'churchtools_url':'https://example.church.tools/api','appearance':'dark','song_folder':'/songs',
+                 'churchtools_bible_version':'Schlachter 2000',
                  'song_settings':{'outputs':{'Stage':{'section':'off','size':62}}},
                  'display_assignments':{'Stage':'win:example'},
                  'output_layouts':{'Stage':{'enabled':True}},
@@ -48,6 +49,33 @@ class SettingsPersistenceTests(unittest.TestCase):
                 self.assertEqual(load_settings(path)[0]['future_setting'],old['future_setting'])
             for name in ('library.sqlite','autosave.json','churchtools-connection.json'):
                 self.assertEqual((home/name).read_bytes(),b'unchanged user data')
+
+    def test_churchtools_default_is_independent_and_survives_module_rename(self):
+        import sqlite3
+        from app import App
+        from bible_import import churchtools_default_version,rename_translation,delete_translation
+        db=sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+        db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[(v,43,3,16,v) for v in ('Schlachter 2000','Luther 1912')])
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                path=Path(d)/'settings.json'
+                app=SimpleNamespace(db=db,cfg={'version':'Luther 1912'})
+                app.prefs=lambda:save_settings(path,app.cfg)
+                self.assertEqual(churchtools_default_version(db,None,'Luther 1912'),'Luther 1912')
+                App.save_churchtools_bible_version(app,'Schlachter 2000')
+                settings=load_settings(path)[0]
+                self.assertEqual(settings['version'],'Luther 1912')
+                self.assertEqual(churchtools_default_version(db,settings['churchtools_bible_version'],'Luther 1912'),'Schlachter 2000')
+                with self.assertRaises(ValueError):App.save_churchtools_bible_version(app,'Unbekannt')
+                rename_translation(db,'Schlachter 2000','Schlachter')
+                self.assertEqual(churchtools_default_version(db,settings['churchtools_bible_version'],'Luther 1912'),'Schlachter')
+                delete_translation(db,'Schlachter')
+                self.assertEqual(churchtools_default_version(db,settings['churchtools_bible_version'],'Luther 1912'),'Luther 1912')
+                app.prefs=Mock(side_effect=OSError('Test'))
+                with self.assertRaises(OSError):App.save_churchtools_bible_version(app,'Luther 1912')
+                self.assertEqual(app.cfg['churchtools_bible_version'],'Schlachter 2000')
+        finally:db.close()
 
     def test_recover_corrupt_settings_and_keep_original(self):
         with tempfile.TemporaryDirectory() as d:

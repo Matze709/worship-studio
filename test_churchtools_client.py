@@ -256,6 +256,55 @@ class ChurchToolsTests(unittest.TestCase):
         self.assertEqual(rows[1]['reference'],'Lukas 1,13 (Schlachter 2000)')
         self.assertEqual(len(agenda_rows(agenda)),1)
 
+    def test_import_default_is_only_applied_to_unqualified_references(self):
+        from app import ALIASES
+        from churchtools_client import sermon_references,reference_with_import_default
+        versions=['Schlachter 2000','Luther 1912']
+        default='Luther 1912'
+        refs,warnings=sermon_references(
+            'Johannes 14,27\nLukas 2:10-14 (SCH2000)\nRömerbrief 1:18-20\nAus Schlachter 2000\n'
+            'Offenbarung 6:16-17\nRömerbrief 3:23 (Unbekannt)\nJohannes 3:16-17\n1. Johannes 1:8-9',
+            ALIASES,versions,default_translation=default)
+        self.assertEqual(refs,['Johannes 14,27 (Schlachter 2000)','Lukas 2:10-14 (Schlachter 2000)',
+            'Römerbrief 1:18-20 (Schlachter 2000)','Offenbarung 6:16-17 (Luther 1912)',
+            'Römerbrief 3:23 (Unbekannt)','Johannes 3:16-17 (Luther 1912)','1. Johannes 1:8-9 (Luther 1912)'])
+        self.assertIn('Bibelübersetzung nicht installiert: Unbekannt',warnings)
+        for note in ['Johannes 3,16 SCH2000','Johannes 3,16 Aus Schlachter 2000']:
+            refs,warnings=sermon_references(note,ALIASES,versions,default_translation=default)
+            self.assertEqual(refs,['Johannes 3,16 (Schlachter 2000)'])
+            self.assertFalse(warnings)
+        for note in ['Johannes 3,16 (Unbekannt)','Johannes 3,16\nAus Unbekannt','Johannes 3,16 Aus Unbekannt']:
+            refs,warnings=sermon_references(note,ALIASES,versions,default_translation=default)
+            self.assertEqual(refs,['Johannes 3,16 (Unbekannt)'])
+            self.assertTrue(warnings)
+        self.assertEqual(reference_with_import_default('Johannes 3,16 Unbekannt 2000',default),'Johannes 3,16 Unbekannt 2000')
+        self.assertEqual(reference_with_import_default('Johannes 3,16',''),'Johannes 3,16')
+        self.assertEqual(reference_with_import_default('1. Johannes 1:8-9; Lukas 2,10 (Schlachter 2000)',default),
+                         '1. Johannes 1:8-9 (Luther 1912); Lukas 2,10 (Schlachter 2000)')
+
+    def test_ct_agenda_uses_selected_version_and_pins_it_for_later(self):
+        from app import ALIASES,bible
+        import sqlite3
+        versions=['Schlachter 2000','Luther 1912']
+        agenda={'_sermon_group_ids':['7'],'items':[
+            {'type':'text','title':'Einleitung','serviceGroupNotes':[{'serviceGroupId':7,'note':'Johannes 14,27'}]},
+            {'type':'text','title':'Predigt','serviceGroupNotes':[{'serviceGroupId':7,'note':'Lukas 2:10-14\nRömerbrief 1:18-20\nOffenbarung 6:16-17\nRömerbrief 3:23\nJohannes 3:16-17\n1. Johannes 1:8-9'}]},
+            {'type':'text','title':'Bibel: Johannes 3,16 (SCH2000)'},
+            {'type':'text','title':'Bibel: Johannes 3,16'}]}
+        rows=agenda_rows(agenda,book_aliases=ALIASES,versions=versions,default_translation='Luther 1912')
+        refs=[r['reference'] for r in rows if r['kind']=='bible_reference']
+        self.assertEqual(len(refs),9)
+        self.assertTrue(all(r.endswith('(Luther 1912)') for r in refs[:7]))
+        self.assertEqual(refs[-2:],['Johannes 3,16 (Schlachter 2000)','Johannes 3,16 (Luther 1912)'])
+        self.assertEqual(len(agenda_rows(agenda,book_aliases=ALIASES,versions=versions,default_translation='Luther 1912',include_sermon=False)),4)
+        db=sqlite3.connect(':memory:')
+        try:
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[(v,43,3,16,v) for v in versions])
+            self.assertEqual(bible(db,refs[-1],'Schlachter 2000')[0][1],'16  Luther 1912')
+            self.assertEqual(bible(db,refs[-2],'Luther 1912')[0][1],'16  Schlachter 2000')
+        finally:db.close()
+
     def test_sermon_group_resolution(self):
         from unittest.mock import patch
         client=ChurchTools('https://example.church.tools','token')

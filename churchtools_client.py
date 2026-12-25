@@ -489,7 +489,7 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
         return extra,warnings+attachment_warnings
 
 
-def sermon_references(note,book_aliases,versions):
+def sermon_references(note,book_aliases,versions,*,default_translation=""):
     """Parse explicit scripture lines only; never turn sermon prose into slides."""
     import re
     from html.parser import HTMLParser
@@ -514,12 +514,27 @@ def sermon_references(note,book_aliases,versions):
             if version:result.extend(ref+' ('+version+')' if not ref.endswith(')') else ref for ref in pending)
             else:
                 warnings.append('Bibelübersetzung nicht installiert: '+raw)
-                result.extend(ref+' ('+raw+')' if not ref.endswith(')') and not any(ch in raw for ch in '();') else ref for ref in pending)
+                # Do not silently substitute the default for an explicit but
+                # unavailable (or syntactically invalid) translation.
+                if any(ch in raw for ch in '();'):
+                    result.extend(ref for ref in pending if ref.endswith(')'))
+                else:result.extend(ref+' ('+raw+')' if not ref.endswith(')') else ref for ref in pending)
             pending=[];continue
         refs=[]
         for part in line.split(';'):
             part=re.sub(r'^Bibel:\s*','',part.strip(),flags=re.I)
-            m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^()]+)\))?',part)
+            base=r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?'
+            m=re.fullmatch(base+r'(?:\s*\(([^()]+)\))?',part)
+            if not m or m[1].casefold() not in book_aliases:
+                inline=re.fullmatch(base+r'\s+(?:Aus\s+)?([^();]+)',part,re.I)
+                if inline and inline[1].casefold() in book_aliases:
+                    suffix=inline[5].strip()
+                    # A trailing known version or explicitly introduced "Aus"
+                    # is a version, not sermon prose.
+                    if key(suffix) in version_map or re.search(r'\sAus\s',part,re.I) or key(suffix) in ('sch2000','schlachter2000','lut1912','lut2017','elb1905','elb2006','ngü','hfa','neü'):
+                        part=part[:inline.start(5)].rstrip()
+                        part=re.sub(r'\s+Aus$','',part,flags=re.I)+' ('+suffix+')'
+                        m=re.fullmatch(base+r'\s*\(([^()]+)\)',part)
             if not m or m[1].casefold() not in book_aliases or (m[4] and int(m[4])<int(m[3])):
                 refs=[];break
             explicit=m[5]
@@ -533,9 +548,19 @@ def sermon_references(note,book_aliases,versions):
         else:
             result.extend(pending);pending=[]
     result.extend(pending)
+    result=[reference_with_import_default(ref,default_translation) for ref in result]
     return list(dict.fromkeys(result)),list(dict.fromkeys(warnings))
 
-def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),sermon_warnings=None):
+
+def reference_with_import_default(reference,translation):
+    """Pin only references with no explicit version to the chosen CT default."""
+    import re
+    if not translation or any(c in translation for c in '();'):return reference
+    plain=r'(?:[1-5]\.?\s*)?[^\W\d_]+(?:[ .-]+[^\W\d_]+)*\s+\d+(?:[,:]\s*\d+(?:\s*[-–]\s*\d+)?)?'
+    return '; '.join(part+' ('+translation+')' if re.fullmatch(plain,part) else part
+                     for part in (raw.strip() for raw in reference.split(';')))
+
+def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),sermon_warnings=None,default_translation="",include_sermon=True):
     rows=[]
     sermon_ids=set(agenda.get('_sermon_group_ids',[]))
     for item in agenda['items']:
@@ -554,17 +579,20 @@ def agenda_rows(agenda,lookup=lambda title:None,*,book_aliases=None,versions=(),
             if sid:row['churchtools_origin']={'song_id':sid,'arrangement_id':aid}
             if not parsed:row['warning']='Lied aus ChurchTools noch nicht zugeordnet'
         elif title.casefold().startswith('bibel:'):
-            row={'kind':'bible_reference','title':title,'reference':title.split(':',1)[1].strip()}
+            ref=title.split(':',1)[1].strip()
+            parsed,warnings=sermon_references(ref,book_aliases,versions,default_translation=default_translation) if book_aliases is not None else ([],[])
+            if sermon_warnings is not None:sermon_warnings.extend(warnings)
+            row={'kind':'bible_reference','title':title,'reference':'; '.join(parsed) if parsed else reference_with_import_default(ref,default_translation)}
         else:
             row={'kind':'heading','title':title,'project':False,'outputs':['Beamer'],'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56}
         if row.get('kind') == 'heading':
             row['churchtools_section'] = kind == 'header'
         rows.append(row)
-        if book_aliases is None:continue
+        if book_aliases is None or not include_sermon:continue
         seen={row['reference'].casefold()} if row.get('kind')=='bible_reference' else set()
         for note in item.get('serviceGroupNotes') or []:
             if not isinstance(note,dict) or str(note.get('serviceGroupId')) not in sermon_ids or not isinstance(note.get('note'),str):continue
-            refs,warnings=sermon_references(note['note'],book_aliases,versions)
+            refs,warnings=sermon_references(note['note'],book_aliases,versions,default_translation=default_translation)
             if sermon_warnings is not None:sermon_warnings.extend(warnings)
             for ref in refs:
                 if ref.casefold() not in seen:

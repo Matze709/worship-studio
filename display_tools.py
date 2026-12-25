@@ -394,7 +394,7 @@ class DisplayTools:
                 ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
                 ('▤','Bibel-Live-Erkennung','Gesprochene Bibelstellen direkt im Arbeitsbereich erkennen und vorschlagen.',lambda:(w.destroy(),self.speech_bible_dialog()))]),
             ('Verbindungen',[
-                ('↔','ChurchTools','Gemeinde verbinden und Login-Token sicher speichern.',self.churchtools_settings)]),
+                ('↔','ChurchTools','Gemeinde verbinden, Login-Token und Bibelübersetzung für den Import festlegen.',self.churchtools_settings)]),
             ('Lizenz & Info',[
                 ('✓','Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
                 ('ⓘ','Über Worship Studio','Versionsinformationen anzeigen.',self.about)])]

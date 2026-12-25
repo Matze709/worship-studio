@@ -1,3 +1,10 @@
+## Unveröffentlicht – Eigene Standardübersetzung für ChurchTools-Importe
+
+- Einstellungen → ChurchTools: Standardübersetzung aus installierten Bibelmodulen wählen und unabhängig von der Verbindung dauerhaft speichern. Ohne CT-Vorgabe (oder nach Entfernung des Moduls) wird die vorhandene allgemeine Standardbibel als Auswahl vorgegeben. Umbenannte Module werden über ihre Versionsaliasse aufgelöst.
+- ChurchTools-Import: Dropdown mit der gespeicherten CT-Vorgabe; eine abweichende Auswahl gilt nur für den aktuellen Import. Die Übersetzung wird ausschließlich an Referenzen ohne explizite Übersetzung angehängt und im importierten Ablauf fest gespeichert. Angaben mit „Aus …“, in Klammern und bekannte Inline-Bezeichnungen behalten Vorrang; fehlende ausdrücklich genannte Module werden nicht durch die Standardbibel ersetzt.
+- Die Schreibweise „Römerbrief“ wird unterstützt. Alle sieben Referenzen aus dem gemeldeten Ablauf wurden in einem simulierten Datensatz der Predigt-Dienstgruppe übernommen; Zugriff auf die echte CT-Dienstgruppe wurde nicht geprüft.
+- Regression: 457 Tests, 416 bestanden, 41 umgebungsbedingt übersprungen (einschließlich nativer GUI-Darstellung). Auswahl, Persistenz, Umbenennen/Löschen, Übersetzungsvorrang und lokale Versauflösung geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Bibel-Live-Erkennung: zusammenhängende Referenzen und Sprachvarianten
 
 - Gesprochene Bibelstellen werden auch bei typischen Whisper-Varianten erkannt: getrennte Buchnamen, ähnlich geschriebene Namen, Punkt statt Komma zwischen Ziffern, „im dritten Kapitel“, „im Vers“, „Vers Nummer“ und nummerierte Briefe mit leicht abweichender Schreibweise. Unklare nummerierte Briefe werden weiterhin nicht geraten.
