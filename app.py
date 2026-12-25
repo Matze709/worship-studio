@@ -774,6 +774,46 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.cfg['next_slide_layout']=next_slide_layout(raw)
         self.prefs();self.parts.schedule();self.preview_slide()
         self.status.set('Nächste Liedfolie gespeichert · Live-Ausgabe unverändert')
+    def save_bible_font_sizes(self,minimum,maximum):
+        from slide_layout import validate_bible_font_sizes
+        limits=validate_bible_font_sizes(minimum,maximum)
+        old=self.cfg.get('bible_font_sizes')
+        self.cfg['bible_font_sizes']=limits
+        try:self.prefs()
+        except Exception:
+            if old is None:self.cfg.pop('bible_font_sizes',None)
+            else:self.cfg['bible_font_sizes']=old
+            raise
+        i=self.idx()
+        if i is not None:
+            row=self.rows[i]
+            if row.get('kind')=='bible_reference' or (row.get('kind')=='combination' and row.get('content',{}).get('kind')=='bible_reference'):
+                self.select()
+        self.status.set('Bibel-Schriftgrößen gespeichert · Live-Ausgabe unverändert')
+
+    def bible_font_settings(self):
+        from slide_layout import bible_font_sizes,validate_bible_font_sizes,BIBLE_FONT_SIZES
+        w=self.dialog_window('Bibel-Darstellung','Schriftgrößen für Bibelverse auf allen Ausgaben festlegen.',(640,450))
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        limits=bible_font_sizes(self.cfg.get('bible_font_sizes'),self.size.get())
+        minimum=tk.StringVar(master=w,value=str(limits['min']));maximum=tk.StringVar(master=w,value=str(limits['max']))
+        for label,var in (('Minimale Schriftgröße (px)',minimum),('Maximale Schriftgröße (px)',maximum)):
+            line=ttk.Frame(f);line.pack(fill='x',pady=6)
+            ttk.Label(line,text=label).pack(side='left')
+            ttk.Combobox(line,textvariable=var,values=BIBLE_FONT_SIZES,width=12).pack(side='right')
+        ttk.Label(f,text='Kurze Verse werden höchstens in der Maximalgröße dargestellt. Lange Verse werden bis zur Mindestgröße verkleinert und bei Bedarf auf mehrere Folien verteilt. Die Größen beziehen sich auf das Format 960 × 540; auf größeren Ausgaben werden sie proportional skaliert.',wraplength=580,style='DialogMuted.TLabel',justify='left').pack(anchor='w',pady=(8,12))
+        sample=SlideSurface(f,height=135);sample.pack(fill='both',expand=True)
+        def preview(*args):
+            try:values=validate_bible_font_sizes(minimum.get(),maximum.get())
+            except ValueError:return
+            sample.text_slide('Bibeltext · Beispiel','Ein kurzer Beispielvers.',self.bg.get(),self.fg.get(),self.font.get(),values['max'],'bible_reference',{'bible_font_sizes':values})
+        minimum.trace_add('write',preview);maximum.trace_add('write',preview);preview()
+        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
+        def save():
+            self.save_bible_font_sizes(minimum.get(),maximum.get());w.destroy()
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
+
     def song_settings_dialog(self,row=None,parent=None,tab='style'):
         from song_settings_dialog import open_song_settings_dialog
         open_song_settings_dialog(self,row,parent,tab)
@@ -981,6 +1021,13 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 self.slides=[('Video' if row['media_type']=='video' else 'Audio',row['title'])]
             elif row['kind']=='note':self.slides=[('',row.get('body',row['title']))]
             else:self.slides=[('',row['title'])]
+            if row['kind']=='bible_reference' or (row['kind']=='combination' and row.get('content',{}).get('kind')=='bible_reference'):
+                from slide_layout import paginate_bible_slides,bible_font_sizes
+                width,height=960,540
+                if row['kind']=='combination':
+                    from combination_tools import regions
+                    _,(_,_,width,height),_=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),0,0,width,height)
+                self.slides=paginate_bible_slides(self.r,self.slides,self.font.get(),bible_font_sizes(self.cfg.get('bible_font_sizes'),self.size.get()),width,height)
             for j,(h,t) in enumerate(self.slides):
                 self.parts.insert('end',f'{j+1:02d}  '+(h+' · ' if h else '')+t.replace('\n',' ')[:100])
             self.slide_count.set(f'{len(self.slides)} Folien')
@@ -1259,7 +1306,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                                 self.override.get(),self.font.get(),self.slide_size(row))
         else:
             show=slide_heading(row['kind'],self.override.get(),default)
-            payload=(head if show else '',body,bg,fg,self.font.get(),self.slide_size(row),row['kind'],'')
+            size=self.slide_size(row);footer=''
+            if row['kind']=='bible_reference':
+                from slide_layout import bible_font_sizes
+                limits=bible_font_sizes(self.cfg.get('bible_font_sizes'),size)
+                size=limits['max'];footer={'bible_font_sizes':limits}
+            payload=(head if show else '',body,bg,fg,self.font.get(),size,row['kind'],footer)
         mode=background_mode(getattr(self,'output_profiles',[]),output) if apply_background else 'standard'
         return apply_output_background(payload,mode)
     def refresh_countdown_preview(self):

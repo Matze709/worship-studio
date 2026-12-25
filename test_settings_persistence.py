@@ -17,7 +17,7 @@ class SettingsPersistenceTests(unittest.TestCase):
             home=Path(d)/'.worship-studio';home.mkdir()
             path=home/'settings.json'
             old={'churchtools_url':'https://example.church.tools/api','appearance':'dark','song_folder':'/songs',
-                 'churchtools_bible_version':'Schlachter 2000',
+                 'churchtools_bible_version':'Schlachter 2000','bible_font_sizes':{'min':24,'max':40},
                  'song_settings':{'outputs':{'Stage':{'section':'off','size':62}}},
                  'display_assignments':{'Stage':'win:example'},
                  'output_layouts':{'Stage':{'enabled':True}},

@@ -8,6 +8,26 @@ from importer import normalize_text
 DESIGN_WIDTH=960
 DESIGN_HEIGHT=540
 
+BIBLE_FONT_SIZES=(12,14,16,18,20,22,24,26,28,30,32,36,40,44,48,54,60,66,72,80,90,96,108,120)
+
+def validate_bible_font_sizes(minimum,maximum):
+    values=[]
+    for value in (minimum,maximum):
+        if not re.fullmatch(r'[0-9]{1,3}',str(value).strip()) or not 12<=int(value)<=120:
+            raise ValueError('Bitte Schriftgrößen von 12 bis 120 px eingeben.')
+        values.append(int(value))
+    if values[0]>values[1]:raise ValueError('Die Mindestgröße darf nicht größer als die Maximalgröße sein.')
+    return {'min':values[0],'max':values[1]}
+
+def bible_font_sizes(raw,legacy_max=48):
+    if isinstance(raw,dict):
+        try:return validate_bible_font_sizes(raw.get('min'),raw.get('max'))
+        except (ValueError,TypeError):pass
+    try:maximum=max(12,min(40,int(legacy_max)))
+    except (ValueError,TypeError,OverflowError):maximum=40
+    return {'min':min(24,maximum),'max':maximum}
+
+
 def valid_output_size(value):
     """Accept persisted or measured viewport dimensions, never invalid ratios."""
     if not isinstance(value,(tuple,list)) or len(value)!=2:return None
@@ -68,24 +88,25 @@ def wrap_lines(text,font,width):
         lines.append(line)
     return lines
 
-def fit_body(canvas,body,family,size,width,height,weight='normal',spacing=1.0,shrink=True):
+def fit_body(canvas,body,family,size,width,height,weight='normal',spacing=1.0,shrink=True,minimum=7):
     """Reuse shared design-resolution measurements within this Tk interpreter."""
     root=canvas._root()
     if not hasattr(root,'_slide_fit_cache'):root._slide_fit_cache=OrderedDict()
     cache=root._slide_fit_cache
-    key=(body,family,size,width,height,weight,spacing,shrink,str(root.tk.call('tk','scaling')))
+    key=(body,family,size,width,height,weight,spacing,shrink,minimum,str(root.tk.call('tk','scaling')))
     if key in cache:
         cache.move_to_end(key)
         lines,px,lineheight=cache[key]
         return list(lines),px,lineheight
-    lines,px,lineheight=_fit_body_uncached(canvas,body,family,size,width,height,weight,spacing,shrink)
+    lines,px,lineheight=_fit_body_uncached(canvas,body,family,size,width,height,weight,spacing,shrink,minimum)
     cache[key]=(tuple(lines),px,lineheight)
     if len(cache)>512:cache.popitem(last=False)
     return lines,px,lineheight
 
-def _fit_body_uncached(canvas,body,family,size,width,height,weight,spacing,shrink):
+def _fit_body_uncached(canvas,body,family,size,width,height,weight,spacing,shrink,minimum=7):
     font=tkfont.Font(root=canvas,family=family,size=-max(7,int(size)),weight=weight)
-    sizes=range(max(7,int(size)),6,-1) if shrink else (max(7,int(size)),)
+    start=max(7,int(size));floor=max(7,min(start,int(minimum)))
+    sizes=range(start,floor-1,-1) if shrink else (start,)
     for px in sizes:
         font.configure(size=-px)
         lines=wrap_lines(body,font,width)
@@ -131,6 +152,11 @@ def text_geometry(canvas,payload,width,height):
     pad=max(8,width*style.get('margin',8.5)/100);tw=max(10,width-2*pad)
     factor=min(height/DESIGN_HEIGHT,width/DESIGN_WIDTH)
     base=max(8,min(int(size*factor),int(height*.25)))
+    minimum=7
+    if kind=='bible_reference' and isinstance(footer,dict) and 'bible_font_sizes' in footer:
+        limits=bible_font_sizes(footer['bible_font_sizes'],size)
+        base=max(7,round(limits['max']*factor))
+        minimum=max(7,min(base,round(limits['min']*factor)))
     header_size=max(8,round(style.get('header_size',16)*factor));foot_size=max(7,round(15*factor))
     top=height*.08;bottom=height*.92
     credit=None
@@ -162,13 +188,32 @@ def text_geometry(canvas,payload,width,height):
         top+=max(header_size*2.7,len(wrap_lines(head.upper(),hf,tw))*hf.metrics('linespace')+header_size*.9)
     weight=style.get('weight','normal')
     lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top),weight,
-        style.get('line_spacing',100)/100,style.get('fit',True))
+        style.get('line_spacing',100)/100,style.get('fit',True),minimum)
     if kind=='song' and isinstance(footer,dict) and footer.get('song_fit_group'):
         px=min(px,*(text_geometry(canvas,p,width,height)['px'] for p in footer['song_fit_group']))
         lines,px,lineheight=fit_body(canvas,body,family,px,tw,max(1,bottom-top),weight,
             style.get('line_spacing',100)/100,False)
     return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
                 foot_size=foot_size,lines=lines,px=px,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
+
+def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=DESIGN_HEIGHT):
+    """Split only verses that do not fit at the configured minimum.
+    The canonical text area is identical to the actual slide renderer.
+    """
+    limits=bible_font_sizes(limits)
+    result=[]
+    for head,body in slides:
+        payload=(head,body,'#000000','#ffffff',family,limits['max'],'bible_reference',{'bible_font_sizes':limits})
+        g=text_geometry(canvas,payload,width,height)
+        available=g['bottom']-g['top']
+        if len(g['lines'])*g['lineheight']<=available:
+            result.append((head,body));continue
+        count=int(available/g['lineheight'])
+        if count<1:raise ValueError('Bibeltext passt bei dieser Mindestgröße nicht in das Layout. Bitte Mindestgröße reduzieren.')
+        for start in range(0,len(g['lines']),count):
+            result.append((head,'\n'.join(g['lines'][start:start+count])))
+    return result
+
 
 def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background=True,tags=(),body_lines=None):
     """Render the canonical text layout at arbitrary physical pixel dimensions."""

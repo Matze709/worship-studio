@@ -392,6 +392,7 @@ class DisplayTools:
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
                 ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
+                ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings),
                 ('▤','Bibel-Live-Erkennung','Gesprochene Bibelstellen direkt im Arbeitsbereich erkennen und vorschlagen.',lambda:(w.destroy(),self.speech_bible_dialog()))]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden, Login-Token und Bibelübersetzung für den Import festlegen.',self.churchtools_settings)]),

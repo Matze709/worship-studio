@@ -1,3 +1,9 @@
+## Unveröffentlicht – Minimale und maximale Schriftgröße für Bibeltexte
+
+- Einstellungen → Bibliothek → Bibel-Darstellung: zwei Pixelgrößen (12–120 px) mit Auswahlfeld und Beispielvorschau, unabhängig von Liedern und sonstigem Präsentationsdesign. Standard 24–40 px auf 960 × 540; eine bisher kleinere Designgröße wird beim ersten Öffnen berücksichtigt. Gleiche Grenzen bedeuten feste Schriftgröße. Die Werte werden dauerhaft gespeichert und proportional auf die Ausgabegröße skaliert.
+- Bibelverse werden nicht über die Maximalgröße vergrößert oder unter die Mindestgröße verkleinert. Passt ein Vers bei Mindestgröße nicht auf eine Folie, werden die Textzeilen mit derselben Bibelstellenüberschrift auf mehrere Folien verteilt. Auch Bild-/Bibel-Kombinationen verwenden dieselbe Logik relativ zum Textbereich. Falls selbst eine Textzeile nicht in ein extremes Layout passt, erscheint beim Vorbereiten ein verständlicher Fehler statt abgeschnittenen Textes. Bereits live gesendete Inhalte bleiben beim Speichern unverändert.
+- Regression: 462 Tests, 421 bestanden, 41 umgebungsbedingt übersprungen; fünf neue gezielte Tests mit simulierten Schriftmetriken für kurze/lange Verse, feste Größen, volle und kombinierte Layouts, vollständige Texte, Einstellungen und unveränderte Live-Payloads. Native GUI und tatsächliche Schriftmetriken auf macOS/Windows nicht separat geprüft. Kein neuer Installer.
+
 ## Unveröffentlicht – Eigene Standardübersetzung für ChurchTools-Importe
 
 - Einstellungen → ChurchTools: Standardübersetzung aus installierten Bibelmodulen wählen und unabhängig von der Verbindung dauerhaft speichern. Ohne CT-Vorgabe (oder nach Entfernung des Moduls) wird die vorhandene allgemeine Standardbibel als Auswahl vorgegeben. Umbenannte Module werden über ihre Versionsaliasse aufgelöst.
