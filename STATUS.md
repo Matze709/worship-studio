@@ -1,3 +1,9 @@
+## Unveröffentlicht – ChurchTools-Import für alle unterstützten Medien
+
+- Event-Anhänge verwenden nun die zentrale Formatliste der Medienbibliothek: MP3/WAV/M4A/AAC/OGG/FLAC, MP4/MOV/WEBM/MKV/AVI/M4V, PNG/JPG/JPEG/BMP/WEBP/GIF, PPT/PPTX/PDF und direkt angehängte SNG-Dateien. Die Audio-/Videodateien werden als Originale dauerhaft mit korrektem Titel in der lokalen Medienbibliothek und als Audio-/Video-Position im Ablauf gespeichert. Der PowerPoint-Modus und der Download ausschließlich nach Bestätigung bleiben unverändert.
+- Groß-/Kleinschreibung und beide CT-Dateinamenfelder werden berücksichtigt. Abgewählte Dateien werden ohne Fehlermeldung übersprungen; Dateitypen außerhalb der unterstützten Liste, externe Links, beschädigte Downloads und ungültige Lieder werden nicht ungeprüft übernommen. Audio-/Videoeinzeldateien bis 200 MiB, Gesamtdownloadbudget 500 MiB; SNG-Limit 4 MiB und bisheriges Bild-/Präsentationslimit 50 MiB bleiben bestehen.
+- Regression: 444 Tests, 403 bestanden, 41 umgebungsbedingt übersprungen. Test der Sammelbestätigung mit MP3/WAV/Video, aller erlaubten Endungen, persistenter lokaler Dateien, Auswahlausschluss und portabler ZIP-Abläufe. Zusätzlich stille MP3- und schwarze MP4-Testdatei importiert und mit ffprobe geprüft. Echter ChurchTools-Server, native Wiedergabe und Installer nicht geprüft; kein neuer Release.
+
 ## Unveröffentlicht – Bibel-Live-Erkennung im mittleren Arbeitsbereich
 
 - Mittleres Feld mit zwei Reitern „Präsentation“ und „Bibel-Live-Erkennung“ im bestehenden Farbschema. Ablauf links und Vorschau/Livebild rechts bleiben sichtbar. Menü, Einstellungen und Bibelpositions-Editor öffnen denselben eingebetteten Assistenten statt eines separaten Fensters.

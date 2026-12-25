@@ -91,13 +91,15 @@ def selection_summary(files,indices):
 
 def download_type(name):
     """File type labels are informational; actual validation remains in the client."""
-    extension=name.rsplit('.',1)[-1].lower() if '.' in name else ''
-    if extension=='sng':return 'Lied','song'
-    if extension in ('png','jpg','jpeg','gif','bmp','webp','tiff','svg'):return 'Bild','image'
-    if extension in ('ppt','pptx','pps','ppsx','odp'):return 'Präsentation','presentation'
-    if extension in ('mp3','wav','m4a','aac','flac','ogg'):return 'Audio',''
-    if extension in ('mp4','mov','avi','mkv','webm'):return 'Video',''
-    if extension=='pdf':return 'PDF',''
+    from pathlib import Path
+    from media_library import category
+    if Path(name).suffix.lower()=='.sng':return 'Lied','song'
+    kind=category(name)
+    if kind=='Bilder':return 'Bild','image'
+    if kind=='PowerPoint':return 'Präsentation','presentation'
+    if kind=='Audio':return 'Audio',''
+    if kind=='Videos':return 'Video',''
+    if kind=='PDF':return 'PDF',''
     return 'Datei',''
 
 

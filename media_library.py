@@ -70,7 +70,7 @@ def video_thumbnail(path):
     except Exception:pass
     return None
 
-def import_medium(source,home,import_image,import_presentation):
+def import_medium(source,home,import_image,import_presentation,*,title=None):
     """Copy originals; store the selected native or static presentation mode."""
     source=Path(source).resolve()
     kind=category(source)
@@ -81,7 +81,7 @@ def import_medium(source,home,import_image,import_presentation):
     folder=Path(home)/'media';folder.mkdir(parents=True,exist_ok=True)
     dst=folder/(uuid.uuid4().hex+source.suffix.lower())
     incoming=dst.with_name(dst.name+'.part')
-    info={'title':source.stem}
+    info={'title':title or source.stem}
     deck=None
     try:
         shutil.copy2(source,incoming)

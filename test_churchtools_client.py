@@ -48,14 +48,131 @@ class ChurchToolsTests(unittest.TestCase):
             def presentation(path,home):
                 return {'kind':'presentation','pages':['stored-page.png']}
             rows,warnings=import_event_attachments(client,42,temp,image,presentation)
-            self.assertEqual([r['kind'] for r in rows],['heading','image','presentation'])
-            self.assertEqual([r['title'] for r in rows],['Event-Anhänge','Bild','Predigt'])
-            self.assertEqual(len(warnings),2)
+            self.assertEqual([r['kind'] for r in rows],['heading','image','presentation','media'])
+            self.assertEqual([r['title'] for r in rows],['Event-Anhänge','Bild','Predigt','Audio'])
+            self.assertEqual(len(warnings),1)
             self.assertTrue(Path(rows[1]['path']).exists())
+            self.assertEqual(rows[3]['media_type'],'audio')
+            self.assertEqual(Path(rows[3]['path']).read_bytes(),b'example')
         client.event_files.side_effect=OSError('unavailable')
         rows,warnings=import_event_attachments(client,42,'unused',None,None)
         self.assertEqual(rows,[])
         self.assertEqual(len(warnings),1)
+
+    def test_attachment_registry_matches_every_local_media_type(self):
+        from churchtools_client import ATTACHMENT_EXTENSIONS, attachment_limit, attachment_download_name
+        from media_library import TYPES,AUDIO_TYPES,VIDEO_TYPES
+        from download_confirmation import download_type
+        self.assertEqual(ATTACHMENT_EXTENSIONS,TYPES|{'.sng'})
+        for suffix in ATTACHMENT_EXTENSIONS:
+            with self.subTest(suffix=suffix):
+                self.assertEqual(attachment_metadata({'filename':'Datei'+suffix.upper(),'name':'Anhang','fileUrl':'/f'}),('Anhang',suffix,'/f'))
+                self.assertNotEqual(download_type('Datei'+suffix.upper())[0],'Datei')
+                if suffix in AUDIO_TYPES|VIDEO_TYPES:
+                    self.assertGreater(attachment_limit(suffix),50*1024*1024)
+        self.assertEqual(attachment_metadata({'filename':'Datei','fileName':'Playback.MP3','name':'Playback','url':'/f'}),('Playback','.mp3','/f'))
+        self.assertEqual(attachment_download_name({'filename':'Datei','fileName':'Playback.MP3'},'Playback','.mp3'),'Playback.MP3')
+        self.assertEqual(attachment_limit('.sng'),4*1024*1024)
+
+    def test_agenda_all_media_formats_in_one_batch_and_persistent_files(self):
+        import io,tempfile,zipfile
+        from pathlib import Path
+        from unittest.mock import Mock,patch
+        from churchtools_client import import_agenda_files, ATTACHMENT_EXTENSIONS, attachment_limit
+        from media_library import AUDIO_TYPES, VIDEO_TYPES, IMAGE_TYPES, catalog, media_row, validate_av
+        from download_confirmation import DownloadSkipped
+        client=ChurchTools('https://example.church.tools','token')
+        formats=sorted(ATTACHMENT_EXTENSIONS)
+        attachments=[{'filename':'Datei'+s.upper(),'fileUrl':'/file/'+s[1:]} for s in formats]
+        attachments.extend([{'filename':'Nicht gewünscht.MP3','fileUrl':'/skip'},
+                            {'filename':'Programm.exe','fileUrl':'/bad'}])
+        pptx=io.BytesIO()
+        with zipfile.ZipFile(pptx,'w') as archive:archive.writestr('ppt/presentation.xml','<presentation/>')
+        payloads={s:(b'#Title=Testlied\n---\nVers 1\nSynthetischer Testtext' if s=='.sng' else
+                     pptx.getvalue() if s=='.pptx' else ('Testbytes '+s).encode()) for s in formats}
+        def batch(requests):
+            self.assertEqual(set(requests),{'/file/'+s[1:] for s in formats}|{'/skip'})
+            for suffix in formats:
+                url='/file/'+suffix[1:];_,dest,options=requests[url]
+                self.assertEqual(options['limit'],attachment_limit(suffix))
+                dest.write_bytes(payloads[suffix])
+            return {'/skip':DownloadSkipped()}
+        with tempfile.TemporaryDirectory() as temp,patch.object(client,'download_batch',side_effect=batch) as download,patch('media_library.video_thumbnail',return_value=None):
+            home=Path(temp)
+            def image(src):
+                dest=home/('bild'+src.suffix);dest.write_bytes(src.read_bytes());return dest
+            presentation=Mock(return_value={'kind':'presentation','pages':['example.png']})
+            # Return distinct dictionaries for each conversion.
+            presentation.side_effect=lambda *a:{'kind':'presentation','pages':['example.png']}
+            rows,warnings=import_agenda_files(client,[],42,True,home,image,presentation,attachment_files=attachments)
+            download.assert_called_once()
+            self.assertEqual(len(rows),len(formats)+1)
+            self.assertEqual(warnings,['Programm.exe: Dateiformat nicht unterstützt.'])
+            self.assertEqual(rows[0]['title'],'Event-Anhänge')
+            for suffix,row in zip(formats,rows[1:]):
+                with self.subTest(suffix=suffix):
+                    self.assertTrue(row['churchtools_attachment'])
+                    if suffix in AUDIO_TYPES|VIDEO_TYPES:
+                        self.assertEqual(row['kind'],'media')
+                        self.assertEqual(row['media_type'],'audio' if suffix in AUDIO_TYPES else 'video')
+                        path=validate_av(row)
+                        self.assertTrue(path.is_relative_to(home/'media'))
+                        self.assertEqual(path.suffix,suffix)
+                        self.assertEqual(path.read_bytes(),payloads[suffix])
+                        self.assertEqual(media_row(path)['title'],'Datei')
+                    elif suffix in IMAGE_TYPES:self.assertEqual(row['kind'],'image')
+                    elif suffix=='.sng':
+                        self.assertEqual(row['kind'],'song')
+                        self.assertEqual(row['song']['sections'][0]['text'],'Synthetischer Testtext')
+                    else:self.assertEqual(row['kind'],'presentation')
+            self.assertEqual(len(catalog(home)),len(AUDIO_TYPES|VIDEO_TYPES))
+
+    def test_mp3_wav_and_video_download_confirmation_and_selection(self):
+        import io,tempfile,wave
+        from pathlib import Path
+        from unittest.mock import Mock,patch
+        from churchtools_client import import_agenda_files
+        from download_confirmation import DownloadBatch
+        from audio_output import audio_duration
+        wav=io.BytesIO()
+        with wave.open(wav,'wb') as audio:
+            audio.setnchannels(1);audio.setsampwidth(2);audio.setframerate(8000);audio.writeframes(b'\0\0'*400)
+        payloads={'/mp3':b'Example MP3 bytes','/wav':wav.getvalue(),'/video':b'Example video bytes'}
+        requested=[];approved=[]
+        def confirm(info):
+            self.assertIsInstance(info,DownloadBatch)
+            self.assertEqual([f.name for f in info.files],['Ehre sei Gott - Playback.mp3','Test.WAV','Film.M4V'])
+            self.assertEqual([m for m,p in requested],['HEAD']*3)
+            approved.append(True)
+            return (0,1)
+        client=ChurchTools('https://example.church.tools','token',confirm_download=confirm)
+        def request(req,timeout):
+            path=req.full_url.removeprefix('https://example.church.tools')
+            method=req.get_method();requested.append((method,path))
+            if method=='GET':self.assertTrue(approved)
+            response=io.BytesIO(payloads[path] if method=='GET' else b'')
+            response.headers={'Content-Type':'application/octet-stream','Content-Length':str(len(payloads[path]))}
+            return response
+        opener=Mock();opener.open.side_effect=request
+        files=[{'filename':name,'fileUrl':path} for name,path in zip(
+            ('Ehre sei Gott - Playback.mp3','Test.WAV','Film.M4V'),payloads)]
+        with tempfile.TemporaryDirectory() as temp,patch('urllib.request.build_opener',return_value=opener):
+            rows,warnings=import_agenda_files(client,[],42,True,temp,Mock(),Mock(),attachment_files=files)
+            self.assertEqual(warnings,[])
+            self.assertEqual([r['title'] for r in rows],['Event-Anhänge','Ehre sei Gott - Playback','Test'])
+            self.assertEqual([r['media_type'] for r in rows[1:]],['audio','audio'])
+            self.assertEqual(Path(rows[1]['path']).read_bytes(),payloads['/mp3'])
+            self.assertAlmostEqual(audio_duration(rows[2]),.05)
+            self.assertEqual(requested,[('HEAD','/mp3'),('HEAD','/wav'),('HEAD','/video'),('GET','/mp3'),('GET','/wav')])
+            # A subsequent portable-plan export must retain the downloaded
+            # audio independent of the original media library.
+            from plan_transfer import save_package,load_plan
+            archive=Path(temp)/'Ablauf.zip'
+            save_package(archive,rows)
+            for row in rows[1:]:Path(row['path']).unlink()
+            restored=load_plan(archive,Path(temp)/'other-computer')
+            self.assertEqual(Path(restored[1]['path']).read_bytes(),payloads['/mp3'])
+            self.assertAlmostEqual(audio_duration(restored[2]),.05)
 
     def test_attachment_session_retry_and_redirect(self):
         import io,tempfile

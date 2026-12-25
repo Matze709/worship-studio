@@ -5,6 +5,17 @@ import urllib.request
 import urllib.parse
 import certifi
 from download_confirmation import DownloadInfo, DownloadBatch, DownloadCancelled, DownloadSkipped, byte_count, metadata_size
+from media_library import (IMAGE_TYPES as IMAGE_EXTENSIONS, PRESENTATION_TYPES as PRESENTATION_EXTENSIONS,
+                           AUDIO_TYPES as AUDIO_EXTENSIONS, VIDEO_TYPES as VIDEO_EXTENSIONS,
+                           TYPES as MEDIA_EXTENSIONS, MAX_TOTAL as ATTACHMENT_TOTAL_LIMIT)
+
+# Use the existing local-media format registry for both download planning and
+# import. SNG files can also be attached directly to an event.
+ATTACHMENT_EXTENSIONS=MEDIA_EXTENSIONS|{'.sng'}
+def attachment_limit(suffix):
+    if suffix=='.sng':return 4*1024*1024
+    if suffix in AUDIO_EXTENSIONS|VIDEO_EXTENSIONS:return 200*1024*1024
+    return 50*1024*1024
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -165,7 +176,7 @@ class ChurchTools:
 
     def download_batch(self,requests):
         """Prepare every candidate before displaying one exclusive approval."""
-        prepared={};errors={};remaining=200*1024*1024
+        prepared={};errors={};remaining=ATTACHMENT_TOTAL_LIMIT
         for key,(url,dest,options) in requests.items():
             try:
                 info,transfer=self._prepare_download(url,dest,**options)
@@ -304,9 +315,6 @@ class ChurchTools:
         return info,approved_transfer
 
 
-IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
-PRESENTATION_EXTENSIONS={'.pdf','.pptx','.ppt'}
-
 def attachment_metadata(item):
     """Normalize ChurchTools file metadata without trusting paths or URLs."""
     from pathlib import PurePosixPath
@@ -317,17 +325,30 @@ def attachment_metadata(item):
     name=PurePosixPath(raw.replace(chr(92),'/')).name
     display=str(item.get('name') or name)
     suffix=PurePosixPath(name).suffix.lower()
-    if suffix not in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
-        suffix=PurePosixPath(display).suffix.lower()
+    if suffix not in ATTACHMENT_EXTENSIONS:
+        # Some instances send a display title and a filename separately.
+        # Inspect both filename spellings before falling back to the title.
+        for value in (item.get('filename'),item.get('fileName'),display):
+            candidate=PurePosixPath(str(value or '').replace(chr(92),'/')).suffix.lower()
+            if candidate in ATTACHMENT_EXTENSIONS:
+                suffix=candidate;break
     url=item.get('fileUrl') or item.get('downloadUrl') or item.get('url')
     if not isinstance(url,str) or not url:return None
     return display,suffix,url
+
+def attachment_download_name(item,name,suffix):
+    """Use the metadata filename which actually supplied the supported extension."""
+    from pathlib import PurePosixPath
+    for value in (item.get('filename'),item.get('fileName'),name):
+        basename=PurePosixPath(str(value or '').replace(chr(92),'/')).name
+        if basename and PurePosixPath(basename).suffix.lower()==suffix:return basename
+    return name
 
 def import_event_attachments(client,event_id,data_home,import_image,import_presentation,*,files=None,download=None,presentation_modes=None):
     """Fetch supported uploads into local media; isolate per-file failures."""
     import tempfile
     from pathlib import Path
-    rows=[];warnings=[];remaining=200*1024*1024
+    rows=[];warnings=[];remaining=ATTACHMENT_TOTAL_LIMIT
     try:files=client.event_files(event_id) if files is None else files
     except Exception:
         return rows,['Event-Anhänge konnten nicht abgerufen werden (Verbindung oder Berechtigung prüfen).']
@@ -340,7 +361,7 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
         if not meta:
             warnings.append('Ein Link oder Anhang ohne Dateiinformationen wurde übersprungen.');continue
         name,suffix,url=meta
-        if suffix not in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
+        if suffix not in ATTACHMENT_EXTENSIONS:
             warnings.append(name+': Dateiformat nicht unterstützt.');continue
         if remaining<=0:
             warnings.append(name+': Gesamtlimit erreicht.');continue
@@ -348,13 +369,29 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
             with tempfile.TemporaryDirectory(prefix='worship-ct-') as temp:
                 # The actual temporary name is independent of untrusted metadata.
                 source=Path(temp)/('Anhang'+suffix)
-                remaining-=(download or client.download_file)(url,source,limit=min(50*1024*1024,remaining),name=str(item.get('filename') or item.get('fileName') or name),purpose='Veranstaltungsanhang: '+name,size_hint=metadata_size(item))
-                title=Path(name.replace(chr(92),'/')).stem or 'Event-Anhang'
+                remaining-=(download or client.download_file)(url,source,limit=min(attachment_limit(suffix),remaining),name=attachment_download_name(item,name,suffix),purpose='Veranstaltungsanhang: '+name,size_hint=metadata_size(item))
+                display=Path(name.replace(chr(92),'/')).name
+                title=(Path(display).stem if Path(display).suffix.lower()==suffix else display) or 'Event-Anhang'
                 if suffix in IMAGE_EXTENSIONS:
                     dest=import_image(source)
                     row={'kind':'image','title':title,'path':str(dest)}
                     meta_path=Path(str(dest)+'.json')
                     meta_path.write_text(json.dumps({'title':title},ensure_ascii=False),encoding='utf-8')
+                elif suffix in AUDIO_EXTENSIONS|VIDEO_EXTENSIONS:
+                    # Copy the original to the normal media library. The
+                    # temporary download is deleted; the plan needs a durable path.
+                    from media_library import import_medium,media_row
+                    dest=import_medium(source,data_home,import_image,import_presentation,title=title)
+                    row=media_row(dest)
+                    row['source_name']=name
+                elif suffix=='.sng':
+                    from importer import song
+                    parsed=song(source.read_bytes())
+                    if not any(sec.get('text','').strip() for sec in parsed.get('sections',[])):
+                        raise ValueError('Kein Liedtext in der .sng-Datei.')
+                    title=parsed['metadata'].get('Title') or title
+                    parsed['metadata']['Title']=title
+                    row={'kind':'song','title':title,'song':parsed,'source_name':name}
                 else:
                     # Reject VBA-containing PowerPoint packages before conversion.
                     if suffix=='.pptx':
@@ -369,12 +406,15 @@ def import_event_attachments(client,event_id,data_home,import_image,import_prese
                     row.update(title=title,source_name=name)
                 row['churchtools_attachment']=True
                 rows.append(row)
+        except DownloadSkipped:
+            # A deliberately deselected file is not an import error.
+            continue
         except Exception as exc:
             from urllib.error import HTTPError,URLError
             if isinstance(exc,DownloadCancelled):detail=str(exc)
             elif isinstance(exc,HTTPError):detail=f'HTTP {exc.code} (Download verweigert oder Datei nicht erreichbar)'
             elif isinstance(exc,URLError):detail='Netzwerk- oder TLS-Fehler'
-            elif isinstance(exc,ValueError) and str(exc) in ('Externer Download oder Weiterleitung blockiert.','Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.','Datei überschreitet das Downloadlimit.','Datei ist leer.','Zu viele Weiterleitungen.','Weiterleitung ohne Ziel.','Downloadziel wurde geändert. Bitte erneut anfordern.','Dateigröße überschreitet die bestätigte Größe. Bitte erneut anfordern.','Download unvollständig.'):detail=str(exc)
+            elif isinstance(exc,ValueError) and str(exc) in ('Externer Download oder Weiterleitung blockiert.','Server lieferte eine Anmelde- oder Fehlerseite statt der Datei.','Datei überschreitet das Downloadlimit.','Datei ist leer.','Zu viele Weiterleitungen.','Weiterleitung ohne Ziel.','Downloadziel wurde geändert. Bitte erneut anfordern.','Dateigröße überschreitet die bestätigte Größe. Bitte erneut anfordern.','Download unvollständig.','Gesamtlimit für Downloads erreicht.','Kein Liedtext in der .sng-Datei.','Makros werden nicht importiert.'):detail=str(exc)
             else:detail='Datei konnte nicht verarbeitet werden ('+type(exc).__name__+')'
             warnings.append(name+': '+detail)
     if rows:
@@ -420,8 +460,8 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
                 except (TypeError,ValueError):continue
                 if not meta:continue
                 name,suffix,url=meta
-                if suffix in IMAGE_EXTENSIONS|PRESENTATION_EXTENSIONS:
-                    add(url,str(item.get('filename') or item.get('fileName') or name),'Veranstaltungsanhang: '+name,50*1024*1024,metadata_size(item))
+                if suffix in ATTACHMENT_EXTENSIONS:
+                    add(url,attachment_download_name(item,name,suffix),'Veranstaltungsanhang: '+name,attachment_limit(suffix),metadata_size(item))
         errors=client.download_batch(requests)
         for key,linked_rows in song_rows.items():
             for row in linked_rows:
@@ -445,11 +485,6 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
             source=requests[url][1];size=source.stat().st_size
             if size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
             shutil.copyfile(source,dest);return size
-        def selected_attachment(item):
-            try:meta=attachment_metadata(item)
-            except (TypeError,ValueError):return True
-            return not meta or not isinstance(errors.get(meta[2]),DownloadSkipped)
-        attachments=[item for item in attachments if selected_attachment(item)]
         extra,attachment_warnings=import_event_attachments(client,event_id,data_home,import_image,import_presentation,files=attachments,download=downloaded,presentation_modes=presentation_modes)
         return extra,warnings+attachment_warnings
 
