@@ -7,7 +7,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from weekly_template import WEEKLY_COLORS, LEGACY_WEEKLY_COLORS, next_service_week, weekly_dates, weekly_entry, weekly_sort, weekly_chunks
+from weekly_template import WEEKLY_COLORS, LEGACY_WEEKLY_COLORS, next_service_week, weekly_dates, weekly_entry, weekly_sort, weekly_chunks, sample_weekly_entries, UPCOMING
 
 TEMPLATE_NAMES={'birthday':'Geburtstage','prayer':'Gebetsanliegen','weekly':'Wochenplan'}
 MONTHS=('Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember')
@@ -59,6 +59,7 @@ def default_template(kind, today=None, saved=None):
     if kind=='weekly':
         year,week=next_service_week(today)
         data.update(heading='Wochenübersicht',year=year,week=week,upcoming_heading='Bevorstehende Termine:',filter_rhythm=False,
+                    entries=[e for e in sample_weekly_entries() if e['day']!=UPCOMING],
                     colors=dict(WEEKLY_COLORS),logo=builtin_image('template-weekly-logo-original.png'),illustration='')
     elif kind=='birthday':
         data.update(colors=dict(BIRTHDAY_COLORS),logo=builtin_image('template-birthday-logo-original.png'),
