@@ -1,3 +1,8 @@
+## Version 0.17.44 (macOS arm64 / Windows x64 Preview) – Build beauftragt
+
+- Schriftgrößenbereiche für Bibel- und Liedtexte, vollständige SNG-Metadaten einschließlich Copyright und Kategorien, CT-Standardübersetzung mit Vorrang ausdrücklich genannter Übersetzungen, verbesserte Bibel-Live-Erkennung, CT-Medienimport und Ein-Klick-Liveschaltung mit Bildschirmhinweis. Native Funktionsprüfung mit echten Monitoren, Mikrofon und CT-Verbindung bleibt ausstehend.
+- Vorabregression: 469 Tests, 428 bestanden, 41 umgebungsbedingt übersprungen. GitHub Actions führt auf beiden Plattformen Tests, Paketbau und Upload-Prüfung aus. Der Release-Entwurf wird erst nach beiden erfolgreichen Uploads veröffentlicht.
+
 ## Unveröffentlicht – Liedschriftgrößenbereich und vollständige SNG-Informationen
 
 - Einstellungen → Lieder → Schrift: minimale und maximale Liedtextgröße (12–120 px) pro Ausgabe bzw. Lied; die bisherige Größe bleibt Maximum, der Standard für das Minimum ist 24 px (höchstens das Maximum). Die Vorschauzeile hat unverändert eine eigene Schriftgröße. Einstellungen bleiben dauerhaft gespeichert, bestehende Folienreihenfolge und Bildregie unverändert. Bei außergewöhnlich langen Folien darf die Mindestgröße zur Vermeidung von Textverlust unterschritten werden; die Vorschau und Ablaufprüfung weisen darauf hin. Bei extremen Layouts, die auch bei kleinster Schrift nicht passen, bleibt die bestehende Aufforderung zum Aufteilen. Bei deaktivierter automatischer Verkleinerung gilt die Maximalgröße fest.
