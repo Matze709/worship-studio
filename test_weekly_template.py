@@ -166,7 +166,7 @@ class WeeklyTemplateTests(unittest.TestCase):
                 return next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')==label)
             TemplateDialogs.template_dialog(a,kind='weekly');w=dialogs[-1];root.update()
             tree=next(x for x in walk(w) if isinstance(x,ttk.Treeview))
-            self.assertEqual(len(tree.get_children()),0)
+            self.assertEqual(len(tree.get_children()),len([e for e in sample_weekly_entries() if e['day']!=UPCOMING]))
             with patch('template_dialogs.mb.askyesno',return_value=True):button(w,'Termine aus Muster übernehmen …').invoke()
             self.assertEqual(len(tree.get_children()),15)
             button(w,'Hinzufügen …').invoke();child=dialogs[-1];root.update()
