@@ -79,7 +79,7 @@ def file_entries(client,aid):
         if isinstance(f.get('file'),dict):f={**f,**f['file']}
         if str(f.get('type','')).lower() in ('link','url'):continue
         url=f.get('fileUrl') or f.get('url') or f.get('downloadUrl')
-        names=[str(f.get(k) or '') for k in ('filename','fileName','name')]
+        names=[str(f.get(k) or '') for k in ('name','filename','fileName')]
         if isinstance(url,str):
             parsed=urllib.parse.urlsplit(url)
             names.append(urllib.parse.unquote(parsed.path.rsplit('/',1)[-1]))
@@ -132,7 +132,7 @@ def request(client,path,method,data=None,content_type=None):
         raise ValueError('ChurchTools: CSRF-Token fehlt oder ist ungültig. Bitte die Anmeldung prüfen. Keine Datei wurde übertragen.') from None
     headers['CSRF-Token']=token
     if content_type:headers['Content-Type']=content_type
-    stage='SNG-Datei hochladen' if method=='POST' else 'Alte SNG-Datei entfernen'
+    stage={'POST':'SNG-Datei hochladen','PATCH':'Dateinamen wiederherstellen','DELETE':'Alte SNG-Datei entfernen'}.get(method,method)
     return exchange(path,method,stage,body=data,timeout=30)
 
 def upload(client,aid,name,data):
@@ -190,13 +190,19 @@ def save_song_file(client,origin,edited,backup_dir,*,original=None,assignment=Fa
             if digest(download(client,entry[2],entry[1],'Lieddatei zur Überprüfung des ChurchTools-Uploads'))==digest(data):matches.append(entry)
     if len(matches)!=1:raise ValueError('Upload konnte nicht eindeutig bestätigt werden. Keine alte Datei gelöscht.'+(' Sicherung: '+str(backup) if backup else ''))
     new_id,new_name,_=matches[0]
+    if new_name!=name:
+        request(client,'/files/'+str(new_id),'PATCH',json.dumps({'name':name},ensure_ascii=False).encode('utf-8'),'application/json')
+        after=file_entries(client,aid)
+        if not any(f[0]==new_id and f[1]==name for f in after):
+            raise ValueError('Dateiname konnte nicht bestätigt werden. Keine alte Datei gelöscht.')
+        new_name=name
     if old_id is not None and new_id!=old_id:
         previous=next((f for f in after if f[0]==old_id),None)
         if previous:
             if digest(download(client,previous[2],previous[1],'Original-Lieddatei vor dem Ersetzen überprüfen'))!=digest(old):raise ValueError('Originaldatei wurde zwischenzeitlich geändert; keine Datei gelöscht.')
             request(client,'/files/'+str(old_id),'DELETE')
     final=file_entries(client,aid)
-    if not any(f[0]==new_id for f in final) or (old_id is not None and new_id!=old_id and any(f[0]==old_id for f in final)):
+    if not any(f[0]==new_id and f[1]==name for f in final) or (old_id is not None and new_id!=old_id and any(f[0]==old_id for f in final)):
         raise ValueError('Speichern konnte nicht bestätigt werden.'+(' Sicherung: '+str(backup) if backup else ''))
     return dict(origin,arrangement_id=aid,filename=new_name,file_id=new_id,sha256=digest(data))
 
