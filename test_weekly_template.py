@@ -23,7 +23,7 @@ class WeeklyTemplateTests(unittest.TestCase):
         self.assertEqual(next_service_week(dt.date(2026,12,27)),(2026,53))
         self.assertEqual(next_service_week(dt.date(2027,1,1)),(2027,1))
         with self.assertRaises(ValueError):weekly_dates(2025,53)
-        self.assertEqual(d['entries'],[])
+        self.assertEqual(d['entries'],[e for e in sample_weekly_entries() if e['day']!=UPCOMING])
         self.assertTrue(d['logo'])
         self.assertEqual(artwork(d['logo']).size,(1918,1078))
 
@@ -71,7 +71,7 @@ class WeeklyTemplateTests(unittest.TestCase):
         self.assertEqual(new['outputs'],['Beamer']);self.assertEqual(new['title'],'Mein Wochenplan')
         self.assertEqual(len(row['template']['entries']),15)
         self.assertEqual(len(new['template']['entries']),14)
-        self.assertEqual(default_template('weekly')['entries'],[])
+        self.assertEqual(default_template('weekly')['entries'],[e for e in sample_weekly_entries() if e['day']!=UPCOMING])
 
     def test_reference_heading_slots_and_style(self):
         d=self.data();d['entries']=sample_weekly_entries()
