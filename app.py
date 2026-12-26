@@ -774,15 +774,19 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.cfg['next_slide_layout']=next_slide_layout(raw)
         self.prefs();self.parts.schedule();self.preview_slide()
         self.status.set('Nächste Liedfolie gespeichert · Live-Ausgabe unverändert')
-    def save_bible_font_sizes(self,minimum,maximum):
+    def save_bible_font_sizes(self,minimum,maximum,style=None):
         from slide_layout import validate_bible_font_sizes
         limits=validate_bible_font_sizes(minimum,maximum)
         old=self.cfg.get('bible_font_sizes')
+        old_style=self.cfg.get('bible_style')
+        if style is not None:self.cfg['bible_style']=dict(style)
         self.cfg['bible_font_sizes']=limits
         try:self.prefs()
         except Exception:
             if old is None:self.cfg.pop('bible_font_sizes',None)
             else:self.cfg['bible_font_sizes']=old
+            if old_style is None:self.cfg.pop('bible_style',None)
+            else:self.cfg['bible_style']=old_style
             raise
         i=self.idx()
         if i is not None:
@@ -793,24 +797,40 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
 
     def bible_font_settings(self):
         from slide_layout import bible_font_sizes,validate_bible_font_sizes,BIBLE_FONT_SIZES
-        w=self.dialog_window('Bibel-Darstellung','Schriftgrößen für Bibelverse auf allen Ausgaben festlegen.',(640,450))
-        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        from tkinter import font as tkfont, colorchooser
+        w=self.dialog_window('Bibel-Darstellung','Schrift und Farben für Bibelverse auf allen Ausgaben festlegen.',(1000,650))
+        f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        controls=ttk.Frame(f);controls.pack(side='right',fill='y',padx=(16,0))
+        left=ttk.Frame(f);left.pack(side='left',fill='both',expand=True)
         limits=bible_font_sizes(self.cfg.get('bible_font_sizes'),self.size.get())
+        style=self.cfg.get('bible_style',{})
         minimum=tk.StringVar(master=w,value=str(limits['min']));maximum=tk.StringVar(master=w,value=str(limits['max']))
-        for label,var in (('Minimale Schriftgröße (px)',minimum),('Maximale Schriftgröße (px)',maximum)):
-            line=ttk.Frame(f);line.pack(fill='x',pady=6)
-            ttk.Label(line,text=label).pack(side='left')
-            ttk.Combobox(line,textvariable=var,values=BIBLE_FONT_SIZES,width=12).pack(side='right')
-        ttk.Label(f,text='Kurze Verse werden höchstens in der Maximalgröße dargestellt. Lange Verse werden bis zur Mindestgröße verkleinert und bei Bedarf auf mehrere Folien verteilt. Die Größen beziehen sich auf das Format 960 × 540; auf größeren Ausgaben werden sie proportional skaliert.',wraplength=580,style='DialogMuted.TLabel',justify='left').pack(anchor='w',pady=(8,12))
-        sample=SlideSurface(f,height=135);sample.pack(fill='both',expand=True)
+        family=tk.StringVar(master=w,value=style.get('font',''))
+        fg=tk.StringVar(master=w,value=style.get('fg',''))
+        bg=tk.StringVar(master=w,value=style.get('bg',''))
+        ttk.Label(left,text='Vorschau · Beamer · 16:9').pack(anchor='w',pady=(0,8))
+        sample=SlideSurface(left,width=480,height=270);sample.pack(fill='both',expand=True)
         def preview(*args):
             try:values=validate_bible_font_sizes(minimum.get(),maximum.get())
             except ValueError:return
-            sample.text_slide('Bibeltext · Beispiel','Ein kurzer Beispielvers.',self.bg.get(),self.fg.get(),self.font.get(),values['max'],'bible_reference',{'bible_font_sizes':values})
-        minimum.trace_add('write',preview);maximum.trace_add('write',preview);preview()
-        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
+            sample.text_slide('Bibeltext · Beispiel','Ein kurzer Beispielvers.',bg.get() or self.bg.get(),fg.get() or self.fg.get(),family.get() or self.font.get(),values['max'],'bible_reference',{'bible_font_sizes':values})
+        for label,var,choices in (('Minimale Schriftgröße (px)',minimum,BIBLE_FONT_SIZES),('Maximale Schriftgröße (px)',maximum,BIBLE_FONT_SIZES),('Schriftart (leer = Design)',family,('',*sorted(set(tkfont.families(w)),key=str.casefold)))):
+            ttk.Label(controls,text=label).pack(anchor='w',pady=(8,2))
+            ttk.Combobox(controls,textvariable=var,values=choices,width=24).pack(fill='x')
+        def choose(var,default):
+            color=colorchooser.askcolor(color=var.get() or default,parent=w)[1]
+            if color:var.set(color)
+        for label,var,default in (('Textfarbe',fg,self.fg.get()),('Hintergrundfarbe',bg,self.bg.get())):
+            ttk.Label(controls,text=label).pack(anchor='w',pady=(8,2))
+            line=ttk.Frame(controls);line.pack(fill='x')
+            ttk.Button(line,textvariable=var,command=lambda v=var,d=default:choose(v,d)).pack(side='left',fill='x',expand=True)
+            ttk.Button(line,text='Design',command=lambda v=var:v.set('')).pack(side='right')
+        ttk.Label(controls,text='Kurze Verse bleiben innerhalb der Maximalgröße. Lange Verse werden bei Bedarf aufgeteilt.',wraplength=230,style='DialogMuted.TLabel',justify='left').pack(anchor='w',pady=12)
+        for var in (minimum,maximum,family,fg,bg):var.trace_add('write',preview)
+        preview()
+        buttons=ttk.Frame(controls);buttons.pack(side='bottom',fill='x',pady=8)
         def save():
-            self.save_bible_font_sizes(minimum.get(),maximum.get());w.destroy()
+            self.save_bible_font_sizes(minimum.get(),maximum.get(),{'font':family.get(),'fg':fg.get(),'bg':bg.get()});w.destroy()
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
 
@@ -1027,7 +1047,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 if row['kind']=='combination':
                     from combination_tools import regions
                     _,(_,_,width,height),_=regions(row['layout'],int(row.get('ratio',50)),row.get('reverse',False),0,0,width,height)
-                self.slides=paginate_bible_slides(self.r,self.slides,self.font.get(),bible_font_sizes(self.cfg.get('bible_font_sizes'),self.size.get()),width,height)
+                self.slides=paginate_bible_slides(self.r,self.slides,self.cfg.get('bible_style',{}).get('font') or self.font.get(),bible_font_sizes(self.cfg.get('bible_font_sizes'),self.size.get()),width,height)
             for j,(h,t) in enumerate(self.slides):
                 self.parts.insert('end',f'{j+1:02d}  '+(h+' · ' if h else '')+t.replace('\n',' ')[:100])
             self.slide_count.set(f'{len(self.slides)} Folien')
@@ -1311,7 +1331,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 from slide_layout import bible_font_sizes
                 limits=bible_font_sizes(self.cfg.get('bible_font_sizes'),size)
                 size=limits['max'];footer={'bible_font_sizes':limits}
-            payload=(head if show else '',body,bg,fg,self.font.get(),size,row['kind'],footer)
+            style=self.cfg.get('bible_style',{}) if row['kind']=='bible_reference' else {}
+            payload=(head if show else '',body,style.get('bg') or bg,style.get('fg') or fg,style.get('font') or self.font.get(),size,row['kind'],footer)
         mode=background_mode(getattr(self,'output_profiles',[]),output) if apply_background else 'standard'
         return apply_output_background(payload,mode)
     def refresh_countdown_preview(self):
