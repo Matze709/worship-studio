@@ -8,6 +8,9 @@ from importer import normalize_text
 DESIGN_WIDTH=960
 DESIGN_HEIGHT=540
 
+BIBLE_LINE_SPACING=1.10
+BIBLE_BODY_INSET=0.035 # Extra breathing room above and below the verse block.
+
 BIBLE_FONT_SIZES=(12,14,16,18,20,22,24,26,28,30,32,36,40,44,48,54,60,66,72,80,90,96,108,120)
 
 def validate_bible_font_sizes(minimum,maximum):
@@ -190,8 +193,13 @@ def text_geometry(canvas,payload,width,height):
         hf=tkfont.Font(root=canvas,family=family,size=-header_size,weight='bold')
         top+=max(header_size*2.7,len(wrap_lines(head.upper(),hf,tw))*hf.metrics('linespace')+header_size*.9)
     weight=style.get('weight','normal')
+    spacing=style.get('line_spacing',100)/100
+    if kind=='bible_reference':
+        # The same breathing room must be measured and drawn on every surface.
+        top+=height*BIBLE_BODY_INSET;bottom-=height*BIBLE_BODY_INSET
+        spacing=BIBLE_LINE_SPACING
     lines,px,lineheight=fit_body(canvas,body,family,base,tw,max(1,bottom-top),weight,
-        style.get('line_spacing',100)/100,style.get('fit',True),minimum)
+        spacing,style.get('fit',True),minimum)
     # Preserve the section and image-direction indices even for exceptional
     # overflow. Only the affected slide may shrink below the requested floor.
     if kind=='song' and style.get('fit',True) and len(lines)*lineheight>bottom-top and minimum>7:
@@ -206,21 +214,55 @@ def text_geometry(canvas,payload,width,height):
                 foot_size=foot_size,lines=lines,px=px,minimum_missed=px<minimum,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
 
 def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=DESIGN_HEIGHT):
-    """Split only verses that do not fit at the configured minimum.
-    The canonical text area is identical to the actual slide renderer.
+    """Pack adjacent complete verses, within the configured typography range.
+
+    Use the exact same text area and spacing as the renderer, testing at
+    the floor so that each page can later grow to the largest readable size.
+    Never join different chapters, translations or nonconsecutive passages.
+    Split an individual verse only when it cannot fit on a page by itself.
     """
     limits=bible_font_sizes(limits)
-    result=[]
+    floor={'min':limits['min'],'max':limits['min']}
+    result=[];pending=[];previous=None
+
+    def reference(head):
+        match=re.fullmatch(r'(.+? \d+),(\d+) · (.+)',head)
+        return (match[1],int(match[2]),match[3]) if match else None
+
+    def page(group):
+        head,body=group[0]
+        if len(group)==1:return head,body
+        first=reference(head);last=reference(group[-1][0])
+        return (f'{first[0]},{first[1]}–{last[1]} · {first[2]}',
+                '\n\n'.join(text for _,text in group))
+
+    def geometry(head,body):
+        payload=(head,body,'#000000','#ffffff',family,floor['max'],'bible_reference',{'bible_font_sizes':floor})
+        return text_geometry(canvas,payload,width,height)
+
+    def fits(g):return len(g['lines'])*g['lineheight']<=g['bottom']-g['top']
+
+    def flush():
+        if pending:result.append(page(pending));pending.clear()
+
     for head,body in slides:
-        payload=(head,body,'#000000','#ffffff',family,limits['max'],'bible_reference',{'bible_font_sizes':limits})
-        g=text_geometry(canvas,payload,width,height)
+        current=reference(head)
+        consecutive=(previous is not None and current is not None and
+                     current[0]==previous[0] and current[2]==previous[2] and current[1]==previous[1]+1)
+        if pending and consecutive:
+            candidate=pending+[(head,body)]
+            if fits(geometry(*page(candidate))):
+                pending.append((head,body));previous=current;continue
+        flush();previous=current
+        g=geometry(head,body)
+        if fits(g):
+            pending.append((head,body));continue
         available=g['bottom']-g['top']
-        if len(g['lines'])*g['lineheight']<=available:
-            result.append((head,body));continue
         count=int(available/g['lineheight'])
         if count<1:raise ValueError('Bibeltext passt bei dieser Mindestgröße nicht in das Layout. Bitte Mindestgröße reduzieren.')
         for start in range(0,len(g['lines']),count):
             result.append((head,'\n'.join(g['lines'][start:start+count])))
+    flush()
     return result
 
 

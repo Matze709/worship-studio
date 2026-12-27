@@ -825,7 +825,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             line=ttk.Frame(controls);line.pack(fill='x')
             ttk.Button(line,textvariable=var,command=lambda v=var,d=default:choose(v,d)).pack(side='left',fill='x',expand=True)
             ttk.Button(line,text='Design',command=lambda v=var:v.set('')).pack(side='right')
-        ttk.Label(controls,text='Kurze Verse bleiben innerhalb der Maximalgröße. Lange Verse werden bei Bedarf aufgeteilt.',wraplength=230,style='DialogMuted.TLabel',justify='left').pack(anchor='w',pady=12)
+        ttk.Label(controls,text='Mehrere Verse werden automatisch lesbar auf einer Folie zusammengefasst. Lange Einzelverse werden nur bei Bedarf aufgeteilt.',wraplength=230,style='DialogMuted.TLabel',justify='left').pack(anchor='w',pady=12)
         for var in (minimum,maximum,family,fg,bg):var.trace_add('write',preview)
         preview()
         buttons=ttk.Frame(controls);buttons.pack(side='bottom',fill='x',pady=8)

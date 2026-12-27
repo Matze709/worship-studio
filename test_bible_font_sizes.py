@@ -62,6 +62,63 @@ class BibleFontSizeTests(unittest.TestCase):
                     self.assertLessEqual(len(g['lines'])*g['lineheight'],g['bottom']-g['top'])
         self.assertEqual(paginate_bible_slides(self.canvas,[(head,'Kurz')],'Arial',limits),[(head,'Kurz')])
 
+    def test_adjacent_verses_pack_into_readable_pages_from_database(self):
+        import sqlite3
+        from app import bible
+        db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+        db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+        source=[' '.join([f'Testwort{n}']*length) for n,length in enumerate((16,12,10,8,7,18,6,9,10),25)]
+        db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',
+                       [('TEST',42,21,n,body) for n,body in enumerate(source,25)])
+        verses=bible(db,'Lukas 21,25-33 (TEST)','TEST')
+        self.assertEqual(len(verses),9)  # Reference/editor still uses individual verses.
+        limits={'min':24,'max':40}
+        pages=paginate_bible_slides(self.canvas,verses,'Arial',limits)
+        self.assertLess(len(pages),len(verses))
+        self.assertGreater(len(pages),1)
+        self.assertEqual([body for _,page in pages for body in page.split('\n\n')], [body for _,body in verses])
+        offset=0
+        for head,body in pages:
+            count=len(body.split('\n\n'));first=25+offset;last=first+count-1
+            self.assertEqual(head,f'Lukas 21,{first}'+(f'–{last}' if count>1 else '')+' · TEST')
+            g=text_geometry(self.canvas,(head,body,'#000000','#ffffff','Arial',40,'bible_reference',{'bible_font_sizes':limits}),960,540)
+            self.assertGreaterEqual(g['px'],24);self.assertLessEqual(g['px'],40)
+            self.assertLessEqual(len(g['lines'])*g['lineheight'],g['bottom']-g['top'])
+            self.assertLess(g['bottom'],540*.92)
+            self.assertGreaterEqual(g['lineheight'],round(g['px']*1.2))
+            offset+=count
+        self.assertEqual(offset,9)
+        # Raising the floor allows fewer verses per slide, never more.
+        large=paginate_bible_slides(self.canvas,verses,'Arial',{'min':40,'max':40})
+        self.assertGreater(len(large),len(pages))
+
+    def test_grouping_keeps_chapter_translation_and_reference_boundaries(self):
+        verses=[('Lukas 21,25 · TEST','25 Kurz'),('Lukas 21,26 · TEST','26 Kurz'),
+                ('Lukas 21,28 · TEST','28 Kurz'),('Lukas 21,28 · TEST','28 Wiederholt'),
+                ('Lukas 22,1 · TEST','1 Kurz'),('Lukas 22,2 · NEU','2 Kurz'),
+                ('Lukas 22,3 · NEU','3 Kurz'),('Johannes 22,4 · NEU','4 Kurz'),
+                ('Unbekannte Überschrift','Anderer Text')]
+        pages=paginate_bible_slides(self.canvas,verses,'Arial',{'min':24,'max':40})
+        self.assertEqual([h for h,_ in pages],['Lukas 21,25–26 · TEST','Lukas 21,28 · TEST',
+            'Lukas 21,28 · TEST','Lukas 22,1 · TEST','Lukas 22,2–3 · NEU',
+            'Johannes 22,4 · NEU','Unbekannte Überschrift'])
+        self.assertEqual([t for _,p in pages for t in p.split('\n\n')],[t for _,t in verses])
+
+    def test_long_verse_isolated_and_combination_uses_actual_region(self):
+        verses=[('Lukas 21,25 · TEST','25 Kurz'),('Lukas 21,26 · TEST','26 '+' '.join(['Wort']*500)),
+                ('Lukas 21,27 · TEST','27 Kurz'),('Lukas 21,28 · TEST','28 Kurz')]
+        limits={'min':36,'max':48}
+        for width,height in [(960,540),regions('split',50,False,0,0,960,540)[1][2:],
+                             regions('overlay',30,False,0,0,960,540)[1][2:]]:
+            pages=paginate_bible_slides(self.canvas,verses,'Arial',limits,width,height)
+            self.assertEqual(pages[0],verses[0])
+            self.assertEqual(pages[-1],('Lukas 21,27–28 · TEST','27 Kurz\n\n28 Kurz'))
+            self.assertGreater(len(pages),3)
+            self.assertEqual(' '.join(t for _,t in pages).split(),' '.join(t for _,t in verses).split())
+            for head,body in pages:
+                g=text_geometry(self.canvas,(head,body,'#000000','#ffffff','Arial',48,'bible_reference',{'bible_font_sizes':limits}),width,height)
+                self.assertLessEqual(len(g['lines'])*g['lineheight'],g['bottom']-g['top'])
+
     def test_bible_limits_are_frozen_in_payload_and_preserved_in_combination(self):
         a=Mock();a.cfg={'bible_font_sizes':{'min':24,'max':40}}
         a.headers={};a.output_profiles=[];a.override.get.return_value='Aus'
@@ -83,3 +140,31 @@ class BibleFontSizeTests(unittest.TestCase):
         a.prefs.side_effect=OSError('Test')
         with self.assertRaises(OSError):App.save_bible_font_sizes(a,30,40)
         self.assertEqual(a.cfg['bible_font_sizes'],{'min':24,'max':40})
+
+
+class BibleRealFontTests(unittest.TestCase):
+    def test_grouped_pages_render_without_overflow_at_real_font_metrics(self):
+        import tkinter as tk
+        from slide_layout import draw_text_region
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.withdraw();canvas=tk.Canvas(root,width=960,height=540)
+            verses=[(f'Lukas 21,{n} · TEST',f'{n}  '+' '.join(['Beispieltext']*length))
+                    for n,length in enumerate((12,8,7,10,6,9,15,7,10),25)]
+            limits={'min':24,'max':40}
+            pages=paginate_bible_slides(root,verses,'Arial',limits)
+            self.assertLess(len(pages),len(verses))
+            self.assertEqual([body for _,page in pages for body in page.split('\n\n')], [body for _,body in verses])
+            for head,body in pages:
+                canvas.delete('all')
+                payload=(head,body,'#000000','#ffffff','Arial',40,'bible_reference',{'bible_font_sizes':limits})
+                fonts=draw_text_region(canvas,payload,0,0,960,540,1)
+                self.assertTrue(fonts)
+                for item in canvas.find_all():
+                    if canvas.type(item)=='text':
+                        self.assertNotEqual(canvas.itemcget(item,'text'),'Text zu lang – bitte aufteilen.')
+                        x1,y1,x2,y2=canvas.bbox(item)
+                        self.assertGreaterEqual(x1,0);self.assertGreaterEqual(y1,0)
+                        self.assertLessEqual(x2,960);self.assertLessEqual(y2,540)
+        finally:root.destroy()

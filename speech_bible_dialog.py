@@ -437,7 +437,7 @@ class SpeechBibleDialog:
     def apply(self,live):
         try:
             if live and not mb.askyesno('Bibelstelle live senden?',
-                'Diese Bibelstelle zum Ablauf hinzufügen und den ersten Vers jetzt an die vorgesehenen Ausgaben senden?',
+                'Diese Bibelstelle zum Ablauf hinzufügen und die erste Bibelfolie jetzt an die vorgesehenen Ausgaben senden?',
                 parent=self.window.winfo_toplevel(),default=mb.NO):return
             success=use_suggestion(self.app,self.reference.get(),self.version.get(),live)
             self.status.set('Bibelstelle hinzugefügt' if not live else 'Bibelstelle an Live-Ausgabe übergeben' if success else 'Bibelstelle hinzugefügt · bitte im Ablauf auswählen')
