@@ -97,3 +97,61 @@ class ScoreLyricsTests(unittest.TestCase):
         self.assertTrue(fragmented_score_text(broken))
         self.assertFalse(fragmented_score_text('Vers 1\nEin normaler Liedtext\nMit mehreren Worten pro Zeile'))
         self.assertFalse(fragmented_score_text('\n'.join(['Ja','Nein']*20)))
+
+class PdfSongImportTests(unittest.TestCase):
+    def test_text_pdf_title_numbered_verses_metadata_and_order(self):
+        from lyric_file_import import parse_pdf_text
+        from app import parse_new_song
+        from churchtools_writeback import sng_bytes,signature
+        from importer import song
+        item=parse_pdf_text('Testtitel\nText: Beispielautor\nCCLI Song # 12345\nAblauf: Vers 1 – Ref – Vers 2 – Ref\n1. Erste Beispielzeile\nWeitere Worte\nRefrain:\nGemeinsame Zeile\n2) Zweite Beispielzeile\n© Beispielverlag\nSeite 1', 'download-123')
+        self.assertEqual(item['metadata']['Title'],'Testtitel')
+        self.assertEqual(item['metadata']['Author'],'Beispielautor')
+        self.assertEqual(item['metadata']['CCLI'],'12345')
+        self.assertEqual(item['metadata']['Copyright'],'© Beispielverlag')
+        self.assertEqual(item['order'],['Vers 1','Refrain','Vers 2','Refrain'])
+        self.assertEqual([p['text'] for p in item['sections']],['Erste Beispielzeile\nWeitere Worte','Gemeinsame Zeile','Zweite Beispielzeile'])
+        edited=parse_new_song(item['metadata'],'\n\n'.join(p['label']+'\n'+p['text'] for p in item['sections']))
+        from editing_tools import validate_song
+        from importer import section_key
+        edited=validate_song(item,edited['metadata'],edited['sections'],item['order'],section_key)
+        self.assertEqual(signature(song(sng_bytes(edited))),signature(item))
+
+    def test_plain_pdf_without_title_keeps_first_line(self):
+        from lyric_file_import import parse_pdf_text
+        item=parse_pdf_text('Eine erste Zeile\nUnd weitere Worte','dateiname')
+        self.assertEqual(item['metadata']['Title'],'dateiname')
+        self.assertEqual(item['sections'][0]['text'],'Eine erste Zeile\nUnd weitere Worte')
+
+    def test_actual_pdf_to_sng(self):
+        from pathlib import Path
+        import tempfile
+        from lyric_file_import import read_pdf_song,save_local_sng
+        from importer import song
+        # A tiny text PDF assembled without a PDF writer dependency.
+        rows=['Testtitel','Vers 1','Erste Beispielzeile','Refrain','Gemeinsame Zeile','Vers 2','Zweite Beispielzeile']
+        stream=('BT /F1 14 Tf 50 750 Td '+' '.join(('0 -25 Td ' if i else '')+'('+row+') Tj' for i,row in enumerate(rows))+' ET').encode()
+        entries=[b'<< /Type /Catalog /Pages 2 0 R >>',b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',b'<< /Length '+str(len(stream)).encode()+b' >>\nstream\n'+stream+b'\nendstream']
+        data=bytearray(b'%PDF-1.4\n');offsets=[]
+        for i,entry in enumerate(entries,1):
+            offsets.append(len(data));data.extend(str(i).encode()+b' 0 obj\n'+entry+b'\nendobj\n')
+        xref=len(data);data.extend(b'xref\n0 6\n0000000000 65535 f \n'+b''.join(f'{offset:010d} 00000 n \n'.encode() for offset in offsets)+f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode())
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf=Path(tmp)/'download.pdf';pdf.write_bytes(data)
+            item=read_pdf_song(pdf)
+            out=save_local_sng(Path(tmp)/'example.sng',item)
+            restored=song(out.read_bytes())
+            self.assertEqual(restored['metadata']['Title'],'Testtitel')
+            self.assertEqual(restored['sections'],item['sections'])
+            self.assertEqual(restored['order'],['Vers 1','Refrain','Vers 2'])
+            before=out.read_bytes()
+            with self.assertRaises(ValueError):save_local_sng(out,dict(item,metadata={'Title':'bad\nname'}))
+            self.assertEqual(out.read_bytes(),before)
+
+    def test_grouped_score_short_lyric_rows(self):
+        rows=[row(780,('Testtitel',200)),row(740,('VERS',100),('1,',130),('2',140)),
+              row(690,('Kurze',75),('Zeile',130)),row(675,('Andere',75),('Zeile',130)),
+              row(550,('Ende',75)),row(535,('Schlusswort',75)),row(80,('Seite',40),('1',65))]
+        with patch('score_lyrics.page_lines',return_value=(rows,[])):
+            item=extract_score([Mock()])
+        self.assertEqual([p['text'] for p in item['sections']],['Kurze Zeile\nEnde','Andere Zeile\nSchlusswort'])

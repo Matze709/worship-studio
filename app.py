@@ -2184,22 +2184,18 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         path=fd.askopenfilename(parent=self.r,title='Liedtext importieren',filetypes=[('Liedtexte','*.pdf *.txt *.md *.docx *.sng'),('Alle Dateien','*')])
         if not path:return
         def load():
-            from lyric_file_import import read_lyrics
+            from lyric_file_import import read_lyrics,read_pdf_song
             from pathlib import Path
             source=Path(path)
             if source.suffix.lower()=='.sng':
                 from importer import song
                 parsed=song(source.read_bytes())
             elif source.suffix.lower()=='.pdf':
-                from score_lyrics import read_score
-                parsed=read_score(source)
-                if parsed is None:parsed=paste(read_lyrics(source))
-                elif not parsed.get('metadata',{}).get('Title'):
-                    parsed.setdefault('metadata',{})['Title']=source.stem
+                parsed=read_pdf_song(source)
             else:
                 parsed=paste(read_lyrics(source))
             if not parsed.get('sections'):raise ValueError('Kein Liedtext erkannt')
-            self.edit_song(parsed,self.r)
+            self.edit_song(parsed,self.r,export_source=source if source.suffix.lower()=='.pdf' else None)
         self.guarded(load)
 
     def song_metadata_fields(self,parent,metadata=None):
@@ -2236,7 +2232,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ttk.Button(footer,text='Erkennen und prüfen',style='Accent.TButton',command=lambda:self.guarded(recognize)).pack(side='right')
         title_entry.focus_set()
 
-    def edit_song(self,s,parent,assign_row=None):
+    def edit_song(self,s,parent,assign_row=None,export_source=None):
         from editing_tools import validate_song,confirm_duplicate_sections
         w=self.dialog_window('Lied prüfen und korrigieren','Kontrolliere Text, Metadaten und Reihenfolge vor dem Speichern.',(960,740),parent=parent)
         w.minsize(720,550)
@@ -2253,6 +2249,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         order=tk.StringVar(master=w,value=', '.join(s['order']))
         ttk.Label(f,text='Abspielreihenfolge (mit Komma)').pack(anchor='w',pady=(10,4))
         ttk.Entry(f,textvariable=order).pack(fill='x')
+        export_sng=tk.BooleanVar(master=w,value=export_source is not None)
+        if export_source is not None:
+            ttk.Checkbutton(f,text='Zusätzlich als .sng-Datei speichern',variable=export_sng).pack(anchor='w',pady=(10,0))
         def save():
             metadata={k:v.get().strip() for k,v in variables.items()}
             x=parse_new_song(metadata,t.get('1.0','end-1c'))
@@ -2265,11 +2264,19 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 self.save_assigned_choice(assign_row,x,w,lambda:(w.destroy(),parent.destroy()));return
             if self.db.execute('SELECT 1 FROM songs WHERE title=?',(x['metadata']['Title'],)).fetchone() and not mb.askyesno('Lied vorhanden','Vorhandenes Lied in der Bibliothek ersetzen?',parent=w):return
             title=x['metadata']['Title']
+            saved_file=None
+            if export_sng.get():
+                from lyric_file_import import save_local_sng
+                chosen=fd.asksaveasfilename(parent=w,title='Lied als SNG speichern',defaultextension='.sng',
+                    initialdir=self.cfg.get('song_folder') or str(export_source.parent),
+                    initialfile=export_source.stem+'.sng',filetypes=[('SongBeamer-Lied','*.sng')])
+                if not chosen:return
+                saved_file=save_local_sng(chosen,x)
             self.store(x,overwrite=True)
             self.append({'title':title,'kind':'song','song':x})
             w.destroy()
             if parent is not self.r:parent.destroy()
-            mb.showinfo('Lied erfolgreich gespeichert',f'„{title}“ wurde in der Liedbibliothek gespeichert und zum Ablaufplan hinzugefügt.',parent=self.r)
+            mb.showinfo('Lied erfolgreich gespeichert',f'„{title}“ wurde in der Liedbibliothek gespeichert und zum Ablaufplan hinzugefügt.'+(f'\n\nSNG-Datei: {saved_file}' if saved_file else ''),parent=self.r)
         footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(footer,text='Speichern & zuordnen' if assign_row is not None else 'Speichern & hinzufügen',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')

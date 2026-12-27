@@ -215,7 +215,7 @@ def extract_grouped_score(pages):
             if m:metadata['CCLI']=m[1];continue
             if text.startswith('©'):
                 metadata['Copyright']=text;continue
-            if text.startswith(('CCLI License','For use solely')):continue
+            if FOOTER.match(text):continue
             if not active and not groups:
                 if row_index==0:metadata.setdefault('Title',text)
                 if text.startswith('Text:') and 'Musik:' in text and row_index+1<len(rows):
@@ -235,11 +235,11 @@ def extract_grouped_score(pages):
                 groups.extend(active);row_count=0;alt=None;last_y=None
                 continue
             if not active:continue
+            if text==metadata.get('Title') or re.match(r'^(?:Text|Autor|Words|Musik|Music|Komponist|Verlag|Publisher):',text,re.I):continue
             m=re.fullmatch(r'(\d+(?:,\d+)+) (\d+)',text)
             if m and m[1].split(',')==[str(i) for i in range(1,len(active))] and int(m[2])==len(active):
                 alt=words[-1][1]-3;ending=[];continue
-            if re.fullmatch(r'(?:[A-G](?:[#b]|is|es)?(?:[a-z0-9+/#°-]*)\s*)+',text):continue
-            if len(words)<4 or re.fullmatch(r'.+ - \d+',text):continue
+            if not lyric_row(words) or re.fullmatch(r'.+ - \d+',text):continue
             if row_count%len(active) and (last_y is None or not 5<last_y-y<25):
                 raise ValueError('Notenblatt: Verszeilen nicht eindeutig. Bitte Text prüfen.')
             n=active[row_count%len(active)];idx=row_count%len(active);row_count+=1;last_y=y
