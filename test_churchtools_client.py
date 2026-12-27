@@ -282,6 +282,52 @@ class ChurchToolsTests(unittest.TestCase):
         self.assertEqual(reference_with_import_default('1. Johannes 1:8-9; Lukas 2,10 (Schlachter 2000)',default),
                          '1. Johannes 1:8-9 (Luther 1912); Lukas 2,10 (Schlachter 2000)')
 
+    def test_sermon_translation_aliases_with_actual_module_names(self):
+        from app import ALIASES,bible
+        from bible_import import translation_catalog,save_translation
+        from churchtools_client import sermon_references
+        import sqlite3
+        db=sqlite3.connect(':memory:')
+        try:
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            save_translation(db,'Meine Schlachter Bibel',{'title':'German SCH2000 Schlachter 2000','copyright':'','source':''},
+                             [(66,1,7,'Testvers 7'),(66,1,8,'Testvers 8')])
+            db.execute('INSERT INTO verses VALUES(?,?,?,?,?)',('Luther 1912',66,1,7,'Nicht gewählte Übersetzung'))
+            versions=translation_catalog(db)
+            for note in ('Offenbarung 1:7-8 SCH2000','Offb. 1:7–8 [SLT 2000]','Offenbarung 1:7−8 (Schlachter-2000)',
+                         '<p>Offenbarung&nbsp;1:7–8 <strong>SCH</strong>&nbsp;2000</p>','Offenbarung 1:7-8\nSCH2000',
+                         'Offenbarung 1:7-8 Aus SCHL2000','Offb.1:7-8 - SCH2000','Offb. 1:7-8, SCH2000'):
+                with self.subTest(note=note):
+                    agenda={'_sermon_group_ids':['7'],'items':[{'type':'text','title':'Einleitung','serviceGroupNotes':[{'serviceGroupId':7,'note':note}]}]}
+                    warnings=[]
+                    rows=agenda_rows(agenda,book_aliases=ALIASES,versions=versions,default_translation='Luther 1912',sermon_warnings=warnings)
+                    self.assertEqual(len(rows),2)
+                    self.assertEqual(rows[1]['reference'],'Offenbarung 1:7-8 (Meine Schlachter Bibel)')
+                    self.assertEqual([body for _,body in bible(db,rows[1]['reference'],'Luther 1912')],['7  Testvers 7','8  Testvers 8'])
+                    self.assertEqual(warnings,[])
+        finally:db.close()
+
+    def test_sermon_translation_aliases_no_silent_fallback(self):
+        from app import ALIASES
+        from churchtools_client import sermon_references
+        versions=['Schlachter 1951','Schlachter 2000','Luther 1912','Luther 2017',
+                  'Elberfelder 1905 Darby Unrevidierte Elberfelder','Neue Genfer Übersetzung','Hoffnung für alle','NeÜ Bibel.heute','Einheitsübersetzung 2016']
+        for alias,expected in [('SLT2000','Schlachter 2000'),('SCH51','Schlachter 1951'),('LU17','Luther 2017'),
+                               ('LUT1912','Luther 1912'),('ELB05',versions[4]),('NGÜ',versions[5]),('HFA',versions[6]),
+                               ('NEÜ',versions[7]),('EÜ 2016',versions[8])]:
+            with self.subTest(alias=alias):
+                refs,warnings=sermon_references('1Joh 1:8-9 '+alias,ALIASES,versions,default_translation='Luther 1912')
+                self.assertEqual(refs,['1. Johannes 1:8-9 ('+expected+')'])
+                self.assertEqual(warnings,[])
+        for alias in ('LUT','SCH','ELB2006','LUT1984','XYZ2020'):
+            refs,warnings=sermon_references('Offenbarung 1:7-8 '+alias,ALIASES,versions,default_translation='Luther 1912')
+            self.assertEqual(refs,['Offenbarung 1:7-8 ('+alias+')'])
+            self.assertTrue(warnings)
+        refs,warnings=sermon_references('Offenbarung 1:7-8\nBitte aus Luther lesen',ALIASES,versions,default_translation='Luther 1912')
+        self.assertEqual(refs,['Offenbarung 1:7-8 (Luther 1912)'])
+        self.assertFalse(warnings)
+        self.assertEqual(sermon_references('Offenbarung 1:7-8 bitte Mikrofon vorbereiten',ALIASES,versions)[0],[])
+
     def test_ct_agenda_uses_selected_version_and_pins_it_for_later(self):
         from app import ALIASES,bible
         import sqlite3

@@ -492,6 +492,8 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
 def sermon_references(note,book_aliases,versions,*,default_translation=""):
     """Parse explicit scripture lines only; never turn sermon prose into slides."""
     import re
+    import unicodedata
+    from bible_import import match_translation, translation_identity
     from html.parser import HTMLParser
     class Text(HTMLParser):
         def __init__(self):super().__init__(convert_charrefs=True);self.parts=[]
@@ -501,19 +503,44 @@ def sermon_references(note,book_aliases,versions,*,default_translation=""):
         def handle_endtag(self,tag):
             if tag in ('p','div','li'):self.parts.append('\n')
     parser=Text();parser.feed(note)
-    lines=[line.strip() for line in ''.join(parser.parts).splitlines() if line.strip()]
-    def key(value):return ''.join(ch for ch in value.casefold() if ch.isalnum())
-    version_map={key(v):v for v in versions}
-    if 'schlachter2000' in version_map:version_map['sch2000']=version_map['schlachter2000']
+    # CT rich-text and pasted references may contain nonbreaking spaces,
+    # soft hyphens, zero-width marks, brackets or Unicode range punctuation.
+    normalized=unicodedata.normalize('NFKC',''.join(parser.parts))
+    normalized=normalized.translate({ord(c):None for c in '\u00ad\u200b\u200e\u200f\ufeff'})
+    normalized=normalized.translate(str.maketrans('—–−','---'))
+    lines=[' '.join(line.split()) for line in normalized.splitlines() if line.strip()]
+    def resolve(raw):return match_translation(raw,versions)
+    # Normalize common compact book abbreviations for the existing Bible renderer.
+    short_books={'offb':66,'off':66,'offenb':66,'apok':66,'rev':66,'matth':40,'mat':40,'mark':41,'luk':42,'jn':43,'jhn':43,
+                 'apg':44,'röm':45,'roem':45,'rom':45,'gal':48,'eph':49,'phil':50,'kol':51,'hebr':58,'heb':58,'jak':59,
+                 'ps':19,'spr':20,'pred':21,'jes':23,'jer':24,'hes':26,'ez':26,'dan':27,'hos':28,'mal':39,
+                 '1kor':46,'2kor':47,'1thess':52,'2thess':53,'1tim':54,'2tim':55,'1petr':60,'2petr':61,
+                 '1joh':62,'2joh':63,'3joh':64,'1mos':1,'2mos':2,'3mos':3,'4mos':4,'5mos':5}
+    def book_key(value):return re.sub(r'[.\s-]+','',value.casefold())
+    canonical={}
+    for name,number in book_aliases.items():canonical.setdefault(number,name)
+    compact={book_key(name):number for name,number in book_aliases.items()}
+    compact.update({name:number for name,number in short_books.items() if number in canonical})
+    def book_name(value):
+        if value.casefold() in book_aliases:return value
+        number=compact.get(book_key(value))
+        if number is None:return None
+        name=canonical[number]
+        return name[0].upper()+name[1:] if not name[0].isdigit() else name[:3]+name[3:4].upper()+name[4:]
+    def explicit_suffix(value):
+        # Unknown bare identifiers are retained if they look like version codes,
+        # never guessed from normal prose.
+        return bool(resolve(value) or translation_identity(value,strict=True) or re.fullmatch(r'[A-ZÄÖÜ]{2,12}|[A-Za-zÄÖÜäöü]{2,12}[ .-]?\d{2,4}',value))
     pending=[];result=[];warnings=[]
     for line in lines:
         match=re.fullmatch(r'Aus\s+(.+)',line,re.I)
-        if match and pending:
-            raw=match[1].strip()
-            version=version_map.get(key(raw))
+        standalone=line.strip('()[] ')
+        if pending and (match or resolve(standalone) or translation_identity(standalone,strict=True) or (line.startswith(('(', '[')) and line.endswith((')', ']')) and explicit_suffix(standalone))):
+            raw=match[1].strip() if match else standalone
+            version=resolve(raw)
             if version:result.extend(ref+' ('+version+')' if not ref.endswith(')') else ref for ref in pending)
             else:
-                warnings.append('Bibelübersetzung nicht installiert: '+raw)
+                warnings.append(('Bibelübersetzung nicht installiert oder nicht eindeutig: ' if translation_identity(raw,strict=True) else 'Bibelübersetzung nicht installiert: ')+raw)
                 # Do not silently substitute the default for an explicit but
                 # unavailable (or syntactically invalid) translation.
                 if any(ch in raw for ch in '();'):
@@ -523,26 +550,30 @@ def sermon_references(note,book_aliases,versions,*,default_translation=""):
         refs=[]
         for part in line.split(';'):
             part=re.sub(r'^Bibel:\s*','',part.strip(),flags=re.I)
-            base=r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?'
+            part=re.sub(r'\[([^\[\]]+)\]$',r'(\1)',part)
+            part=re.sub(r'\s*([,:])\s*(?=\d)',r'\1',part)
+            base=r'(.+?)\s*(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?'
             m=re.fullmatch(base+r'(?:\s*\(([^()]+)\))?',part)
-            if not m or m[1].casefold() not in book_aliases:
-                inline=re.fullmatch(base+r'\s+(?:Aus\s+)?([^();]+)',part,re.I)
-                if inline and inline[1].casefold() in book_aliases:
+            if not m or not book_name(m[1]):
+                inline=re.fullmatch(base+r'(?:\s*[,/-]\s*|\s+)(?:Aus\s+)?([^();]+)',part,re.I)
+                if inline and book_name(inline[1]):
                     suffix=inline[5].strip()
                     # A trailing known version or explicitly introduced "Aus"
                     # is a version, not sermon prose.
-                    if key(suffix) in version_map or re.search(r'\sAus\s',part,re.I) or key(suffix) in ('sch2000','schlachter2000','lut1912','lut2017','elb1905','elb2006','ngü','hfa','neü'):
-                        part=part[:inline.start(5)].rstrip()
+                    if explicit_suffix(suffix) or re.search(r'\sAus\s*$',part[:inline.start(5)],re.I):
+                        part=part[:inline.start(5)].rstrip(' ,/-')
                         part=re.sub(r'\s+Aus$','',part,flags=re.I)+' ('+suffix+')'
                         m=re.fullmatch(base+r'\s*\(([^()]+)\)',part)
-            if not m or m[1].casefold() not in book_aliases or (m[4] and int(m[4])<int(m[3])):
+            if not m or not book_name(m[1]) or (m[4] and int(m[4])<int(m[3])):
                 refs=[];break
             explicit=m[5]
-            ref=part
+            ref=book_name(m[1])+' '+part[m.start(2):]
             if explicit:
-                version=version_map.get(key(explicit))
-                if version:ref=part[:part.rfind('(')]+'('+version+')'
-                else:warnings.append('Bibelübersetzung nicht installiert: '+explicit)
+                version=resolve(explicit)
+                if version:ref=ref[:ref.rfind('(')].rstrip()+' ('+version+')'
+                else:
+                    ref=ref[:ref.rfind('(')].rstrip()+' ('+explicit.strip()+')'
+                    warnings.append(('Bibelübersetzung nicht installiert oder nicht eindeutig: ' if translation_identity(explicit,strict=True) else 'Bibelübersetzung nicht installiert: ')+explicit)
             refs.append(ref)
         if refs:pending.extend(refs)
         else:

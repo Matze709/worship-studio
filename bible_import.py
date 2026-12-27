@@ -113,6 +113,88 @@ def save_translation(db,name,metadata,rows):
 def installed_versions(db):
     return [r[0] for r in db.execute('SELECT DISTINCT version FROM verses ORDER BY version')]
 
+# Edition-aware aliases. An explicit year must never select a different edition.
+_VERSION_FAMILIES={
+    'schlachter':('schlachter','schl','sch','slt','sl','s'),
+    'luther':('lutherbibel','luther','lut','lu','luth','lutherübersetzung'),
+    'elberfelder':('elberfelderbibel','elberfelder','elb','uelb','elberf','revidierte elberfelder','unrevidierte elberfelder'),
+    'ngue':('neue genfer übersetzung','neue genfer','ngü','ngue','ngu'),
+    'hfa':('hoffnung für alle','hfa'),
+    'neue':('neue evangelistische übersetzung','neue evangelistische','neü','neue','neü bibel.heute','bibel.heute'),
+    'gnb':('gute nachricht bibel','gute nachricht','gnb','gn'),
+    'eue':('einheitsübersetzung','eü','eue','eub','eu'),
+    'nlb':('neues leben bibel','neues leben','nlb','nl'),
+    'menge':('menge bibel','menge','meng','men'),
+    'zuercher':('zürcher bibel','zürcher','zb','zu'),
+    'basis':('basisbibel','basis bibel','bb'),
+    'buber':('buber rosenzweig','buber'),
+    'kingjames':('king james version','king james','kjv'),
+    'niv':('new international version','niv'),
+    'esv':('english standard version','esv'),
+}
+
+def translation_key(value):
+    import unicodedata
+    value=unicodedata.normalize('NFKC',str(value)).casefold().translate(str.maketrans({'ä':'ae','ö':'oe','ü':'ue'}))
+    return ''.join(ch for ch in value if ch.isalnum())
+
+def translation_identity(value,*,strict=False):
+    """Recognize known edition names even inside descriptive XML module titles."""
+    import unicodedata
+    normalized=unicodedata.normalize('NFKC',str(value)).casefold().translate(str.maketrans({'ä':'ae','ö':'oe','ü':'ue'}))
+    normalized=re.sub(r'[^\w]+',' ',normalized).strip().replace('_',' ')
+    families=set();years=set()
+    for family,aliases in _VERSION_FAMILIES.items():
+        for alias in aliases:
+            # Long descriptive names and short codes with optional edition year.
+            words=re.findall(r'[^\W_]+',alias.casefold().translate(str.maketrans({'ä':'ae','ö':'oe','ü':'ue'})))
+            pattern=r'(?<![a-z0-9])'+r'\s*'.join(map(re.escape,words))+r'(?:\s*(\d{4}|\d{2}))?(?![a-z0-9])'
+            for m in re.finditer(pattern,normalized):
+                if alias in ('neue','neü') and m.group(0)!=normalized:continue
+                if strict and m.group(0)!=normalized:continue
+                families.add(family)
+                if m[1]:
+                    year=int(m[1])
+                    if len(m[1])==2:
+                        historical=(family,year) in (('elberfelder',5),('luther',12))
+                        year=(2000 if year<=30 and not historical else 1900)+year
+                    years.add(year)
+    if len(families)!=1:return None
+    # Some metadata includes a descriptive edition year separated from the name.
+    years.update(map(int,re.findall(r'(?<!\d)(?:18|19|20)\d{2}(?!\d)',normalized)))
+    return (next(iter(families)),next(iter(years)) if len(years)==1 else None) if len(years)<=1 else None
+
+def translation_catalog(db):
+    """Installed names plus locally recorded original titles and rename aliases."""
+    catalog={name:[] for name in installed_versions(db)}
+    for table,column in (('bible_modules','title'),('bible_version_aliases','alias')):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+            for name,label in db.execute(f'SELECT version,{column} FROM {table}'):
+                if name in catalog and label:catalog[name].append(label)
+    return catalog
+
+def match_translation(value,versions):
+    catalog=versions if isinstance(versions,dict) else {name:[] for name in versions}
+    if value in catalog:return value
+    key=translation_key(value)
+    matches=[name for name in catalog if translation_key(name)==key]
+    if matches:return matches[0] if len(matches)==1 else None
+    matches=[name for name,labels in catalog.items() if any(translation_key(label)==key for label in labels)]
+    if matches:return matches[0] if len(matches)==1 else None
+    identity=translation_identity(value,strict=True)
+    if identity is None:return None
+    family,year=identity
+    matches=[]
+    for name,labels in catalog.items():
+        # A specific edition in the current display name takes precedence over
+        # historical names. A generic name can be clarified by XML metadata.
+        current=translation_identity(name)
+        identities=[i for label in labels if (i:=translation_identity(label))]
+        if current and current[1] is not None:identities=[current]
+        elif current:identities=[current,*[i for i in identities if i[0]==current[0]]]
+        if any(f==family and (year is None or y==year) for f,y in identities):matches.append(name)
+    return matches[0] if len(matches)==1 else None
+
 def default_version(db,saved):
     versions=installed_versions(db)
     saved=resolve_version(db,saved)
