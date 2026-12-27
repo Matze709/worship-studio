@@ -328,6 +328,39 @@ class ChurchToolsTests(unittest.TestCase):
         self.assertFalse(warnings)
         self.assertEqual(sermon_references('Offenbarung 1:7-8 bitte Mikrofon vorbereiten',ALIASES,versions)[0],[])
 
+    def test_sermon_verse_parts_keep_entire_list_and_trailing_translation(self):
+        from app import ALIASES,bible
+        from churchtools_client import sermon_references,reference_with_import_default
+        import sqlite3
+        versions=['Schlachter 2000','Luther 1912']
+        # The reference which used to break the pending list is in the
+        # middle, before the translation for the entire sermon note.
+        note=('Lukas 21,25-33\nLukas 21, 25-26\nLukas 21, 27\nDaniel 7, 13-14\n'
+              'Lukas 21, 28\nLukas 21, 29-31\nLukas 1, 26-38\nLukas 1, 32b-33\nLukas 1, 38\n\nSchlachter 2000')
+        agenda={'_sermon_group_ids':['7'],'items':[{'type':'text','title':'Predigt',
+            'serviceGroupNotes':[{'serviceGroupId':7,'note':note}]}]}
+        warnings=[]
+        rows=agenda_rows(agenda,book_aliases=ALIASES,versions=versions,default_translation='Luther 1912',sermon_warnings=warnings)
+        self.assertEqual(len(rows),10)
+        self.assertTrue(all(r['reference'].endswith('(Schlachter 2000)') for r in rows[1:]))
+        self.assertEqual(rows[-2]['reference'],'Lukas 1,32b-33 (Schlachter 2000)')
+        self.assertIn('32b-33',rows[-2]['title'])
+        self.assertEqual(len(warnings),1)
+        self.assertIn('vollständige Verse',warnings[0])
+        with sqlite3.connect(':memory:') as db:
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[(versions[0],42,1,n,f'Testvers {n}') for n in (32,33)])
+            self.assertEqual(bible(db,rows[-2]['reference'],versions[1]),[
+                ('Lukas 1,32 · Schlachter 2000','32  Testvers 32'),('Lukas 1,33 · Schlachter 2000','33  Testvers 33')])
+        for raw in ('Lukas 1,32a','Lukas 1,32B','Lukas 1,32-33b','Lukas 1,32a–33b','Lukas 1,32 b-33 A'):
+            with self.subTest(reference=raw):
+                refs,warnings=sermon_references(raw+' SCH2000',ALIASES,versions,default_translation=versions[1])
+                self.assertEqual(refs,[raw.replace('–','-')+' (Schlachter 2000)'])
+                self.assertTrue(warnings)
+                self.assertEqual(reference_with_import_default(raw,versions[1]),raw+' (Luther 1912)')
+        refs,warnings=sermon_references('Lukas 1,32c-33',ALIASES,versions)
+        self.assertEqual(refs,[])
+
     def test_ct_agenda_uses_selected_version_and_pins_it_for_later(self):
         from app import ALIASES,bible
         import sqlite3

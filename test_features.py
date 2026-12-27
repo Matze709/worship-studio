@@ -19,6 +19,20 @@ class Features(unittest.TestCase):
         with self.assertRaises(ValueError):bible(db,'Joh 3,16-18','TEST')
         db.close()
 
+    def test_verse_part_references_resolve_full_numbered_verses(self):
+        with sqlite3.connect(':memory:') as db:
+            db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+            db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[('TEST',42,1,n,f'Test {n}') for n in (32,33)])
+            for ref in ('Lukas 1,32a','Lukas 1,32B','Lukas 1,32a-32b'):
+                self.assertEqual(bible(db,ref,'TEST'),[('Lukas 1,32 · TEST','32  Test 32')])
+                self.assertEqual(bible_initial(ref,'TEST'),(42,1,32,32,'TEST'))
+            for ref in ('Lukas 1,32b-33','Lukas 1,32–33a','Lukas 1,32A−33B (TEST)','Lukas 1,32 b—33 a (TEST)'):
+                self.assertEqual(bible(db,ref,'TEST'),bible(db,'Lukas 1,32-33','TEST'))
+                self.assertEqual(bible_initial(ref,'TEST'),(42,1,32,33,'TEST'))
+            self.assertEqual(change_bible_version('Lukas 1,32b-33 (ALT)','TEST'),'Lukas 1,32b-33 (TEST)')
+            with self.assertRaises(ValueError):bible(db,'Lukas 1,32b-34a','TEST')
+            with self.assertRaises(ValueError):bible(db,'Lukas 1,33b-32a','TEST')
+
     def test_change_bible_version(self):
         self.assertEqual(change_bible_version('Johannes 3,16-18 (ALT)','NEU'),'Johannes 3,16-18 (NEU)')
         self.assertEqual(change_bible_version('Judas 1,1–7; Psalm 23 (ALT)','NEU'),'Judas 1,1–7 (NEU); Psalm 23 (NEU)')

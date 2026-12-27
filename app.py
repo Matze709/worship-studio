@@ -26,7 +26,7 @@ from output_ownership import OutputOwnership
 from audio_playback_tools import AudioPlaybackTools,is_audio,playback_track
 from output_profiles import load_outputs, selected_outputs, output_names, output_hint, save_selection, background_mode, apply_output_background, background_direction, TEXT_KINDS
 from image_direction_tools import direction_enabled, direction_content, direction_active_outputs, output_mode, OUTPUT_MODES, save_direction, song_background_path
-from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, churchtools_default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions, translation_catalog
+from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, churchtools_default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions, translation_catalog, BIBLE_VERSE_RANGE
 from studio_ui import StudioUI, SlideSurface, slide_heading, format_timer, KINDS
 from editing_tools import safe_color, bind_context, popup, contrast
 from settings_store import load_settings,save_settings,SettingsError
@@ -73,7 +73,7 @@ def parse_new_song(metadata,lyrics):
 
 def bible_initial(ref,version):
     part=ref.split(';')[0].strip()
-    m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part)
+    m=re.fullmatch(r'(.+?)\s+(\d+)'+BIBLE_VERSE_RANGE+r'(?:\s*\(([^)]+)\))?',part)
     if not m or m[1].casefold() not in ALIASES:return None
     return (ALIASES[m[1].casefold()],int(m[2]),int(m[3] or 1),int(m[4] or m[3] or 999),m[5] or version)
 
@@ -87,7 +87,7 @@ def change_bible_version(ref,version):
 def bible(db,ref,version):
     result=[]
     for part in ref.split(';'):
-        m=re.fullmatch(r'(.+?)\s+(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?(?:\s*\(([^)]+)\))?',part.strip())
+        m=re.fullmatch(r'(.+?)\s+(\d+)'+BIBLE_VERSE_RANGE+r'(?:\s*\(([^)]+)\))?',part.strip())
         if not m or m[1].casefold() not in ALIASES: raise ValueError('Bibelstelle nicht erkannt: '+part)
         v=resolve_version(db,m[5] or version); b=ALIASES[m[1].casefold()]; c=int(m[2]); a=int(m[3] or 1); z=int(m[4] or m[3] or 999)
         if z<a or z-a>1000: raise ValueError('Ungültiger Versbereich')

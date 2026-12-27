@@ -493,7 +493,7 @@ def sermon_references(note,book_aliases,versions,*,default_translation=""):
     """Parse explicit scripture lines only; never turn sermon prose into slides."""
     import re
     import unicodedata
-    from bible_import import match_translation, translation_identity
+    from bible_import import match_translation, translation_identity, BIBLE_VERSE_RANGE, has_partial_verse
     from html.parser import HTMLParser
     class Text(HTMLParser):
         def __init__(self):super().__init__(convert_charrefs=True);self.parts=[]
@@ -552,7 +552,7 @@ def sermon_references(note,book_aliases,versions,*,default_translation=""):
             part=re.sub(r'^Bibel:\s*','',part.strip(),flags=re.I)
             part=re.sub(r'\[([^\[\]]+)\]$',r'(\1)',part)
             part=re.sub(r'\s*([,:])\s*(?=\d)',r'\1',part)
-            base=r'(.+?)\s*(\d+)(?:[,:]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?'
+            base=r'(.+?)\s*(\d+)'+BIBLE_VERSE_RANGE
             m=re.fullmatch(base+r'(?:\s*\(([^()]+)\))?',part)
             if not m or not book_name(m[1]):
                 inline=re.fullmatch(base+r'(?:\s*[,/-]\s*|\s+)(?:Aus\s+)?([^();]+)',part,re.I)
@@ -580,6 +580,8 @@ def sermon_references(note,book_aliases,versions,*,default_translation=""):
             result.extend(pending);pending=[]
     result.extend(pending)
     result=[reference_with_import_default(ref,default_translation) for ref in result]
+    for ref in result:
+        if has_partial_verse(ref):warnings.append('Versabschnitt '+ref+': Es werden vollständige Verse angezeigt (Bibelmodul ohne Unterteilung in a/b).')
     return list(dict.fromkeys(result)),list(dict.fromkeys(warnings))
 
 
@@ -587,7 +589,8 @@ def reference_with_import_default(reference,translation):
     """Pin only references with no explicit version to the chosen CT default."""
     import re
     if not translation or any(c in translation for c in '();'):return reference
-    plain=r'(?:[1-5]\.?\s*)?[^\W\d_]+(?:[ .-]+[^\W\d_]+)*\s+\d+(?:[,:]\s*\d+(?:\s*[-–]\s*\d+)?)?'
+    from bible_import import BIBLE_VERSE_RANGE
+    plain=r'(?:[1-5]\.?\s*)?[^\W\d_]+(?:[ .-]+[^\W\d_]+)*\s+\d+'+BIBLE_VERSE_RANGE
     return '; '.join(part+' ('+translation+')' if re.fullmatch(plain,part) else part
                      for part in (raw.strip() for raw in reference.split(';')))
 

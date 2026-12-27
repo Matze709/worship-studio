@@ -5,6 +5,14 @@ import os
 import tempfile
 import xml.etree.ElementTree as ET
 
+# Verse-part suffixes (a/b) are reference annotations. Our XML modules
+# index whole verses by integer, so keep the notation in the plan while
+# resolving the complete numbered verses; never guess a textual split.
+BIBLE_VERSE_RANGE=r'(?:[,:]\s*(\d+)(?:\s*[aAbB](?!\w))?(?:\s*[-–—−]\s*(\d+)(?:\s*[aAbB](?!\w))?)?)?'
+
+def has_partial_verse(reference):
+    return bool(re.search(r'\d\s*[aAbB](?!\w)',reference.split('(',1)[0]))
+
 def local_tag(element):
     return element.tag.rsplit('}',1)[-1].casefold()
 
