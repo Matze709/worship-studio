@@ -124,3 +124,98 @@ class ShortcutTests(unittest.TestCase):
         event.keysym='F6'
         self.assertIsNone(handler(event))
         a.guarded.assert_not_called()
+
+    def test_single_click_horizontal_shortcuts_after_checkbox_or_tab_focus(self):
+        from unittest.mock import patch
+        a=Mock(cfg={'single_click_live':True})
+        a.shortcuts=dict(DEFAULTS,next='Pfeil rechts',previous='Pfeil links')
+        a.shortcut_buttons={}
+        root=a.r
+        root.state.return_value='normal'
+        root.winfo_toplevel.return_value=root
+        root.grab_current.return_value=None
+        root.bindtags.return_value=('.', 'all')
+        root.winfo_children.return_value=[]
+        install_shortcuts(a)
+        handler=root.bind_class.call_args.args[2]
+        e=Mock(keysym='Right',state=0)
+        e.widget.winfo_toplevel.return_value=root
+        with patch('shortcuts.sys.platform','win32'):
+            for kind in ('Canvas','Listbox','TCheckbutton','Checkbutton','TButton','TNotebook'):
+                for key,action in (('Right','next'),('Left','previous')):
+                    with self.subTest(kind=kind,key=key):
+                        a.guarded.reset_mock()
+                        e.widget.winfo_class.return_value=kind;e.keysym=key
+                        self.assertEqual(handler(e),'break')
+                        a.guarded.assert_called_once_with(getattr(a,action))
+            a.guarded.reset_mock();e.keysym='Right'
+            for kind in ('Entry','TEntry','Text','TCombobox','TSpinbox','TScale','Treeview'):
+                e.widget.winfo_class.return_value=kind
+                self.assertIsNone(handler(e))
+            e.widget.winfo_class.return_value='TCheckbutton'
+            for key in ('space','Return','Up','Down'):
+                e.keysym=key;self.assertIsNone(handler(e))
+            e.keysym='Right';e.state=4
+            self.assertIsNone(handler(e))
+            e.state=0;a.cfg['single_click_live']=False
+            self.assertIsNone(handler(e))
+            a.cfg['single_click_live']=True
+            for state in ('iconic','withdrawn'):
+                root.state.return_value=state;self.assertIsNone(handler(e))
+            root.state.return_value='normal';root.grab_current.return_value=Mock()
+            self.assertIsNone(handler(e))
+            a.guarded.assert_not_called()
+
+    def test_single_click_shortcut_advances_live_once(self):
+        from app import App
+        a=Mock(cfg={'single_click_live':True})
+        a.shortcuts=dict(DEFAULTS,next='Pfeil rechts',previous='Pfeil links')
+        a.shortcut_buttons={}
+        a.slides=[('Vers 1','A'),('Vers 2','B'),('Vers 3','C')]
+        selected=[0]
+        live=[]
+        a.parts.curselection.side_effect=lambda:tuple(selected)
+        a.parts.selection_clear.side_effect=lambda *args:selected.clear()
+        a.parts.selection_set.side_effect=lambda i:selected.append(i)
+        a.go.side_effect=lambda:live.append(selected[0])
+        a.guarded.side_effect=lambda fn:fn()
+        a.next=lambda:App.next(a);a.previous=lambda:App.previous(a)
+        a.step_live=lambda index:App.step_live(a,index)
+        a.native_session=None;a.native_held_row=None;a._live_preview_job=None
+        root=a.r;root.state.return_value='normal';root.grab_current.return_value=None
+        root.winfo_toplevel.return_value=root;root.bindtags.return_value=('.', 'all');root.winfo_children.return_value=[]
+        install_shortcuts(a)
+        handler=root.bind_class.call_args.args[2]
+        e=Mock(keysym='Right',state=0);e.widget.winfo_toplevel.return_value=root
+        e.widget.winfo_class.return_value='TCheckbutton'
+        # The initial click has already gone live on slide 0.
+        a.go()
+        for _ in range(3):self.assertEqual(handler(e),'break')
+        self.assertEqual(live,[0,1,2])  # no duplicate, no wrap after final slide
+        e.keysym='Left';e.widget.winfo_class.return_value='Canvas'
+        self.assertEqual(handler(e),'break');self.assertEqual(live,[0,1,2,1])
+
+    def test_tk_single_click_shortcut_precedes_widget_key_navigation(self):
+        import tkinter as tk
+        from tkinter import ttk
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            a=Mock(r=root,cfg={'single_click_live':True})
+            a.shortcuts=dict(DEFAULTS,next='Pfeil rechts',previous='Pfeil links')
+            a.shortcut_buttons={}
+            toggle=ttk.Checkbutton(root,text='Ein Klick schaltet Folien live')
+            toggle.pack()
+            canvas=tk.Canvas(root,takefocus=True);canvas.pack()
+            native_arrow=Mock(return_value='break')
+            canvas.bind('<Right>',native_arrow)
+            install_shortcuts(a)
+            root.update()
+            for widget in (toggle,canvas):
+                widget.focus_force();root.update()
+                if root.focus_get()!=widget:self.skipTest('GUI-Fokus nicht verfügbar')
+                a.guarded.reset_mock()
+                widget.event_generate('<KeyPress-Right>');root.update()
+                a.guarded.assert_called_once_with(a.next)
+            native_arrow.assert_not_called()
+        finally:root.destroy()

@@ -93,15 +93,23 @@ def install_shortcuts(app):
     mapping=shortcut_mapping(app.shortcuts)
     def dispatch(event):
         widget=event.widget
-        if widget.winfo_toplevel()!=root:return
+        if widget.winfo_toplevel()!=root or root.state() in ('iconic','withdrawn'):return
         grab=root.grab_current()
         if grab is not None and grab.winfo_toplevel()!=root:return
-        if widget.winfo_class() in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox','TButton','Button','TCheckbutton','Checkbutton','TRadiobutton','Radiobutton','Scale','TScale','TNotebook','Treeview','TTreeview'):return
+        kind=widget.winfo_class()
+        if kind in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox','Scale','TScale','Treeview','TTreeview'):return
         try:
             value=capture_shortcut(event)
             action=mapping.get(parse_shortcut(value)) if value is not None else None
         except ValueError:return
         if not action:return
+        # In one-click mode the operator may still have the checkbox, a
+        # button or the presentation tab focused. An explicitly assigned
+        # horizontal arrow must advance live rather than navigate the UI.
+        # Keep normal Space/Return activation and all text/seek controls.
+        if kind in ('TButton','Button','TCheckbutton','Checkbutton','TRadiobutton','Radiobutton','TNotebook'):
+            if not (getattr(app,'cfg',{}).get('single_click_live') is True and
+                    action in ('next','previous') and event.keysym in ('Right','Left')):return
         if event.keysym=='space' and callable(getattr(widget,'command',None)):return
         app.guarded(getattr(app,action))
         return 'break'
