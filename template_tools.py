@@ -7,7 +7,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from weekly_template import WEEKLY_COLORS, LEGACY_WEEKLY_COLORS, next_service_week, weekly_dates, weekly_entry, weekly_sort, weekly_chunks, sample_weekly_entries, UPCOMING
+from weekly_template import WEEKLY_COLORS, LEGACY_WEEKLY_COLORS, next_service_week, weekly_dates, weekly_entry, weekly_sort, weekly_chunks, sample_weekly_entries, UPCOMING, weekly_font_sizes
 
 TEMPLATE_NAMES={'birthday':'Geburtstage','prayer':'Gebetsanliegen','weekly':'Wochenplan'}
 MONTHS=('Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember')
@@ -103,6 +103,7 @@ def validate_template(raw):
     if kind=='weekly':
         weekly_dates(d.get('year'),d.get('week'))
         d['year']=int(d['year']);d['week']=int(d['week']);d['filter_rhythm']=bool(d.get('filter_rhythm'))
+        d['font_sizes']=weekly_font_sizes(d.get('font_sizes'))
         d['upcoming_heading']=str(d.get('upcoming_heading','Bevorstehende Termine:')).strip()
         if len(d['upcoming_heading'])>100:raise ValueError('Überschrift der bevorstehenden Termine ist zu lang.')
     entries=d.get('entries',[])

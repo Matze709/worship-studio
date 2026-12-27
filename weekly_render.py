@@ -7,7 +7,7 @@ keeps wrapping and alignment identical on macOS and Windows.
 from functools import lru_cache
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
-from weekly_template import DAYS,UPCOMING,weekly_heading,weekly_slots
+from weekly_template import DAYS,UPCOMING,weekly_heading,weekly_slots,weekly_font_sizes
 
 SCALE=2
 WIDTH,HEIGHT=960,540
@@ -69,49 +69,69 @@ def appointment_lines(entry,top,bottom,width):
             return result
     return result
 
+def bounded_lines(value,size,width,height,multiline=True):
+    """Fit actual glyph bounds into the assigned cell, not just its width."""
+    if not value:return []
+    for size in range(size,2,-1):
+        lines=wrap(value,size,width) if multiline else [value]
+        heights=[font(size).getbbox(line,anchor='lt')[3]/SCALE for line in lines]
+        step=max(size*1.12,max(heights)+1)
+        if all(measure(line,size)<=width-1 for line in lines) and (len(lines)-1)*step+heights[-1]<=height-1:
+            return [(line,size,i*step) for i,line in enumerate(lines)]
+    # Validated template lengths fit in all cells at the minimum size.
+    return []
+
 def render_weekly(page,logo=None):
-    """Two-column KW50 layout measured from the PowerPoint master."""
+    """Two-column weekly layout with a projection-safe margin on every edge."""
     from weekly_template import weekly_dates
-    c=page['colors']
+    c=page['colors'];sizes=weekly_font_sizes(page.get('font_sizes'))
     image=Image.new('RGBA',(px(WIDTH),px(HEIGHT)),c['background'])
     draw=ImageDraw.Draw(image)
     def text(value,x,y,size,color,anchor='lt'):
         if value:draw.text((px(x),px(y)),value,font=font(size),fill=color,anchor=anchor)
+    def block(value,x,y,width,height,size,color,align='left',multiline=True):
+        pos=x+width/2 if align=='center' else x+width if align=='right' else x
+        anchor={'left':'lt','center':'mt','right':'rt'}[align]
+        for line,actual,offset in bounded_lines(value,size,width,height,multiline):
+            text(line,pos,y+offset,actual,color,anchor)
     def card(x,y,w,h,fill,outline):
         draw.rounded_rectangle(tuple(px(v) for v in (x,y,x+w,y+h)),radius=px(15),fill=fill,outline=outline,width=px(1))
-    def fit(value,size,width):
-        while size>6 and measure(value,size)>width:size-=1
-        return size
     dates=weekly_dates(page['year'],page['week'])
     title=page['heading']+f" KW {page['week']:02d}"
     date=dates[DAYS[0]].strftime('%d.%m.%Y')+' – '+dates[DAYS[-1]].strftime('%d.%m.%Y')
-    text(title,713,23,fit(title,32,410),c['foreground'],'mt')
-    text(date,713,62,fit(date,28,410),c['foreground'],'mt')
+    block(title,501,24,425,42,sizes['title'],c['foreground'],'center',False)
+    block(date,501,68,425,42,sizes['date'],c['foreground'],'center',False)
     for i,day in enumerate(DAYS[1:]):
         x=34 if i<5 else 501
-        y=(14,119,224,328,433)[i] if i<5 else (119,224)[i-5]
-        card(x,y,425,91,c['sidebar'],'#FFFFFF')
-        text(day,x+212.5,y+9,18,c['highlight'],'mt')
+        y=(24,124,224,324,424)[i] if i<5 else (124,224)[i-5]
+        card(x,y,425,86,c['sidebar'],'#FFFFFF')
+        block(day,x+12,y+6,401,25,sizes['day'],c['highlight'],'center',False)
         entries=[e for e in page['entries'] if e['day']==day]
         if day=='Sonntag':
             entries += [e for e in page['entries'] if e['day']=='Heute']
-        step=min(17,57/max(1,len(entries)))
+        # Reserve a separate bounded row for every appointment; use extra room
+        # for longer texts rather than allowing them to overlap neighboring cards.
+        step=49/max(1,len(entries))
         for j,e in enumerate(entries):
             value=' '.join(v for v in (e['time'],e['text']) if v)
             rhythm={'even':'gerade KW 14 tägig','odd':'ungerade KW 14 tägig'}.get(e['rhythm'],'')
-            size=fit(value,11,270 if rhythm else 397)
-            text(value,x+12,y+36+j*step,size,c['highlight'])
-            text(rhythm,x+413,y+36+j*step,fit(rhythm,11,125),c['highlight'],'rt')
-    card(501,328,425,196,c['accent'],'#C8C8C8')
-    text(page['upcoming_heading'].rstrip(':'),519,340,20,c['highlight'])
-    for j,e in enumerate(e for e in page['entries'] if e['day']==UPCOMING):
-        y=379+j*17
-        text(e['date'],519,y,11,c['highlight'])
-        text(e['time'],602,y,11,c['highlight'])
-        text(e['text'],652,y,fit(e['text'],11,260),c['highlight'])
+            row_y=y+32+j*step
+            block(value,x+12,row_y,268 if rhythm else 401,step-1,sizes['appointment'],c['highlight'])
+            if rhythm:block(rhythm,x+286,row_y,127,step-1,sizes['rhythm'],c['highlight'],'right')
+    card(501,324,425,186,c['accent'],'#C8C8C8')
+    block(page['upcoming_heading'].rstrip(':'),519,336,390,31,sizes['upcoming'],c['highlight'],multiline=False)
+    upcoming=[e for e in page['entries'] if e['day']==UPCOMING]
+    # The logo has its own area below the appointments, even on a full page.
+    step=min(40,(86 if logo is not None else 124)/max(1,len(upcoming)))
+    for j,e in enumerate(upcoming):
+        y=371+j*step
+        block(e['date'],519,y,80,step-2,sizes['appointment'],c['highlight'],multiline=False)
+        block(e['time'],603,y,48,step-2,sizes['appointment'],c['highlight'],multiline=False)
+        block(e['text'],655,y,255,step-2,sizes['appointment'],c['highlight'])
     if logo is not None:
         mark=logo.convert('RGBA').copy()
-        mark.thumbnail((px(155),px(70)),Image.Resampling.LANCZOS)
-        image.alpha_composite(mark,(px(751),px(444)))
-    if page.get('total',1)>1:text(f"{page['page']} / {page['total']}",918,530,10,c['highlight'],'rt')
+        height=min(70,49+max(0,86-len(upcoming)*step))
+        mark.thumbnail((px(155),px(height)),Image.Resampling.LANCZOS)
+        image.alpha_composite(mark,(px(906)-mark.width,px(505)-mark.height))
+    if page.get('total',1)>1:text(f"{page['page']} / {page['total']}",918,512,10,c['highlight'],'rt')
     return image.convert('RGB')

@@ -121,6 +121,44 @@ class WeeklyTemplateTests(unittest.TestCase):
         page['entries'].append(weekly_entry(UPCOMING,'19:00','Gemeindeabend','21.11.2025'))
         self.assertNotEqual(render_weekly(page,artwork(page['logo'])).tobytes(),im.tobytes())
 
+    def test_safe_margins_and_configured_font_sizes(self):
+        from PIL import Image,ImageChops
+        from weekly_render import render_weekly,px,bounded_lines,font,measure
+        from weekly_template import WEEKLY_FONT_SIZES
+        d=self.data();d['entries']=sample_weekly_entries()
+        d.pop('font_sizes')
+        self.assertEqual(validate_template(d)['font_sizes'],WEEKLY_FONT_SIZES)
+        page=template_pages(template_row(d))[0]
+        logo=artwork(page['logo'])
+        im=render_weekly(page,logo)
+        d['font_sizes']=dict(WEEKLY_FONT_SIZES,appointment='24',title=42,day=24,rhythm=16)
+        stored=template_row(d)
+        restored=default_template('weekly',saved=json.loads(json.dumps(stored['template'])))
+        self.assertEqual(restored['font_sizes']['appointment'],24)
+        self.assertEqual(restored['font_sizes']['title'],42)
+        bigger=render_weekly(template_pages(stored)[0],logo)
+        self.assertNotEqual(im.tobytes(),bigger.tobytes())
+        for image in (im,bigger):
+            bbox=ImageChops.difference(image,Image.new('RGB',image.size,page['colors']['background'])).getbbox()
+            self.assertGreaterEqual(bbox[0],px(30))
+            self.assertGreaterEqual(bbox[1],px(20))
+            self.assertLessEqual(bbox[2],px(930))
+            self.assertLessEqual(bbox[3],px(520))
+        self.assertEqual(bounded_lines('Termin',24,401,48)[0][1],24)
+        for width,height in ((268,15),(401,15),(255,19)):
+            lines=bounded_lines('W'*100,48,width,height)
+            self.assertEqual(''.join(line for line,_,_ in lines),'W'*100)
+            for line,size,y in lines:
+                self.assertLessEqual(measure(line,size),width)
+                self.assertLessEqual(y+font(size).getbbox(line,anchor='lt')[3]/2,height)
+        with self.assertRaises(ValueError):validate_template(dict(d,font_sizes={'title':49}))
+
+    def test_shared_sunday_card_paginates_without_losing_entries(self):
+        d=self.data();d['entries']=[weekly_entry(day,'10:00',f'{day} {i}') for day in ('Heute','Sonntag') for i in range(3)]
+        pages=template_pages(template_row(d))
+        self.assertEqual([len(p['entries']) for p in pages],[3,3])
+        self.assertCountEqual([e for p in pages for e in p['entries']],d['entries'])
+
     def test_native_weekly_canvas_and_live_snapshot(self):
         import tkinter as tk
         try:root=tk.Tk()
@@ -176,8 +214,11 @@ class WeeklyTemplateTests(unittest.TestCase):
                 field.delete(0,'end');field.insert(0,value)
             button(child,'Übernehmen').invoke()
             self.assertEqual(len(tree.get_children()),16)
+            size_selector=next(x for x in walk(w) if isinstance(x,ttk.Combobox) and tuple(map(str,x.cget('values')))==tuple(map(str,range(8,49))))
+            size_selector.set('40');root.update()
             button(w,'Zum Ablauf hinzufügen').invoke()
             row=a.append.call_args.args[0]
             self.assertEqual(row['template']['type'],'weekly')
+            self.assertEqual(row['template']['font_sizes']['title'],40)
             self.assertTrue(any(e['day']==UPCOMING and e['date']=='30.12.2026' and e['text']=='Gemeindeabend' for e in row['template']['entries']))
         finally:root.destroy()

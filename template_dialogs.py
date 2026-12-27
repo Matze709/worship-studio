@@ -3,7 +3,7 @@ import copy
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb
 from slide_layout import slide_rect
-from weekly_template import DAYS, UPCOMING, RHYTHMS, weekly_entry, weekly_sort, sample_weekly_entries
+from weekly_template import DAYS, UPCOMING, RHYTHMS, weekly_entry, weekly_sort, sample_weekly_entries, WEEKLY_FONT_SIZES
 from template_tools import (TEMPLATE_NAMES, MONTHS, COLORS, default_template, validate_template,
                             template_row, template_pages, template_entry, draw_template, image_data)
 
@@ -43,6 +43,7 @@ class TemplateDialogs:
         keys=('heading','subtitle','intro','month','week','verse','reference')+ (('year','upcoming_heading') if kind=='weekly' else ())
         vars={key:tk.StringVar(master=w,value=initial.get(key,'')) for key in keys}
         filter_rhythm=tk.BooleanVar(master=w,value=initial.get('filter_rhythm',False))
+        font_vars={k:tk.StringVar(master=w,value=initial['font_sizes'][k]) for k in WEEKLY_FONT_SIZES} if kind=='weekly' else {}
         single=tk.BooleanVar(master=w,value=initial['single']);entries=copy.deepcopy(initial['entries'])
         colors=dict(initial['colors']);images={k:initial[k] for k in ('logo','illustration')}
         error=tk.StringVar(master=w);page_label=tk.StringVar(master=w);page_index=0
@@ -54,7 +55,9 @@ class TemplateDialogs:
         def draft():
             data=dict(initial,**{k:v.get() for k,v in vars.items()})
             data.update(entries=copy.deepcopy(entries),single=single.get(),colors=dict(colors),**images)
-            if kind=='weekly':data['filter_rhythm']=filter_rhythm.get()
+            if kind=='weekly':
+                data['filter_rhythm']=filter_rhythm.get()
+                data['font_sizes']={k:v.get() for k,v in font_vars.items()}
             return validate_template(data)
         def redraw(*args):
             nonlocal page_index
@@ -174,6 +177,19 @@ class TemplateDialogs:
             ttk.Button(order,text='↑',width=4,command=lambda:move(-1)).pack(side='left')
             ttk.Button(order,text='↓',width=4,command=lambda:move(1)).pack(side='left',padx=3)
         table.bind('<Double-Button-1>',lambda e:entry_dialog(True))
+        if kind=='weekly':
+            fonts=ttk.Frame(left,padding=12);left.add(fonts,text='Schriftgrößen')
+            for key,label in (('title','Wochenüberschrift'),('date','Datumsbereich'),('day','Wochentage'),
+                              ('appointment','Termine / Uhrzeiten'),('rhythm','Rhythmus-Hinweis'),('upcoming','Weitere Termine – Titel')):
+                line=ttk.Frame(fonts);line.pack(fill='x',pady=4)
+                ttk.Label(line,text=label).pack(side='left',expand=True,anchor='w')
+                ttk.Combobox(line,textvariable=font_vars[key],values=list(range(8,49)),state='readonly',width=6).pack(side='left')
+                ttk.Label(line,text='px').pack(side='left',padx=(4,0))
+            ttk.Label(fonts,text='Größen bezogen auf 960 × 540. Bei Platzmangel wird der Text automatisch verkleinert.',
+                      wraplength=310).pack(anchor='w',pady=10)
+            def reset_fonts():
+                for key,value in WEEKLY_FONT_SIZES.items():font_vars[key].set(str(value))
+            ttk.Button(fonts,text='Schriftgrößen zurücksetzen',command=reset_fonts).pack(anchor='w')
         # Style settings remain separate from weekly content.
         if kind!='weekly':
             field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
@@ -223,6 +239,6 @@ class TemplateDialogs:
         else:
             ttk.Button(footer,text='Speichern' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',command=save).pack(side='right')
             ttk.Button(footer,text='Als Standardvorlage speichern …',command=save_default).pack(side='left')
-        for var in vars.values():var.trace_add('write',redraw)
+        for var in (*vars.values(),*font_vars.values()):var.trace_add('write',redraw)
         single.trace_add('write',redraw);filter_rhythm.trace_add('write',redraw);preview.bind('<Configure>',redraw)
         refresh()

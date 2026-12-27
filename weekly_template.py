@@ -7,6 +7,18 @@ UPCOMING='Bevorstehend'
 LEGACY_WEEKLY_COLORS={'background':'#FFFFFF','sidebar':'#F6E2D6','accent':'#C58B5B','highlight':'#2F5597','foreground':'#202020'}
 WEEKLY_COLORS={'background':'#FFFFFF','sidebar':'#F0E4D1','accent':'#FFFFFA','highlight':'#3C322D','foreground':'#BD1723'}
 RHYTHMS={'all':'Keine Einschränkung','even':'Gerade KW','odd':'Ungerade KW'}
+WEEKLY_FONT_SIZES={'title':32,'date':28,'day':18,'appointment':11,'rhythm':11,'upcoming':20}
+
+def weekly_font_sizes(raw=None):
+    if raw is None:raw={}
+    if not isinstance(raw,dict):raise ValueError('Ungültige Schriftgrößen für den Wochenplan.')
+    result={}
+    for key,default in WEEKLY_FONT_SIZES.items():
+        value=str(raw.get(key,default)).strip()
+        if not re.fullmatch(r'[0-9]{1,2}',value) or not 8<=int(value)<=48:
+            raise ValueError('Bitte Schriftgrößen zwischen 8 und 48 px wählen.')
+        result[key]=int(value)
+    return result
 
 def next_service_week(today):
     """The opening Sunday precedes the displayed ISO week."""
@@ -76,8 +88,11 @@ def weekly_chunks(data):
     """Keep the original eight columns on all pages; paginate each day separately."""
     visible=visible_weekly_entries(data)
     days={day:[e for e in visible if e['day']==day] for day in (*DAYS,UPCOMING)}
-    n=max(1,max((len(days[day])+2)//3 for day in DAYS),(len(days[UPCOMING])+3)//4)
-    return [[e for day in DAYS for e in days[day][i*3:i*3+3]]+days[UPCOMING][i*4:i*4+4] for i in range(n)]
+    # Both Sundays share the same visible card in the two-column layout.
+    sunday=days['Sonntag']+days['Heute']
+    groups=[days[day] for day in DAYS if day not in ('Heute','Sonntag')]+[sunday]
+    n=max(1,max((len(group)+2)//3 for group in groups),(len(days[UPCOMING])+3)//4)
+    return [sorted([e for group in groups for e in group[i*3:i*3+3]]+days[UPCOMING][i*4:i*4+4],key=weekly_sort) for i in range(n)]
 
 def weekly_slots(entries):
     """Assign each day's three entries to the original morning/middle/evening rows.
