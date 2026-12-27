@@ -1,6 +1,7 @@
 """Native file-drop preparation, independent of Tk and the current plan."""
 from pathlib import Path
 from bisect import bisect_right
+import time
 
 from media_library import IMAGE_TYPES,PRESENTATION_TYPES,VIDEO_TYPES,AUDIO_TYPES,import_medium,media_row
 MAX_FILES=30
@@ -54,21 +55,77 @@ def install_file_drop(app,browser):
     except (ImportError,RuntimeError,tk.TclError,AttributeError):
         return False
 
-    def position(event):
-        y=canvas.canvasy(event.y_root-canvas.winfo_rooty())
-        return drop_boundary(browser.row_offsets(),y)
+    # Native file drags do not emit the canvas's B1-Motion events. Keep
+    # their own edge-scroll timer and recompute the boundary after every step.
+    pointer=None
+    scroll_job=None
+    scroll_due=0.
+    interval=65
+
+    def position(root_y):
+        y=max(0,min(canvas.winfo_height(),root_y-canvas.winfo_rooty()))
+        return drop_boundary(browser.row_offsets(),canvas.canvasy(y))
     def allowed():
         return not getattr(app,'file_drop_busy',False) and app.r.grab_current() is None
+    def mark(slot,render=True):
+        if getattr(browser,'external_drop_slot',None)!=slot:
+            browser.external_drop_slot=slot
+            if render:browser.schedule()
+    def cancel_scroll():
+        nonlocal scroll_job
+        if scroll_job is not None:
+            canvas.after_cancel(scroll_job);scroll_job=None
+    def clear(render=True):
+        nonlocal pointer
+        pointer=None
+        cancel_scroll()
+        mark(None,render)
+    def scroll_units():
+        if pointer is None:return 0
+        x=pointer[0]-canvas.winfo_rootx()
+        y=pointer[1]-canvas.winfo_rooty()
+        w,h=canvas.winfo_width(),canvas.winfo_height()
+        if not (0<=x<w and 0<=y<h):return 0
+        zone=min(48,max(1,h//4))
+        first,last=canvas.yview()
+        if y<zone and first>0:return -2 if y<zone/3 else -1
+        if y>=h-zone and last<1:return 2 if y>=h-zone/3 else 1
+        return 0
+    def arm_scroll():
+        nonlocal scroll_job,scroll_due
+        if not scroll_units():
+            cancel_scroll()
+        elif scroll_job is None:
+            scroll_due=time.monotonic()+interval/1000
+            scroll_job=canvas.after(interval,scroll_tick)
+    def scroll_tick():
+        nonlocal scroll_job
+        scroll_job=None
+        if pointer is None:return
+        if not allowed():
+            clear();return
+        units=scroll_units()
+        if units:
+            canvas.yview_scroll(units,'units')
+            mark(position(pointer[1]))
+        arm_scroll()
     def hover(event):
-        if not allowed():return REFUSE_DROP
-        browser.external_drop_slot=position(event)
-        browser.schedule()
+        nonlocal pointer
+        if not allowed():
+            clear();return REFUSE_DROP
+        pointer=(event.x_root,event.y_root)
+        mark(position(pointer[1]))
+        # Some native Windows drag loops dispatch position events before
+        # Tk's timers. Let an overdue position event perform the same step,
+        # without running two independent scroll loops.
+        if scroll_job is not None and time.monotonic()>=scroll_due:
+            cancel_scroll();scroll_tick()
+        else:arm_scroll()
         return COPY
     def leave(event=None):
-        browser.external_drop_slot=None
-        browser.schedule()
+        clear()
     def drop(event):
-        slot=position(event);leave()
+        slot=position(event.y_root);clear()
         if not allowed():return REFUSE_DROP
         try:paths=list(canvas.tk.splitlist(event.data))
         except tk.TclError:return REFUSE_DROP
@@ -79,4 +136,5 @@ def install_file_drop(app,browser):
     canvas.dnd_bind('<<DropPosition>>',hover)
     canvas.dnd_bind('<<DropLeave>>',leave)
     canvas.dnd_bind('<<Drop>>',drop)
+    canvas.bind('<Destroy>',lambda event:clear(False),add='+')
     return True
