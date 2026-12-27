@@ -187,11 +187,17 @@ def text_geometry(canvas,payload,width,height):
             else:top=max(top,box['y']+box['h']+gap)
     elif footer and not isinstance(footer,dict):bottom-=height*.19
     header_top=top
+    header_rule_y=header_top+header_size*1.6
     if head:
-        if style:
+        if style or kind=='bible_reference':
             _,header_size,_=fit_body(canvas,head.upper(),family,header_size,tw,max(7,min(height*.25,(bottom-top)*.4)),weight='bold')
         hf=tkfont.Font(root=canvas,family=family,size=-header_size,weight='bold')
-        top+=max(header_size*2.7,len(wrap_lines(head.upper(),hf,tw))*hf.metrics('linespace')+header_size*.9)
+        header_lines=len(wrap_lines(head.upper(),hf,tw))
+        header_height=header_lines*hf.metrics('linespace')
+        header_rule_y=header_top+header_size*1.6
+        if kind=='bible_reference' and header_lines>1:
+            header_rule_y=header_top+header_height+header_size*.2
+        top+=max(header_size*2.7,header_height+header_size*.9)
     weight=style.get('weight','normal')
     spacing=style.get('line_spacing',100)/100
     if kind=='bible_reference':
@@ -210,8 +216,32 @@ def text_geometry(canvas,payload,width,height):
         px=max(minimum,group_px) if px>=minimum else px
         lines,px,lineheight=fit_body(canvas,body,family,px,tw,max(1,bottom-top),weight,
             style.get('line_spacing',100)/100,False)
-    return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,
+    return dict(pad=pad,tw=tw,factor=factor,top=top,bottom=bottom,header_top=header_top,header_size=header_size,header_rule_y=header_rule_y,
                 foot_size=foot_size,lines=lines,px=px,minimum_missed=px<minimum,lineheight=lineheight,next_box=box,style=style,weight=weight,credit=credit)
+
+def bible_verse_location(head):
+    match=re.fullmatch(r'(.+? \d+),(\d+) · (.+)',head)
+    return (match[1],int(match[2]),match[3]) if match else None
+
+
+def bible_passage_heading(slides):
+    """Use the complete resolved selection, with its actual translation(s)."""
+    runs=[]
+    for head,_ in slides:
+        location=bible_verse_location(head)
+        if location is None:continue
+        chapter,verse,version=location
+        if runs and runs[-1][0]==chapter and runs[-1][3]==version and runs[-1][2]+1==verse:
+            runs[-1]=(chapter,runs[-1][1],verse,version)
+        else:runs.append((chapter,verse,verse,version))
+    if not runs:return ''
+    same_version=len({r[3] for r in runs})==1
+    references=[]
+    for chapter,first,last,version in runs:
+        label=f'{chapter},{first}'+(f'–{last}' if first!=last else '')
+        references.append(label if same_version else label+' · '+version)
+    return '; '.join(references)+(' · '+runs[0][3] if same_version else '')
+
 
 def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=DESIGN_HEIGHT):
     """Pack adjacent complete verses, within the configured typography range.
@@ -219,22 +249,20 @@ def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=
     Use the exact same text area and spacing as the renderer, testing at
     the floor so that each page can later grow to the largest readable size.
     Never join different chapters, translations or nonconsecutive passages.
-    Split an individual verse only when it cannot fit on a page by itself.
+    Every page uses the full selected passage heading, including continuation
+    pages. Split an individual verse only when it cannot fit by itself.
     """
+    slides=list(slides)
     limits=bible_font_sizes(limits)
     floor={'min':limits['min'],'max':limits['min']}
+    full_heading=bible_passage_heading(slides)
     result=[];pending=[];previous=None
 
-    def reference(head):
-        match=re.fullmatch(r'(.+? \d+),(\d+) · (.+)',head)
-        return (match[1],int(match[2]),match[3]) if match else None
+    def heading(head):
+        return full_heading if bible_verse_location(head) else head
 
     def page(group):
-        head,body=group[0]
-        if len(group)==1:return head,body
-        first=reference(head);last=reference(group[-1][0])
-        return (f'{first[0]},{first[1]}–{last[1]} · {first[2]}',
-                '\n\n'.join(text for _,text in group))
+        return heading(group[0][0]),'\n\n'.join(text for _,text in group)
 
     def geometry(head,body):
         payload=(head,body,'#000000','#ffffff',family,floor['max'],'bible_reference',{'bible_font_sizes':floor})
@@ -246,7 +274,7 @@ def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=
         if pending:result.append(page(pending));pending.clear()
 
     for head,body in slides:
-        current=reference(head)
+        current=bible_verse_location(head)
         consecutive=(previous is not None and current is not None and
                      current[0]==previous[0] and current[2]==previous[2] and current[1]==previous[1]+1)
         if pending and consecutive:
@@ -254,14 +282,14 @@ def paginate_bible_slides(canvas,slides,family,limits,width=DESIGN_WIDTH,height=
             if fits(geometry(*page(candidate))):
                 pending.append((head,body));previous=current;continue
         flush();previous=current
-        g=geometry(head,body)
+        g=geometry(heading(head),body)
         if fits(g):
             pending.append((head,body));continue
         available=g['bottom']-g['top']
         count=int(available/g['lineheight'])
         if count<1:raise ValueError('Bibeltext passt bei dieser Mindestgröße nicht in das Layout. Bitte Mindestgröße reduzieren.')
         for start in range(0,len(g['lines']),count):
-            result.append((head,'\n'.join(g['lines'][start:start+count])))
+            result.append((heading(head),'\n'.join(g['lines'][start:start+count])))
     flush()
     return result
 
@@ -302,7 +330,7 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
     if head:
         hs=g['header_size']
         draw_lines(head.upper(),hs,g['header_top'],'bold')
-        yy=y+(g['header_top']+hs*1.6)*scale
+        yy=y+g['header_rule_y']*scale
         canvas.create_rectangle(x+pad*scale,yy,x+(pad+width*.045)*scale,
             yy+max(1,height*.006*scale),fill=fg,outline='',tags=tags)
     box=g['next_box']

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock,patch
 
 from app import App
-from slide_layout import bible_font_sizes,validate_bible_font_sizes,text_geometry,paginate_bible_slides
+from slide_layout import bible_font_sizes,validate_bible_font_sizes,text_geometry,paginate_bible_slides,bible_passage_heading
 from combination_tools import regions
 from song_settings import without_next_slide
 
@@ -79,8 +79,8 @@ class BibleFontSizeTests(unittest.TestCase):
         self.assertEqual([body for _,page in pages for body in page.split('\n\n')], [body for _,body in verses])
         offset=0
         for head,body in pages:
-            count=len(body.split('\n\n'));first=25+offset;last=first+count-1
-            self.assertEqual(head,f'Lukas 21,{first}'+(f'–{last}' if count>1 else '')+' · TEST')
+            count=len(body.split('\n\n'))
+            self.assertEqual(head,'Lukas 21,25–33 · TEST')
             g=text_geometry(self.canvas,(head,body,'#000000','#ffffff','Arial',40,'bible_reference',{'bible_font_sizes':limits}),960,540)
             self.assertGreaterEqual(g['px'],24);self.assertLessEqual(g['px'],40)
             self.assertLessEqual(len(g['lines'])*g['lineheight'],g['bottom']-g['top'])
@@ -99,10 +99,21 @@ class BibleFontSizeTests(unittest.TestCase):
                 ('Lukas 22,3 · NEU','3 Kurz'),('Johannes 22,4 · NEU','4 Kurz'),
                 ('Unbekannte Überschrift','Anderer Text')]
         pages=paginate_bible_slides(self.canvas,verses,'Arial',{'min':24,'max':40})
-        self.assertEqual([h for h,_ in pages],['Lukas 21,25–26 · TEST','Lukas 21,28 · TEST',
-            'Lukas 21,28 · TEST','Lukas 22,1 · TEST','Lukas 22,2–3 · NEU',
-            'Johannes 22,4 · NEU','Unbekannte Überschrift'])
+        full='Lukas 21,25–26 · TEST; Lukas 21,28 · TEST; Lukas 21,28 · TEST; Lukas 22,1 · TEST; Lukas 22,2–3 · NEU; Johannes 22,4 · NEU'
+        self.assertEqual(bible_passage_heading(verses),full)
+        self.assertEqual([h for h,_ in pages],[full]*6+['Unbekannte Überschrift'])
+        self.assertEqual([body for _,body in pages],['25 Kurz\n\n26 Kurz','28 Kurz','28 Wiederholt','1 Kurz','2 Kurz\n\n3 Kurz','4 Kurz','Anderer Text'])
         self.assertEqual([t for _,p in pages for t in p.split('\n\n')],[t for _,t in verses])
+
+    def test_full_heading_does_not_invent_missing_verses(self):
+        selected=[('Lukas 21,25 · TEST','25 Kurz'),('Lukas 21,27 · TEST','27 Kurz'),
+                  ('Lukas 22,1 · TEST','1 Kurz')]
+        expected='Lukas 21,25; Lukas 21,27; Lukas 22,1 · TEST'
+        self.assertEqual(bible_passage_heading(selected),expected)
+        pages=paginate_bible_slides(self.canvas,selected,'Arial',{'min':24,'max':40})
+        self.assertEqual(pages,[(expected,body) for _,body in selected])
+        self.assertEqual(bible_passage_heading(selected[:1]),'Lukas 21,25 · TEST')
+        self.assertEqual(bible_passage_heading([]),'')
 
     def test_long_verse_isolated_and_combination_uses_actual_region(self):
         verses=[('Lukas 21,25 · TEST','25 Kurz'),('Lukas 21,26 · TEST','26 '+' '.join(['Wort']*500)),
@@ -111,8 +122,9 @@ class BibleFontSizeTests(unittest.TestCase):
         for width,height in [(960,540),regions('split',50,False,0,0,960,540)[1][2:],
                              regions('overlay',30,False,0,0,960,540)[1][2:]]:
             pages=paginate_bible_slides(self.canvas,verses,'Arial',limits,width,height)
-            self.assertEqual(pages[0],verses[0])
-            self.assertEqual(pages[-1],('Lukas 21,27–28 · TEST','27 Kurz\n\n28 Kurz'))
+            self.assertEqual(pages[0],('Lukas 21,25–28 · TEST',verses[0][1]))
+            self.assertEqual(pages[-1],('Lukas 21,25–28 · TEST','27 Kurz\n\n28 Kurz'))
+            self.assertTrue(all(h=='Lukas 21,25–28 · TEST' for h,_ in pages))
             self.assertGreater(len(pages),3)
             self.assertEqual(' '.join(t for _,t in pages).split(),' '.join(t for _,t in verses).split())
             for head,body in pages:
@@ -155,6 +167,7 @@ class BibleRealFontTests(unittest.TestCase):
             limits={'min':24,'max':40}
             pages=paginate_bible_slides(root,verses,'Arial',limits)
             self.assertLess(len(pages),len(verses))
+            self.assertTrue(all(h=='Lukas 21,25–33 · TEST' for h,_ in pages))
             self.assertEqual([body for _,page in pages for body in page.split('\n\n')], [body for _,body in verses])
             for head,body in pages:
                 canvas.delete('all')
