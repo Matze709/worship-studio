@@ -210,6 +210,7 @@ class NativePowerPointUI:
         self.native_started_at=time.monotonic()
         self.native_stop_reason=None
         self.native_target=target
+        self._live_route_ids=tuple(active)
         self.direction_monitor_layout('live',False)
         self.live.set_output_clock(None)
         self.live.clear('PowerPoint startet …')
@@ -347,7 +348,8 @@ class NativePowerPointUI:
             # screen that can switch Spaces and hide the native slideshow.
             row=session.row
             previews=native_preview_pages(row)
-            self.live_monitor_title.set('Live · PowerPoint (Standbild-Vorschau)')
+            names=' / '.join(self.output_name(n) for n in (self.native_target,*self.native_mirror_ids))
+            self.live_monitor_title.set('Live · '+names+' · PowerPoint (Standbild-Vorschau)')
             if previews:
                 try:self.draw_image(self.live,previews[value])
                 except Exception:self.live.clear(f'PowerPoint · Folie {value+1} / {session.count}')
@@ -389,9 +391,11 @@ class NativePowerPointUI:
         for key in self.native_mirror_ids:
             secondary=self.windows.get(key)
             if secondary and secondary[0].winfo_exists() and not hold:secondary[1].clear()
+        self._live_route_ids=(target,*self.native_mirror_ids) if hold else ()
         self.native_mirror_ids=()
         if not hold:self.live.clear('PowerPoint beendet')
-        self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
+        names=' / '.join(self.output_name(n) for n in self._live_route_ids)
+        self.live_monitor_title.set('Live · '+(names or self.output_name(self.monitor_output)))
         if hold:
             self.native_held_row=session.row
             self.parts.mark_live(session.row,self.native_last_index)

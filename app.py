@@ -952,7 +952,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.geometry={n:tk.StringVar(value=coords.get(n,'960x540+0+0')) for n in self.targets}
         for n,(w,_) in self.windows.items():
             if n in self.targets and w.winfo_exists():w.title(self.output_name(n))
-        self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
+        App.update_live_monitor_title(self)
         if getattr(self,'song_live_ids',[]):
             self.sync_song_live_monitors({n:entry for n,entry in self.windows.items() if entry[0].winfo_exists()},self.song_live_ids)
         self.select();self.list.schedule()
@@ -1374,7 +1374,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             surface.set_output_clock(None);surface.clear()
         if key=='live':
             self.direction_live=enabled
-            if not enabled:self.live_monitor_title.set('Live · '+self.output_name(self.monitor_output))
+            App.update_live_monitor_title(self)
         return surface
 
     @staticmethod
@@ -1443,8 +1443,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         others=[n for n in prepared if n!=primary]
         if all(self.same_live_content(main,prepared[n][1]) for n in others):others=[]
         self.show_monitor_choices('live',primary,others,lambda view,n:self.copy_song_surface(view,prepared[n][1]))
-        names=[self.output_name(n) for n in active]
-        self.live_monitor_title.set('Live · '+(self.output_name(primary)+' / weitere Ausgaben' if others else ('Alle Ausgaben' if len(names)>1 else self.output_name(primary))))
+        App.update_live_monitor_title(self,active)
 
     def preview_slide(self,e=None):
         loader=vars(self).get('_preview_images')
@@ -1551,9 +1550,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         view.set_output_size(self.output_format_size(n))
         view.set_output_clock(self.output_clock_layout(n));view.cancel_clock()
         return None,view
+    def update_live_monitor_title(self,active=None):
+        # The heading describes the live routing, not the number of preview
+        # panels. Identical images can share a panel without hiding a target.
+        if active is not None:self._live_route_ids=tuple(active)
+        ids=vars(self).get('_live_route_ids',())
+        profiles=vars(self).get('output_profiles')
+        names=output_names(ids,profiles) if profiles is not None else [self.output_name(n) for n in ids]
+        label=' / '.join(names) if names else self.output_name(self.monitor_output)
+        self.live_monitor_title.set('Live · '+label)
     def remember_live_route(self,active,screens):
+        self._live_route_ids=tuple(active)
         self._offline_live_ids={n for n in active if n in screens and screens[n] is None}
     def live_route_status(self,title,active):
+        App.update_live_monitor_title(self,active)
         offline=vars(self).get('_offline_live_ids',set())
         message='Live: '+title+' · '+', '.join(output_names(active,self.output_profiles))
         if offline:message+=' · Nur intern: '+', '.join(output_names([n for n in active if n in offline],self.output_profiles))+' (Bildschirm nicht verbunden)'
@@ -1567,6 +1577,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if w.winfo_width()>1 and w.winfo_height()>1:
             self.geometry[n].set(actual);w.configured_geometry=actual
     def close_output(self,n):
+        self._live_route_ids=tuple(key for key in vars(self).get('_live_route_ids',()) if key!=n)
         entry=self.windows.pop(n,None)
         if entry:self.remember_manual_output_geometry(n,entry[0])
         if entry and entry[0].winfo_exists():entry[0].destroy()
@@ -1581,7 +1592,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 self.refresh_monitor_formats()
                 source=self.windows[self.live_output_id][1]
                 self.copy_song_surface(self.live,source)
-                self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
         elif getattr(self,'song_live_ids',[]):
             self.song_live_ids=[key for key in self.song_live_ids if key!=n]
             remaining={key:entry for key,entry in self.windows.items() if entry[0].winfo_exists()}
@@ -1601,7 +1611,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 self.live_output_id=self.monitor_output if self.monitor_output in remaining else remaining[0]
                 self.refresh_monitor_formats()
                 self.copy_song_surface(self.live,self.windows[self.live_output_id][1])
-                self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
         elif n==(getattr(self,'live_output_id',None) or self.monitor_output):
             self.live_output_id=self.monitor_output
             self.refresh_monitor_formats()
@@ -1611,6 +1620,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             session['active']=[key for key in session['active'] if key!=n]
             if not session['active']:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         if not self.windows:self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
+        App.update_live_monitor_title(self)
     def close_all_outputs(self,event=None):
         if not self.stop_native(self.close_all_outputs):return "break"
         for n in list(self.windows):self.close_output(n)
@@ -1921,7 +1931,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             self.stop_media();finished(str(exc));return
         self.media_pause_button.configure(text='Pause');self.media_controls.pack(fill='x',pady=(4,0))
         self.live_name.set(row['title']);self.parts.mark_live(row,index)
-        self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
         App.live_route_status(self,row['title'],active)
 
     def go(self):
@@ -1978,7 +1987,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.live_output_id=(self.monitor_output if self.monitor_output in active else active[0]) if timer_style is not None else self.monitor_output
         self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
-        if timer_style is not None:self.live_monitor_title.set('Live · '+self.output_name(self.live_output_id))
         self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in active else None)
         for n in self.targets:
             if n not in active:
@@ -2033,6 +2041,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if not self.stop_native(self.black):return
         self.native_held_row=None
         self._offline_live_ids=set()
+        self._live_route_ids=()
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for w,v in self.windows.values():

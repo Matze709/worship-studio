@@ -245,10 +245,12 @@ class StudioFeatures(unittest.TestCase):
         prepared={'Beamer':(Mock(),beamer),'Stage':(Mock(),stage)}
         app.App.sync_song_live_monitors(a,prepared,['Beamer','Stage'])
         a.direction_monitor_layout.assert_called_with('live',False)
+        a.live_monitor_title.set.assert_called_with('Live · Beamer / Stage')
         a.live.text_slide.assert_called_with(*payload,rich_runs=None)
         stage.payload=payload[:-1]+('ALS NÄCHSTES · Vers 2',)
         app.App.sync_song_live_monitors(a,prepared,['Beamer','Stage'])
         a.direction_monitor_layout.assert_called_with('live',True)
+        a.live_monitor_title.set.assert_called_with('Live · Beamer / Stage')
         a.direction_monitor_layout.return_value.text_slide.assert_called_with(*stage.payload,rich_runs=None)
         stage.payload=payload
         beamer.mode='image';beamer.original=object()
@@ -270,6 +272,34 @@ class StudioFeatures(unittest.TestCase):
         app.App.change_secondary_monitor(a,'live',1)
         self.assertEqual(a.direction_secondary['live'],'output-extra')
         a.direction_panels['live'][1].text_slide.assert_called_with(*extra.payload,rich_runs=None)
+    def test_live_heading_uses_actual_routes_even_with_one_preview_panel(self):
+        a=Mock();a.close_pending=False;a.monitor_output='Beamer'
+        a.output_profiles=[{'id':'Beamer','name':'Beamer'},{'id':'Stage','name':'Stagemonitor (Samsung)'},{'id':'foyer','name':'Foyer'}]
+        a.output_name.side_effect=lambda n:app.App.output_name(a,n)
+        a.direction_panels={'live':(Mock(),Mock())}
+        a.direction_secondary={};a.direction_monitor_choices={}
+        a.direction_monitor_layout.side_effect=lambda *args:app.App.direction_monitor_layout(a,*args)
+        a.targets={p['id']:Mock() for p in a.output_profiles}
+        a.windows={n:(Mock(),Mock()) for n in a.targets}
+        a.window.side_effect=lambda n,*args,**kwargs:a.windows[n]
+        a.idx.return_value=0;a.parts.curselection.return_value=(0,)
+        a.rows=[{'kind':'bible','title':'Lukas 1,38'}];a.slides=[('Lukas 1,38','Beispieltext')]
+        a.colors.return_value=('#000000','#FFFFFF');a.slide_payload.return_value=()
+        a.output_screens.return_value={};a.behavior.get.return_value='Schwarz'
+        a.row_outputs.return_value=['Beamer','Stage']
+        app.App.go(a)
+        a.live_monitor_title.set.assert_called_with('Live · Beamer / Stagemonitor (Samsung)')
+        a.direction_monitor_layout.assert_called_with('live',False)
+        # Reflow or previewing a different position must not overwrite live routing.
+        a.row_outputs.return_value=['foyer']
+        app.App.direction_monitor_layout(a,'live',False)
+        a.live_monitor_title.set.assert_called_with('Live · Beamer / Stagemonitor (Samsung)')
+        a.output_profiles[1]['name']='Bühne'
+        app.App.update_live_monitor_title(a)
+        a.live_monitor_title.set.assert_called_with('Live · Beamer / Bühne')
+        app.App.go(a)
+        a.live_monitor_title.set.assert_called_with('Live · Foyer')
+
     def test_plan_content_colors(self):
         from workspace_style import plan_row_colors
         for mode in ('light','dark'):
