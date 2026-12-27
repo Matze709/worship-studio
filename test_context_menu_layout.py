@@ -60,6 +60,35 @@ class ContextMenuLayoutTests(unittest.TestCase):
         area=windows_work_area(0,0)
         self.assertGreater(area[2],area[0]);self.assertGreater(area[3],area[1])
 
+    def test_menu_dismissal_requires_click_or_focus_loss_not_pointer_movement(self):
+        from editing_tools import bind_menu_dismissal
+        window=Mock();close=Mock();bindings={}
+        window.winfo_rootx.return_value=100;window.winfo_rooty.return_value=100
+        window.winfo_width.return_value=320;window.winfo_height.return_value=500
+        window.bind.side_effect=lambda name,fn,**kwargs:bindings.update({name:fn})
+        window.after.return_value='focus-timer'
+        cancel=bind_menu_dismissal(window,close)
+        # No pointer polling, motion or leave binding can close the menu.
+        window.after.assert_not_called()
+        self.assertEqual(set(bindings),{'<ButtonPress-1>','<ButtonPress-2>','<ButtonPress-3>','<FocusOut>'})
+        bindings['<ButtonPress-1>'](SimpleNamespace(x_root=120,y_root=130))
+        close.assert_not_called()
+        self.assertEqual(bindings['<ButtonPress-1>'](SimpleNamespace(x_root=50,y_root=130)),'break')
+        close.assert_called_once_with(False)
+        close.reset_mock()
+        # Switching focus between checkboxes, buttons and title entry is safe.
+        window.focus_displayof.return_value.winfo_toplevel.return_value=window
+        bindings['<FocusOut>'](None);bindings['<FocusOut>'](None)
+        window.after.assert_called_once()
+        window.after.call_args.args[1]()
+        close.assert_not_called()
+        # Actual focus loss still dismisses the menu.
+        window.focus_displayof.return_value=None
+        bindings['<FocusOut>'](None);window.after.call_args.args[1]()
+        close.assert_called_once_with(False)
+        bindings['<FocusOut>'](None);cancel();cancel()
+        window.after_cancel.assert_called_once_with('focus-timer')
+
     def test_long_real_menu_stays_visible_and_scrolls(self):
         from editing_tools import EditingTools
         from workspace_style import palette
@@ -99,5 +128,14 @@ class ContextMenuLayoutTests(unittest.TestCase):
             last=next(c for c in walk(w) if isinstance(c,tk.Label) and c.cget('text')=='›  Aktion 24')
             self.assertLess(last.winfo_rooty(),w.winfo_rooty()+w.winfo_height())
             self.assertGreater(last.winfo_rooty()+last.winfo_height(),canvas.winfo_rooty())
+            # Moving away for longer than the old 450 ms timeout must be safe.
+            # Mock only the pointer and focus to isolate this from the desktop WM.
+            with patch.object(w,'winfo_pointerxy',return_value=(w.winfo_rootx()-30,w.winfo_rooty()-30)), \
+                 patch.object(w,'focus_displayof',return_value=w):
+                waited=tk.BooleanVar(master=root,value=False)
+                root.after(750,lambda:waited.set(True))
+                root.wait_variable(waited)
+                self.assertTrue(w.winfo_exists())
+                self.assertTrue(w.winfo_ismapped())
             w.destroy()
         finally:root.destroy()

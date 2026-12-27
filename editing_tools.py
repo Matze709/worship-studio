@@ -93,6 +93,35 @@ def popup(menu,event,widget):
     finally:menu.grab_release()
     return 'break'
 
+def bind_menu_dismissal(window,close):
+    """Match ordinary context menus: moving the pointer alone never dismisses."""
+    focus_job=None
+    def cancel_pending():
+        nonlocal focus_job
+        if focus_job is not None:
+            try:window.after_cancel(focus_job)
+            except tk.TclError:pass
+            focus_job=None
+    def outside(event):
+        x,y=event.x_root,event.y_root
+        if not (window.winfo_rootx()<=x<window.winfo_rootx()+window.winfo_width()
+                and window.winfo_rooty()<=y<window.winfo_rooty()+window.winfo_height()):
+            close(False);return 'break'
+    for button in (1,2,3):window.bind(f'<ButtonPress-{button}>',outside)
+    def focus_check():
+        nonlocal focus_job
+        focus_job=None
+        if not window.winfo_exists():return
+        focused=window.focus_displayof()
+        if focused is None or focused.winfo_toplevel()!=window:close(False)
+    def focus_out(event):
+        nonlocal focus_job
+        # Focus can briefly leave one menu control when entering another.
+        if focus_job is None:focus_job=window.after(100,focus_check)
+    window.bind('<FocusOut>',focus_out,add='+')
+    return cancel_pending
+
+
 class EditingTools:
     def rename_plan_title(self,row,title):
         """Rename the plan label, not the underlying song, file or Bible reference."""
@@ -205,13 +234,6 @@ class EditingTools:
                 ttk.Checkbutton(section,text=name,variable=choices[profile['id']],command=persist).grid(row=2+j//columns,column=j%columns,sticky='w',padx=(0,8))
             tk.Frame(frame,bg=p['edge'],height=1).pack(fill='x',padx=7,pady=3)
         rows=[];commands=[];current=[0];oldfocus=widget.focus_get()
-        pending={'pointer':None,'focus':None}
-        def cancel_pending():
-            for key,job in pending.items():
-                if job is not None:
-                    try:w.after_cancel(job)
-                    except tk.TclError:pass
-                    pending[key]=None
         def close(restore_focus=True):
             if w.winfo_exists():
                 cancel_pending()
@@ -220,6 +242,7 @@ class EditingTools:
                 w.destroy()
                 if self.context_window is w:self.context_window=None
                 if restore_focus and oldfocus is not None and oldfocus.winfo_exists():oldfocus.focus_set()
+        cancel_pending=bind_menu_dismissal(w,close)
         def destroyed(e):
             if e.widget is w:
                 cancel_pending()
@@ -249,36 +272,6 @@ class EditingTools:
         if not rows:w.destroy();return 'break'
         def step(d):
             activate((current[0]+d)%len(rows));return 'break'
-        def inside(x,y):
-            return w.winfo_rootx()<=x<w.winfo_rootx()+w.winfo_width() and w.winfo_rooty()<=y<w.winfo_rooty()+w.winfo_height()
-        def outside(e):
-            if not inside(e.x_root,e.y_root):close(False);return 'break'
-        for button in (1,2,3):w.bind(f'<ButtonPress-{button}>',outside)
-        def focus_check():
-            pending['focus']=None
-            if not w.winfo_exists():return
-            focused=w.focus_displayof()
-            if focused is None or focused.winfo_toplevel()!=w:close(False)
-        def focus_out(e):
-            if pending['focus'] is None:pending['focus']=w.after(100,focus_check)
-        w.bind('<FocusOut>',focus_out,add='+')
-        # Allow brief excursions across menu edges and keep keyboard navigation usable.
-        import time
-        pointer_start=[None];seen_inside=[False];outside_since=[None]
-        def watch_pointer():
-            pending['pointer']=None
-            if not w.winfo_exists():return
-            point=w.winfo_pointerxy()
-            if editing[0]:
-                outside_since[0]=None
-            elif inside(*point):
-                seen_inside[0]=True;outside_since[0]=None
-            elif seen_inside[0] or point!=pointer_start[0]:
-                now=time.monotonic()
-                if outside_since[0] is None:outside_since[0]=now
-                elif now-outside_since[0]>=0.45:
-                    close(False);return
-            pending['pointer']=w.after(100,watch_pointer)
         def menu_escape(e):
             if editing[0]:return cancel_title()
             close();return 'break'
@@ -334,8 +327,6 @@ class EditingTools:
         rect=relayout_menu()
         correct_windows_position(w,rect)
         w.grab_set();w.focus_force();activate(0,False)
-        pointer_start[0]=w.winfo_pointerxy()
-        pending['pointer']=w.after(100,watch_pointer)
         return 'break'
 
     def context_selected(self,event,widget=None):
