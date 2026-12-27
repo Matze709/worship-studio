@@ -196,7 +196,7 @@ class ChurchTools:
                 except Exception as exc:errors[key]=exc
         return errors
 
-    def _prepare_download(self,url,destination,limit=50*1024*1024,*,name=None,purpose=None,size_hint=None,allow_json=False):
+    def _prepare_download(self,url,destination,limit=50*1024*1024,*,name=None,purpose=None,size_hint=None,allow_json=False,song_title=''):
         """Inspect headers only, obtain explicit user consent, then stream a local file.
         No caller (including automatic verification) can bypass this gate.
         """
@@ -271,7 +271,7 @@ class ChurchTools:
         size_origin='header' if size is not None else 'metadata' if fallback is not None else ''
         if size is None:size=fallback
         if size is not None and size>limit:raise ValueError('Datei überschreitet das Downloadlimit.')
-        info=DownloadInfo(name,purpose,target,resolved,size,limit,size_origin)
+        info=DownloadInfo(name,purpose,target,resolved,size,limit,size_origin,song_title)
         allowed=min(limit,size) if size is not None else limit
         def transfer():
             if not getattr(confirm,'available',lambda:True)():raise DownloadCancelled()
@@ -431,10 +431,10 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
     from churchtools_writeback import digest
     warnings=[];requests={};song_rows={};attachments=[]
     with tempfile.TemporaryDirectory(prefix='worship-ct-import-') as tmp:
-        def add(url,name,purpose,limit,size=None):
+        def add(url,name,purpose,limit,size=None,*,song_title=''):
             # One transfer even if the same song occurs twice.
             if url not in requests:
-                requests[url]=(url,Path(tmp)/str(len(requests)),dict(name=name,purpose=purpose,limit=limit,size_hint=size))
+                requests[url]=(url,Path(tmp)/str(len(requests)),dict(name=name,purpose=purpose,limit=limit,size_hint=size,song_title=song_title))
             return url
         for row in rows:
             if row.get('kind')!='song':continue
@@ -447,7 +447,7 @@ def import_agenda_files(client,rows,event_id,with_files,data_home,import_image,i
                 if not files:raise ValueError('Keine .sng-Datei im ChurchTools-Arrangement gefunden.')
                 if len(files)!=1:raise ValueError('Mehrere .sng-Dateien vorhanden – bitte in ChurchTools eindeutig zuordnen.')
                 label,url=files[0];meta=client.file_download_metadata.get(url,{})
-                key=add(url,meta.get('name') or label,'Lied: '+row['title'],4*1024*1024,meta.get('size'))
+                key=add(url,meta.get('name') or label,'Lied: '+row['title'],4*1024*1024,meta.get('size'),song_title=row['title'])
                 song_rows.setdefault(key,[]).append(row)
             except Exception as exc:
                 row['warning']='ChurchTools: '+str(exc) if isinstance(exc,ValueError) else 'ChurchTools-Lieddatei nicht abrufbar.'

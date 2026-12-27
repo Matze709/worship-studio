@@ -179,6 +179,22 @@ class ConfirmationTests(unittest.TestCase):
         self.assertEqual(download_type('Lobpreis.SNG'),('Lied','song'))
         self.assertEqual(download_type('Test.PPTX'),('Präsentation','presentation'))
 
+    def test_song_download_display_uses_ct_title_not_storage_filename(self):
+        from download_confirmation import DownloadBatch
+        technical='2b3a7b7dbbdcdb6a8e255660c3c74547.sng'
+        title='Beispiel: Größe & Freude (Arrangement)'
+        song=DownloadInfo(technical,'Lied: '+title,BASE+'/a',BASE+'/a',42,4096,song_title=title)
+        image=DownloadInfo('Bild.png','Veranstaltungsanhang: Bild.png',BASE+'/b',BASE+'/b',None,4096)
+        fallback=DownloadInfo('Original.sng','Anhang',BASE+'/c',BASE+'/c',3,4096,song_title='  ')
+        self.assertEqual(song.name,technical)
+        self.assertEqual(song.display_name,title)
+        self.assertEqual(song.display_purpose,'SNG-Datei')
+        self.assertEqual(image.display_name,'Bild.png')
+        self.assertEqual(fallback.display_name,'Original.sng')
+        message=DownloadBatch((song,image)).message()
+        self.assertIn(title,message);self.assertNotIn(technical,message)
+        self.assertIn('Bild.png',message)
+
     def test_batch_dialog_selection_and_cancellation(self):
         import tkinter as tk
         from download_confirmation import DownloadBatch,ask_download_batch
@@ -189,7 +205,7 @@ class ConfirmationTests(unittest.TestCase):
             root.withdraw()
             parent=tk.Toplevel(root);parent.geometry('600x450');parent.update()
             parent.grab_set()
-            files=(DownloadInfo('A.sng','Lied',BASE+'/a?token=SECRET',BASE+'/a',42,4096),
+            files=(DownloadInfo('2b3a7b7dbbdcdb6a8e255660c3c74547.sng','Lied: Beispiel',BASE+'/a?token=SECRET',BASE+'/a',42,4096,song_title='Beispiel'),
                    DownloadInfo('B.png','Anhang',BASE+'/b',BASE+'/b',None,4096))
             batch=DownloadBatch(files)
             for mode,expected in [('partial',(1,)),('empty',()),('all',(0,1)),('cancel',False)]:
@@ -208,6 +224,7 @@ class ConfirmationTests(unittest.TestCase):
                         def button(label):
                             return next(w for w in buttons if w.text==label)
                         self.assertEqual(len(boxes),2)
+                        self.assertEqual([w.cget('text') for w in boxes],['Beispiel','B.png'])
                         self.assertTrue(all(int(w.getvar(w.cget('variable')))==1 for w in boxes))
                         self.assertFalse(any('SECRET' in str(w.cget('text')) for w in descendants if isinstance(w,tk.Label)))
                         if mode=='cancel':
@@ -245,11 +262,12 @@ class ConfirmationTests(unittest.TestCase):
                 def confirm(info):
                     self.assertIsInstance(info,DownloadBatch)
                     self.assertEqual([x.name for x in info.files],['A.sng','B.pdf'])
+                    self.assertEqual([x.display_name for x in info.files],['Liedtitel aus CT','B.pdf'])
                     self.assertEqual(methods(opener),['HEAD','HEAD'])
                     return approved
                 client=ChurchTools(BASE,'token',confirm_download=Mock(side_effect=confirm))
                 a,b=Path(temp)/'a',Path(temp)/'b'
-                requests={'a':('/a',a,{'name':'A.sng'}),'b':('/b',b,{'name':'B.pdf'})}
+                requests={'a':('/a',a,{'name':'A.sng','song_title':'Liedtitel aus CT'}),'b':('/b',b,{'name':'B.pdf'})}
                 with patch('urllib.request.build_opener',return_value=opener):
                     if approved:
                         self.assertEqual(client.download_batch(requests),{})

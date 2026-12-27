@@ -53,6 +53,17 @@ class DownloadInfo:
     size:int|None
     limit:int
     size_origin:str=''
+    song_title:str=''
+
+    @property
+    def display_name(self):
+        # A ChurchTools song title is independent of its stored SNG filename.
+        return clean(self.song_title).strip() or clean(self.name)
+
+    @property
+    def display_purpose(self):
+        if clean(self.song_title).strip():return 'SNG-Datei'
+        return clean(self.purpose)
 
     def message(self):
         size=human_size(self.size)
@@ -73,7 +84,7 @@ class DownloadBatch:
     def message(self):
         lines=[f'{len(self.files)} Dateien aus ChurchTools herunterladen?']
         for info in self.files:
-            lines.append(f'{clean(info.name)} – {human_size(info.size)} (max. {human_size(info.limit)})\n{clean(info.purpose)}\n{source_label(info.source)}'+(' → '+source_label(info.resolved_source) if info.resolved_source!=info.source else ''))
+            lines.append(f'{info.display_name} – {human_size(info.size)} (max. {human_size(info.limit)})\n{info.display_purpose}\n{source_label(info.source)}'+(' → '+source_label(info.resolved_source) if info.resolved_source!=info.source else ''))
         return '\n\n'.join(lines)
 
 def selection_summary(files,indices):
@@ -191,7 +202,7 @@ def ask_download_batch(parent,info,p=None):
         row.pack(fill='x',pady=(0,7))
         row.columnconfigure(1,weight=1)
         tk.Frame(row,bg=colors[3] if colors else p['accent'],width=4).grid(row=0,column=0,rowspan=3,sticky='ns')
-        check=tk.Checkbutton(row,text=clean(file.name),variable=var,command=refresh,
+        check=tk.Checkbutton(row,text=file.display_name,variable=var,command=refresh,
             bg=p['panel'],fg=p['ink'],activebackground=p['panel'],activeforeground=p['ink'],
             selectcolor=p['panel'],font=('TkDefaultFont',10,'bold'),anchor='w',
             justify='left',wraplength=400,highlightthickness=1,highlightbackground=p['panel'],
@@ -201,7 +212,7 @@ def ask_download_batch(parent,info,p=None):
         amount=tk.Label(row,text=human_size(file.size),bg=p['panel'],fg=p['ink'],
                         font=('TkDefaultFont',10,'bold'),justify='right')
         amount.grid(row=0,column=2,sticky='ne',padx=(4,12),pady=(10,0))
-        purpose=kind+' · '+clean(file.purpose)
+        purpose=kind+' · '+file.display_purpose
         if file.size_origin=='metadata':purpose+=' · Größe laut Dateiliste'
         purpose_label=tk.Label(row,text=purpose,bg=p['panel'],fg=colors[2] if colors else p['muted'],
                  anchor='w',justify='left',wraplength=460)

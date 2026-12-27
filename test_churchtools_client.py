@@ -330,6 +330,10 @@ class ChurchToolsTests(unittest.TestCase):
             return []
         def batch(requests):
             self.assertEqual(set(requests),{'/neu','/bild'})
+            self.assertEqual(requests['/neu'][2]['name'],'Abweichender Dateiname.SNG')
+            self.assertEqual(requests['/neu'][2]['song_title'],'Lokaler Titel')
+            self.assertEqual(requests['/bild'][2]['name'],'Bild.png')
+            self.assertEqual(requests['/bild'][2]['song_title'],'')
             requests['/neu'][1].write_bytes(b'#Title=CT\n---\nVers 1\nAktueller Text')
             requests['/bild'][1].write_bytes(b'image')
             return {}
@@ -341,6 +345,7 @@ class ChurchToolsTests(unittest.TestCase):
             self.assertEqual(rows[0]['song']['sections'][0]['text'],'Aktueller Text')
             self.assertEqual(rows[1]['song'],rows[0]['song'])
             self.assertEqual(rows[0]['churchtools_origin']['arrangement_id'],9)
+            self.assertEqual(rows[0]['churchtools_origin']['filename'],'Abweichender Dateiname.SNG')
             self.assertIsNone(rows[2]['song'])
             self.assertTrue(warnings)
             self.assertEqual(extra[1]['title'],'Bild')
