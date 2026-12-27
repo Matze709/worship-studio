@@ -601,8 +601,19 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         style.configure('.',background=PANEL,foreground=INK,font=('TkDefaultFont',10))
         style.configure('TFrame',background=PANEL)
         style.configure('Workspace.TNotebook',background=PANEL,borderwidth=0,tabmargins=(0,0,0,3))
-        style.configure('Workspace.TNotebook.Tab',background=WELL,foreground=INK,padding=(10,7),borderwidth=0)
-        style.map('Workspace.TNotebook.Tab',background=[('selected',ACCENT),('active',RAISED)],foreground=[('selected','white')])
+        # Clam's inherited selected-state padding overrides a plain configure()
+        # and used to shrink the selected tab below the inactive tab. Define both
+        # states locally, with the selected tab slightly taller in both themes.
+        style.configure('Workspace.TNotebook.Tab',background=WELL,foreground=INK,
+                        padding=(12,7,12,7),borderwidth=0,
+                        bordercolor=EDGE,lightcolor=EDGE,darkcolor=EDGE)
+        style.map('Workspace.TNotebook.Tab',
+                  padding=[('selected',(12,9,12,8)),('!selected',(12,7,12,7))],
+                  background=[('selected',ACCENT),('active',RAISED),('!selected',WELL)],
+                  foreground=[('selected','white'),('!selected',INK)],
+                  bordercolor=[('selected',ACCENT),('!selected',EDGE)],
+                  lightcolor=[('selected',ACCENT),('!selected',EDGE)],
+                  darkcolor=[('selected',ACCENT),('!selected',EDGE)])
         style.configure('TLabel',background=PANEL,foreground=INK)
         style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',9,'bold'))
         style.configure('DialogMuted.TLabel',background=PANEL,foreground=MUTED,font=('TkDefaultFont',10))

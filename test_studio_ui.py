@@ -714,6 +714,50 @@ class StudioFeatures(unittest.TestCase):
         self.assertEqual(palette('invalid'),light)
         light['bg']='changed'
         self.assertNotEqual(palette('light')['bg'],'changed')
+    def test_workspace_tab_style_overrides_clam_selected_padding(self):
+        for mode in ('light','dark'):
+            a=Mock();a.appearance=mode;a.ui_palette={}
+            with patch('studio_ui.ttk.Style') as style:
+                app.App.apply_appearance_style(a)
+            style.return_value.theme_use.assert_called_once_with('clam')
+            tab=next(call.kwargs for call in style.return_value.map.call_args_list
+                     if call.args==('Workspace.TNotebook.Tab',))
+            padding=dict(tab['padding'])
+            self.assertGreaterEqual(padding['selected'][1]+padding['selected'][3],
+                                    padding['!selected'][1]+padding['!selected'][3])
+            self.assertEqual(padding['selected'][::2],padding['!selected'][::2])
+            self.assertEqual(dict(tab['background'])['selected'],palette(mode)['accent'])
+            self.assertEqual(dict(tab['background'])['!selected'],palette(mode)['well'])
+            self.assertEqual(dict(tab['foreground'])['selected'],'white')
+
+    def test_workspace_tabs_render_active_at_least_as_tall(self):
+        from tkinter import ttk
+        from types import SimpleNamespace
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('640x300')
+            a=SimpleNamespace(r=root,appearance='light')
+            app.App.apply_appearance_style(a)
+            tabs=ttk.Notebook(root,style='Workspace.TNotebook')
+            tabs.pack(fill='both',expand=True)
+            tabs.add(ttk.Frame(tabs),text='Präsentation')
+            tabs.add(ttk.Frame(tabs),text='Bibel-Live-Erkennung')
+            for mode in ('light','dark'):
+                a.appearance=mode;app.App.apply_appearance_style(a)
+                for selected in (0,1):
+                    tabs.select(selected);root.update()
+                    # Sample the actual tab hit regions above the content pane.
+                    ys=[set(),set()]
+                    for y in range(tabs.winfo_children()[selected].winfo_y()):
+                        for x in range(0,tabs.winfo_width(),3):
+                            try:index=tabs.index(f'@{x},{y}')
+                            except tk.TclError:continue
+                            ys[index].add(y)
+                    self.assertTrue(all(ys))
+                    self.assertGreaterEqual(len(ys[selected]),len(ys[1-selected]))
+        finally:root.destroy()
+
     def test_image_direction_tile_modes_and_inheritance(self):
         from slide_browser import direction_tile_info
         row={'kind':'song','image_direction':{'0':'/images/first.jpg','2':':black:','4':':lyrics:','6':'/images/second.jpg'}}
