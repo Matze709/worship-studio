@@ -24,6 +24,7 @@ class SettingsPersistenceTests(unittest.TestCase):
                  'next_slide_layout':{'enabled':False},'section_colors':{'verse':'#123456'},
                  'templates':{'weekly':{'title':'Vorlage'}},'global_presenter':True,'single_click_live':True,
                  'workspace_layout':{'size':[1300,800],'sashes':[.25,.68]},
+                 'bible_editor_layout':{'collapsed':False,'height':280},
                  'speech_inputs':{'bible':{'name':'USB','host':'MME','index':3,'channel':2}},
                  'future_setting':{'nested':[1,2,{'value':'bleibt'}]}}
             path.write_text(json.dumps(old),encoding='utf-8') # original release format

@@ -7,6 +7,7 @@ import time
 import uuid
 from pathlib import Path
 from slide_browser import SlideBrowser, single_click_live_enabled
+from bible_editor_dock import BibleEditorDock
 from workspace_style import palette, Action, PlanBrowser
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
@@ -500,7 +501,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         for name,check in self.tile_checks.items():
             ttk.Checkbutton(zoom,text=name,variable=check,command=lambda name=name:self.choose_tile_size(name)).pack(side='left',padx=6)
         self.parts.set_size(sizes[self.tile_size.get()])
-        self.bible_editor_panel=ttk.Frame(work)
+        self.bible_editor_dock=BibleEditorDock(work,self)
+        self.bible_editor_panel=self.bible_editor_dock.panel
         self.bible_editor_footer=tk.Frame(work,bg=PANEL)
         self.bible_editor_footer.pack(fill='x',pady=(8,0))
         self.single_click_live=tk.BooleanVar(master=self.r,value=single_click_live_enabled(self.cfg))

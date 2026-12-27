@@ -116,13 +116,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if not force and getattr(self,'bible_editor_row',None) is row:return
         self.bible_editor_row=row
         for child in self.bible_editor_panel.winfo_children():child.destroy()
-        if row is None:self.bible_editor_panel.pack_forget();return
-        self.bible_editor_panel.pack(fill='x',before=self.bible_editor_footer,pady=(8,0))
-        self.inline_bible_speech(self.bible_editor_panel,row)
-        ttk.Label(self.bible_editor_panel,text='BIBELSTELLE ANPASSEN',style='DialogSection.TLabel').pack(anchor='w')
+        if row is None:self.bible_editor_dock.hide();return
+        self.bible_editor_dock.show(before=self.bible_editor_footer)
         if ';' in row['reference'] or self.bible_editor_initial(row['reference']) is None:
             ttk.Button(self.bible_editor_panel,text='Gesamte Bibelstelle bearbeiten …',command=lambda:self.edit_bible_reference_text(row)).pack(anchor='w')
         else:self.bible_browser(BOOKS,row=row,parent=self.bible_editor_panel)
+        self.bible_editor_dock.after_idle(self.bible_editor_dock.resize_to_fit)
     def edit_bible_reference_text(self,row):
         ref=self.dialog_input('Bibelstelle bearbeiten','Buch, Kapitel, Verse und Übersetzung',initial=row['reference'],validate=lambda value:(self.resolve_bible(value),value)[1])
         if ref:self.replace_bible_passage(row,ref)
