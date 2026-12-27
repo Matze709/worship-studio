@@ -9,7 +9,7 @@ from tkinter import font as tkfont
 from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
-from slide_layout import slide_rect, draw_text_region
+from slide_layout import slide_rect, draw_text_region, fit_static_image
 from song_settings import overlay_text_color
 from output_profiles import background_mode, background_direction
 from template_tools import template_pages, draw_template
@@ -287,7 +287,7 @@ class SlideBrowser(tk.Frame):
         size=(max(1,int(w)),max(1,int(h)))
         if cover:im=ImageOps.fit(image,size,Image.Resampling.BILINEAR)
         else:
-            im=image.copy();im.thumbnail(size,Image.Resampling.LANCZOS)
+            im=fit_static_image(image,size)
         if overlay:im=blend_text_background(im,*overlay)
         photo=ImageTk.PhotoImage(im,master=self.canvas);self.tile_photos.append(photo)
         self.canvas.create_image(x+w/2,y+h/2,image=photo,tags=tag)
@@ -300,6 +300,7 @@ class SlideBrowser(tk.Frame):
         if loader is None:
             from preview_images import PreviewCache
             image=PreviewCache().load(path,size,cover)
+            if not cover:image=fit_static_image(image,size)
             if darken:image=direction_background(image)
             if overlay:image=blend_text_background(image,*overlay)
             photo=ImageTk.PhotoImage(image,master=self.canvas);self.tile_photos.append(photo)
@@ -312,6 +313,7 @@ class SlideBrowser(tk.Frame):
             if error:
                 c.create_text(x+w/2,y+h/2,text='Bild fehlt',fill=self.p['red'],tags=tag)
                 return
+            if not cover:image=fit_static_image(image,size)
             if darken:image=direction_background(image)
             if overlay:image=blend_text_background(image,*overlay)
             photo=ImageTk.PhotoImage(image,master=c);self.tile_photos.append(photo)

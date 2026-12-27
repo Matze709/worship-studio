@@ -48,6 +48,19 @@ def fit_rect(x,y,w,h,format_size=(DESIGN_WIDTH,DESIGN_HEIGHT)):
     width,height=sw*scale,sh*scale
     return x+(w-width)/2,y+(h-height)/2,width,height
 
+def fit_static_image(image,size):
+    """Fit a static photo to a viewport, enlarging or shrinking without cropping.
+
+    Pillow's thumbnail() only shrinks. Keep the decoded original immutable so
+    each output (and each resize) can choose its own pixel dimensions.
+    """
+    from PIL import Image
+    w,h=(max(1,int(n)) for n in size)
+    scale=min(w/image.width,h/image.height)
+    target=(max(1,min(w,round(image.width*scale))),max(1,min(h,round(image.height*scale))))
+    if target==image.size:return image
+    return image.resize(target,Image.Resampling.LANCZOS,reducing_gap=2.0 if scale<1 else None)
+
 def slide_rect(x,y,w,h):
     """Fit the same 16:9 slide inside every surface, without distortion."""
     return fit_rect(x,y,w,h)

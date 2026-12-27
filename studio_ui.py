@@ -17,7 +17,7 @@ from audio_playback_tools import meter_segments
 from rich_notes import RichNoteTools, render_rich
 from camera_tools import CameraTools,fit_camera_frame
 from combination_tools import CombinationTools, regions, combination_slides, blend_text_background, transparency_value
-from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size
+from slide_layout import slide_rect, draw_text_region, output_preview_rects, valid_output_size, fit_static_image
 from song_settings import overlay_text_color
 from presentation_import import import_presentation, presentation_pages
 from template_tools import TEMPLATE_NAMES, template_pages, draw_template
@@ -302,8 +302,10 @@ class SlideSurface(tk.Canvas):
                 ix,iy,iw,ih=screen if payload_background_mode(self.payload)=='fill' else content
                 im=ImageOps.fit(self.original,(max(1,round(iw)),max(1,round(ih))),Image.Resampling.LANCZOS)
             else:
-                ix,iy,iw,ih=content
-                im=self.original.copy();im.thumbnail((max(1,int(vw)),max(1,int(vh))),Image.Resampling.LANCZOS)
+                # A standalone image uses the actual output aspect ratio.
+                # A lyric overlay retains the shared 16:9 presentation area.
+                ix,iy,iw,ih=screen if self.mode=='image' else content
+                im=fit_static_image(self.original,(round(iw),round(ih)))
             if self.mode=='directed':
                 from image_direction_tools import direction_background
                 im=direction_background(im)

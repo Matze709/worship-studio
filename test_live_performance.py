@@ -45,6 +45,83 @@ class LivePerformanceTests(unittest.TestCase):
         self.assertFalse(surface.camera_image)
         self.assertEqual(surface.draw.call_count,3)
 
+    def test_static_images_scale_to_each_output_including_larger_stage(self):
+        from slide_layout import output_preview_rects
+        # A Full-HD picture has to fill a 4K stage monitor, not just its center.
+        image=Image.new('RGB',(1920,1080),'red')
+        for width,height in ((960,540),(1920,1080),(3840,2160),(1920,1200)):
+            with self.subTest(output=(width,height)):
+                surface=Mock()
+                surface.preview_mode=False
+                surface.winfo_width.return_value=width;surface.winfo_height.return_value=height
+                surface.viewport_rects.return_value=output_preview_rects(width,height)
+                surface.mode='image';surface.original=image;surface.camera_image=False
+                surface.payload=('', '', '#000000','#ffffff','Arial',48,'image','')
+                with patch('PIL.ImageTk.PhotoImage',side_effect=lambda image,**kwargs:image):
+                    SlideSurface.draw_content(surface)
+                self.assertEqual(surface.photo.size,(width,round(width*9/16)))
+                surface.create_image.assert_called_once_with(width/2,height/2,image=surface.photo)
+                surface.draw_text_region.assert_not_called()
+        self.assertEqual(image.size,(1920,1080))
+
+    def test_fit_static_image_preserves_aspect_and_viewport(self):
+        from slide_layout import fit_static_image,output_preview_rects
+        source=Image.new('RGB',(400,300),'red')
+        self.assertEqual(fit_static_image(source,(800,600)).size,(800,600))
+        self.assertEqual(fit_static_image(source,(1920,1080)).size,(1440,1080))
+        self.assertEqual(fit_static_image(source,(160,90)).size,(120,90))
+        self.assertEqual(fit_static_image(Image.new('RGB',(1,4000)),(100,50)).size,(1,50))
+        self.assertIs(fit_static_image(source,source.size),source)
+        self.assertEqual(source.size,(400,300))
+        # A 4:3 photo fills a 4:3 screen and the matching preview. Lyrics,
+        # however, keep the 16:9 text rectangle when a photo is overlaid.
+        for mode,preview,outer,output,expected in (
+                ('image',False,(800,600),None,(800,600)),
+                ('image',True,(1000,600),(800,600),(800,600)),
+                ('directed',False,(800,600),None,(600,450))):
+            surface=Mock()
+            surface.preview_mode=preview
+            surface.winfo_width.return_value=outer[0];surface.winfo_height.return_value=outer[1]
+            surface.viewport_rects.return_value=output_preview_rects(*outer,output)
+            surface.original=source;surface.camera_image=False
+            surface.mode=mode;surface.directed_cover=False
+            surface.payload=('', '', '#000000','#ffffff','Arial',48,'song' if mode=='directed' else 'image','')
+            with patch('PIL.ImageTk.PhotoImage',side_effect=lambda image,**kwargs:image):
+                SlideSurface.draw_content(surface)
+            self.assertEqual(surface.photo.size,expected)
+            if mode=='directed':
+                surface.draw_text_region.assert_called_once_with(surface.payload,*surface.viewport_rects.return_value[1],draw_background=False)
+            else:surface.draw_text_region.assert_not_called()
+
+    def test_tile_scales_small_image_without_changing_original(self):
+        from slide_browser import SlideBrowser
+        image=Image.new('RGB',(80,45),'red')
+        browser=SimpleNamespace(canvas=Mock(),tile_photos=[])
+        with patch('PIL.ImageTk.PhotoImage',side_effect=lambda image,**kwargs:image):
+            SlideBrowser.draw_tile_image(browser,image,(0,0,320,180),False,'tile')
+        self.assertEqual(browser.tile_photos[0].size,(320,180))
+        self.assertEqual(image.size,(80,45))
+
+    def test_live_image_resizes_on_native_canvas(self):
+        import tkinter as tk
+        from gui_test_tools import mapped_surface
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            surface=mapped_surface(root)
+            image=Image.new('RGB',(160,90),'red')
+            surface.image_slide(image)
+            w,h=surface.winfo_width(),surface.winfo_height()
+            scale=min(w/160,h/90)
+            self.assertEqual((surface.photo.width(),surface.photo.height()),(round(160*scale),round(90*scale)))
+            root.geometry('800x450')
+            root.update()
+            w,h=surface.winfo_width(),surface.winfo_height()
+            scale=min(w/160,h/90)
+            self.assertEqual((surface.photo.width(),surface.photo.height()),(round(160*scale),round(90*scale)))
+            self.assertIs(surface.original,image)
+        finally:root.destroy()
+
     def test_stage_text_changes_while_projector_picture_stays(self):
         from test_song_routing_integration import SongRoutingTests
         app=SongRoutingTests().make_app()
