@@ -168,6 +168,46 @@ class TemplateDialogs:
         ttk.Button(actions,text='Bearbeiten …',command=lambda:entry_dialog(True)).pack(side='left',padx=3)
         ttk.Button(actions,text='Entfernen',command=remove).pack(side='left')
         if kind=='weekly':
+            import queue,threading
+            from churchtools_weekly import SETTINGS_KEY,connected_client,fetch_weekly_entries
+            from weekly_template import weekly_dates
+            ct_status=tk.StringVar(master=w)
+            def refresh_ct():
+                try:
+                    year,week=int(vars['year'].get()),int(vars['week'].get())
+                    weekly_dates(year,week)
+                    client=connected_client(self)
+                except Exception as exc:ct_status.set(str(exc));return
+                if entries and not mb.askyesno('Wochenplan aktualisieren',
+                    'Die Termine der gewählten Woche werden durch ChurchTools-Termine ersetzt. Manuelle bevorstehende Termine bleiben erhalten.',parent=w):return
+                baseline=copy.deepcopy(entries);settings=copy.deepcopy(self.cfg.get(SETTINGS_KEY))
+                ct_button.configure(state='disabled');ct_status.set('Termine werden geladen …')
+                q=queue.Queue()
+                def work():
+                    try:q.put((True,fetch_weekly_entries(client,year,week,settings)))
+                    except Exception as exc:q.put((False,str(exc)))
+                def poll():
+                    if not w.winfo_exists():return
+                    try:ok,value=q.get_nowait()
+                    except queue.Empty:w.after(100,poll);return
+                    ct_button.configure(state='normal')
+                    if not ok:ct_status.set('ChurchTools: '+value);return
+                    try:current_period=(int(vars['year'].get()),int(vars['week'].get()))
+                    except ValueError:current_period=None
+                    if entries!=baseline or current_period!=(year,week):
+                        # Do not silently overwrite edits made while the request ran.
+                        ct_status.set('Entwurf wurde geändert. Bitte erneut aktualisieren.');return
+                    imported,warnings=value
+                    upcoming=[e for e in entries if e['day']==UPCOMING]
+                    if len(imported)+len(upcoming)>500:ct_status.set('Maximal 500 Termine je Wochenplan.');return
+                    entries[:]=imported+upcoming
+                    refresh();ct_status.set(f'{len(imported)} Termine aus ChurchTools geladen.')
+                    if warnings:mb.showwarning('Wochenplan – ChurchTools','\n'.join(warnings),parent=w)
+                threading.Thread(target=work,daemon=True,name='worship-ct-weekly').start()
+                w.after(100,poll)
+            ct_button=ttk.Button(content,text='Termine aus ChurchTools aktualisieren',command=refresh_ct)
+            ct_button.pack(anchor='w',pady=3)
+            ttk.Label(content,textvariable=ct_status,wraplength=390,style='DialogMuted.TLabel').pack(anchor='w')
             def load_sample():
                 if not mb.askyesno('Mustertermine übernehmen','Termine aus dem bereitgestellten Wochenplan von 2025 in den Entwurf übernehmen? Bitte vor der Ausgabe auf Aktualität prüfen. Vorhandene Einträge werden ersetzt.',parent=w):return
                 entries[:]=sample_weekly_entries();refresh()

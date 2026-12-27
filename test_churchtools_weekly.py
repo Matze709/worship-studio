@@ -1,0 +1,98 @@
+import datetime as dt
+import unittest
+from unittest.mock import Mock,patch
+from urllib.parse import urlsplit,parse_qs
+
+from churchtools_client import ChurchTools
+from churchtools_weekly import (DEFAULT_CALENDARS,calendar_catalog,calendar_selection,
+    occurrence_entries,fetch_weekly_entries,imported_weekly_row)
+from template_tools import default_template
+from weekly_template import weekly_entry
+
+BASE='https://example.church.tools/api'
+
+def catalog_data():
+    names=[pair[0] for pair in DEFAULT_CALENDARS]+['Private Veranstaltungen','Bandproben','Mobiler Beamer','Gemeindeleitung','Geburtstage · Alle','Birthday','Meine Dienste']
+    return [{'id':i,'name':name} for i,name in enumerate(names,1)]
+
+def occurrence(calendar,title,start,**kwargs):
+    return {'base':dict(id=24,calendar={'id':calendar},caption=title,
+                        startDate='2025-01-01T10:00:00Z',repeatId=7,**kwargs),
+            'calculated':{'startDate':start}}
+
+class CalendarImportTests(unittest.TestCase):
+    def test_exact_default_selection_and_birthdays_excluded_even_if_saved(self):
+        catalog=calendar_catalog(catalog_data())
+        self.assertNotIn('12',catalog);self.assertNotIn('13',catalog);self.assertNotIn('14',catalog)
+        ids,warnings=calendar_selection(catalog,None,BASE)
+        self.assertEqual(ids,list(map(str,range(1,8))));self.assertFalse(warnings)
+        ids,warnings=calendar_selection(catalog,{'base':BASE,'ids':[1,6,12,13]},BASE)
+        self.assertEqual(ids,['1','6']);self.assertTrue(warnings)
+        self.assertEqual(calendar_selection(catalog,{'base':'https://other.invalid/api','ids':[8]},BASE)[0],list(map(str,range(1,8))))
+        self.assertEqual(calendar_selection(catalog,{'base':BASE,'ids':[]},BASE)[0],[])
+
+    def test_missing_and_ambiguous_defaults_never_include_unchecked_calendar(self):
+        catalog=calendar_catalog([{'id':1,'name':'Bibel- und Gebetsstunde'},{'id':2,'name':'Chor'},
+                                  {'id':3,'name':'Chor'},{'id':4,'name':'Frauenkreis'},{'id':5,'name':'Andere'}])
+        ids,warnings=calendar_selection(catalog,None,BASE)
+        self.assertEqual(ids,['1','4']);self.assertTrue(any('Chor' in w for w in warnings))
+
+    def test_api_query_only_selected_ids_and_paginated(self):
+        client=ChurchTools(BASE,'test')
+        client.get_response=Mock(side_effect=[
+            {'data':[{'id':1}],'meta':{'pagination':{'lastPage':2}}},
+            {'data':[{'id':2}],'meta':{'pagination':{'lastPage':2}}}])
+        self.assertEqual(client.calendar_appointments(['1','6','1'],dt.date(2026,12,27),dt.date(2027,1,4)),[{'id':1},{'id':2}])
+        q=[parse_qs(urlsplit(call.args[0]).query) for call in client.get_response.call_args_list]
+        self.assertEqual(q[0],{'calendar_ids[]':['1','6'],'from':['2026-12-27'],'to':['2027-01-04']})
+        self.assertEqual(q[1]['page'],['2'])
+        client.get_response.reset_mock()
+        with self.assertRaises(ValueError):client.calendar_appointments([],dt.date.today(),dt.date.today())
+        client.get_response.assert_not_called()
+
+    def test_week_dates_recurrence_timezone_filters_and_all_day(self):
+        tz=dt.timezone(dt.timedelta(hours=1))
+        rows=[
+            occurrence(1,'Heute','2026-12-27T09:00:00Z'),
+            occurrence(6,'Chor','2026-12-28T18:00:00Z'),
+            occurrence(6,'Chor','2026-12-28T18:00:00Z'),
+            occurrence(7,'Verschoben','2026-12-31T23:30:00Z'),
+            occurrence(3,'Gottesdienst','2027-01-03T09:00:00Z'),
+            occurrence(2,'Freizeit','2026-12-30T00:00:00Z',allDay=True),
+            occurrence(2,'Entfällt','2026-12-30T00:00:00Z',isCancelled=True),
+            occurrence(8,'Privat','2026-12-28T18:00:00Z'),
+            occurrence(12,'Geburtstag','2026-12-28T18:00:00Z'),
+            occurrence(1,'Geburtstage','2026-12-28T18:00:00Z'),
+            occurrence(1,'Vorher','2026-12-26T09:00:00Z'),
+            occurrence(1,'Nachher','2027-01-04T09:00:00Z'),
+        ]
+        rows[1]['base']['information']='Vertraulicher Anhang'
+        entries,warnings=occurrence_entries(rows,list(map(str,range(1,8))),2026,53,tz)
+        self.assertFalse(warnings)
+        self.assertEqual([(e['day'],e['time'],e['text']) for e in entries],[
+            ('Heute','10:00','Heute'),('Montag','19:00','Chor'),('Mittwoch','','Freizeit'),
+            ('Freitag','00:30','Verschoben'),('Sonntag','10:00','Gottesdienst')])
+        self.assertTrue(all(e['rhythm']=='all' for e in entries))
+
+    def test_automatic_template_preserves_style_and_replaces_old_appointments(self):
+        client=Mock(base=BASE);client.calendars.return_value=catalog_data()
+        client.calendar_appointments.return_value=[occurrence(6,'Chorprobe','2026-12-28T19:00:00Z'),
+                                                    occurrence(8,'Privat','2026-12-28T19:00:00Z')]
+        saved=default_template('weekly',today=dt.date(2026,12,13))
+        saved['font_sizes']['appointment']=23;saved['colors']['highlight']='#123456'
+        saved['entries']=[weekly_entry('Montag','11:00','Alter Mustertermin')]
+        row,warnings=imported_weekly_row(client,dt.date(2026,12,27),None,saved)
+        data=row['template']
+        self.assertTrue(row['churchtools_attachment']);self.assertEqual((data['year'],data['week']),(2026,53))
+        self.assertEqual(data['font_sizes']['appointment'],23)
+        self.assertEqual(data['colors']['highlight'],'#123456')
+        self.assertEqual([e['text'] for e in data['entries']],['Chorprobe']);self.assertFalse(warnings)
+        client.calendar_appointments.assert_called_once_with(list(map(str,range(1,8))),dt.date(2026,12,27),dt.date(2027,1,4))
+
+    def test_no_visible_calendar_or_failed_api_never_creates_fake_entries(self):
+        client=Mock(base=BASE);client.calendars.return_value=[{'id':50,'name':'Geburtstage'}]
+        with self.assertRaises(ValueError):fetch_weekly_entries(client,2026,53,None)
+        client.calendar_appointments.assert_not_called()
+        client.calendars.return_value=catalog_data()
+        client.calendar_appointments.side_effect=OSError('offline')
+        with self.assertRaises(OSError):imported_weekly_row(client,dt.date(2026,12,27),None)

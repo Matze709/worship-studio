@@ -339,7 +339,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from churchtools_client import ChurchTools
         from download_confirmation import approval_for
         import threading, queue, re
-        w=self.dialog_window('ChurchTools-Verbindung','Verbindung und Import-Standard festlegen.',(660,565))
+        w=self.dialog_window('ChurchTools-Verbindung','Verbindung und Import-Standard festlegen.',(660,640))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         from churchtools_connection import load_connection,save_connection
         saved_url=self.cfg.get('churchtools_url','')
@@ -401,7 +401,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
         button.pack(fill='x',pady=8)
-        ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e')
+        from churchtools_weekly import calendar_settings_dialog
+        ttk.Separator(f).pack(fill='x',pady=(6,8))
+        weekly=ttk.Frame(f);weekly.pack(fill='x')
+        ttk.Label(weekly,text='Wochenplan-Kalender').pack(side='left')
+        ttk.Button(weekly,text='Kalender auswählen …',command=lambda:calendar_settings_dialog(self,w)).pack(side='right')
+        ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e',pady=(8,0))
 
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows, import_agenda_files, attachment_metadata
@@ -566,6 +571,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             if busy or selected is None or client is None:return
             event=events[selected]
             with_files=include_files.get();with_sermon=include_sermon.get()
+            from churchtools_weekly import SETTINGS_KEY,event_local_date,imported_weekly_row
+            try:event_date=event_local_date(event.get('startDate',''))
+            except (ValueError,TypeError,OverflowError):event_date=None
+            with_weekly=include_weekly.get() and event_date is not None and event_date.weekday()==6
+            calendar_settings=copy.deepcopy(self.cfg.get(SETTINGS_KEY))
+            weekly_template=copy.deepcopy(self.cfg.get('templates',{}).get('weekly'))
             import_translation=translation.get()
             if import_translation and import_translation not in installed_versions(self.db):
                 info.set('Bitte eine installierte Standardübersetzung wählen.');return
@@ -588,27 +599,12 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     attachments,warnings=result
                     if self.rows!=baseline and not mb.askyesno('Ablauf wurde geändert','Während des Imports wurde der Ablauf geändert. Trotzdem durch den ChurchTools-Ablauf ersetzen?',parent=w):
                         info.set('Import abgebrochen');return
-                    count=sum(bool(item.get('churchtools_attachment')) for item in attachments)
-                    from datetime import datetime
-                    try:
-                        event_date=datetime.fromisoformat(str(event.get('startDate','')).replace('Z','+00:00')).astimezone().date()
-                    except (ValueError,TypeError):
-                        event_date=None
-                    if event_date is not None and event_date.weekday()==6:
-                        from template_tools import default_template, template_row
-                        try:
-                            weekly=template_row(default_template('weekly',today=event_date,saved=self.cfg.get('templates',{}).get('weekly')))
-                            weekly['churchtools_attachment']=True
-                            if not attachments:
-                                attachments.append({'kind':'heading','title':'Event-Anhänge','project':False,'churchtools_attachment_group':True,
-                                                    'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
-                            attachments.append(weekly)
-                        except Exception as exc:
-                            warnings.append('Wochenplan konnte nicht hinzugefügt werden: '+str(exc))
+                    has_weekly=any(item.get('template',{}).get('type')=='weekly' for item in attachments)
+                    count=sum(bool(item.get('churchtools_attachment')) and item.get('template',{}).get('type')!='weekly' for item in attachments)
                     rows.extend(attachments)
                     self.record_undo('ChurchTools-Ablauf importiert');self.rows=rows;self.refresh(0)
-                    self.status.set(f'ChurchTools-Ablauf lokal gespeichert · {count} Event-Anhänge')
-                    if warnings:mb.showwarning('ChurchTools-Import','Nicht alle Dateien konnten übernommen werden:\n\n'+'\n'.join(warnings),parent=w)
+                    self.status.set(f'ChurchTools-Ablauf lokal gespeichert · {count} Event-Anhänge'+(' · Wochenplan' if has_weekly else ''))
+                    if warnings:mb.showwarning('ChurchTools-Import','Hinweise zum Import:\n\n'+'\n'.join(warnings),parent=w)
                     w.destroy()
                 def start_files(loaded_files):
                     files,listing_warnings=loaded_files
@@ -628,9 +624,21 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     def complete(result):
                         attachments,warnings=result
                         finish((attachments,listing_warnings+warnings))
-                    background(lambda:import_agenda_files(client,rows,event['id'],with_files,self.data_home,self.import_image,import_presentation,
-                        attachment_files=files,presentation_modes=modes),complete)
-                    info.set('ChurchTools-Lieddateien und Anhänge werden geprüft …')
+                    def load_files_and_weekly():
+                        attachments,warnings=import_agenda_files(client,rows,event['id'],with_files,self.data_home,self.import_image,import_presentation,
+                            attachment_files=files,presentation_modes=modes)
+                        if with_weekly:
+                            try:
+                                weekly,calendar_warnings=imported_weekly_row(client,event_date,calendar_settings,weekly_template)
+                                if not attachments:
+                                    attachments.append({'kind':'heading','title':'Event-Anhänge','project':False,'churchtools_attachment_group':True,
+                                                        'heading_bg':'#E7D1B9','heading_fg':'#51352A','heading_size':56})
+                                attachments.append(weekly);warnings.extend(calendar_warnings)
+                            except Exception as exc:
+                                warnings.append('Wochenplan aus ChurchTools nicht erstellt: '+str(exc))
+                        return attachments,warnings
+                    background(load_files_and_weekly,complete)
+                    info.set('ChurchTools-Lieddateien, Anhänge und Wochenplan werden geprüft …' if with_weekly else 'ChurchTools-Lieddateien und Anhänge werden geprüft …')
                 def list_attachments():
                     try:return client.event_files(event['id']),[]
                     except Exception:return [],['Event-Anhänge konnten nicht abgerufen werden.']
@@ -647,6 +655,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if not versions:ttk.Label(f,text='Keine Bibelübersetzung installiert.',style='DialogMuted.TLabel').pack(anchor='w')
         include_files=tk.BooleanVar(master=w,value=True)
         ttk.Checkbutton(f,text='Event-Anhänge mit importieren (am Ende des Ablaufs)',variable=include_files).pack(anchor='w',pady=(12,0))
+        include_weekly=tk.BooleanVar(master=w,value=True)
+        ttk.Checkbutton(f,text='Wochenplan aus ausgewählten CT-Kalendern erstellen (Sonntage)',variable=include_weekly).pack(anchor='w',pady=(5,0))
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
         ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))

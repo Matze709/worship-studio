@@ -132,6 +132,30 @@ class ChurchTools:
             raise ValueError('Keine SNG-Datei abrufbar ('+details+'). Prüfe die Datei im Arrangement und die Leserechte.')
         return files
 
+    def calendars(self):
+        data=self.get('/calendars')
+        if not isinstance(data,list):raise ValueError('Ungültige ChurchTools-Kalenderliste.')
+        return data
+
+    def calendar_appointments(self,ids,start,end):
+        from churchtools_weekly import identifier
+        safe=list(dict.fromkeys(identifier(n) for n in ids))
+        if not safe or None in safe:raise ValueError('Bitte gültige Kalender auswählen.')
+        if start>end:raise ValueError('Ungültiger Kalenderzeitraum.')
+        query=[('calendar_ids[]',n) for n in safe]+[('from',start.isoformat()),('to',end.isoformat())]
+        result=[]
+        for page in range(1,201):
+            params=query+([('page',page)] if page>1 else [])
+            response=self.get_response('/calendars/appointments?'+urllib.parse.urlencode(params))
+            data=response.get('data')
+            if not isinstance(data,list):raise ValueError('Ungültige ChurchTools-Terminliste.')
+            result.extend(data)
+            if len(result)>10000:raise ValueError('Zu viele Kalendertermine.')
+            pagination=(response.get('meta') or {}).get('pagination') or {}
+            last=pagination.get('lastPage') or pagination.get('totalPages')
+            if not data or last is None or page>=int(last):return result
+        raise ValueError('ChurchTools-Terminliste überschreitet das Seitenlimit.')
+
     def events(self):
         today=datetime.date.today()
         data=self.get('/events?'+urllib.parse.urlencode({'from':today.isoformat(),'to':(today+datetime.timedelta(days=60)).isoformat()}))
