@@ -502,6 +502,11 @@ class StudioFeatures(unittest.TestCase):
             self.assertLess(verses.winfo_rooty(),books.winfo_rooty())
             self.assertTrue(verses.tag_ranges('chosen'))
             self.assertEqual(books.get(books.curselection()[0]),'Johannes')
+            mark=next(x for x in widgets if isinstance(x,ttk.Button) and x.cget('text')=='Ganzes Kapitel markieren')
+            mark.invoke();root.update()
+            chosen=verses.tag_ranges('chosen')
+            self.assertIn('Testvers 1\n',verses.get(*chosen))
+            self.assertIn('Testvers 20\n',verses.get(*chosen))
             chapters.set('4');chapters.event_generate('<<ComboboxSelected>>');root.update()
             self.assertIn('Anderes Kapitel',verses.get('1.0','end'))
             search.insert(0,'Johannes');root.update()
@@ -510,6 +515,7 @@ class StudioFeatures(unittest.TestCase):
             self.assertTrue(verses.winfo_ismapped())
             self.assertGreater(verses.winfo_width(),books.winfo_width())
             self.assertTrue(next(x for x in widgets if isinstance(x,ttk.Button) and x.cget('text')=='Übernehmen').winfo_ismapped())
+            self.assertTrue(mark.winfo_ismapped())
         finally:
             db.close();root.destroy()
     def test_close_confirmation(self):

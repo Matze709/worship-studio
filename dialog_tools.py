@@ -134,7 +134,7 @@ class DialogTools:
         actions=ttk.Frame(foot);actions.pack(fill='x')
         ttk.Button(actions,text='Zurücksetzen' if embedded else 'Abbrechen',command=lambda:self.update_bible_editor(row,force=True) if embedded else w.destroy()).pack(side='right',padx=(4,0))
         add=ttk.Button(actions,text='Übernehmen' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',state='disabled');add.pack(side='right')
-        ttk.Button(actions,text='Kapitel' if embedded else 'Ganzes Kapitel',command=lambda:select_range(0,len(rows)-1)).pack(side='left')
+        ttk.Button(actions,text='Ganzes Kapitel markieren',command=lambda:select_range(0,len(rows)-1)).pack(side='left')
         if not embedded:ttk.Button(actions,text='Direkteingabe',command=lambda:manual()).pack(side='left',padx=6)
         visible=[];available=set();rows=[];spans=[];state={'book':None,'anchor':None,'end':None,'ref':None,'drag':False}
         def refresh_books(*args):
