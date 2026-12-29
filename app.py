@@ -2322,6 +2322,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         sources=SourceSwitch(top,source,('ChurchTools','Lokale Lieder'),lambda:switch(),self.ui_palette);sources.pack(side='left')
         ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='right')
         folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
+        ttk.Label(folderbar,text='Pfad:',style='DialogMuted.TLabel').pack(side='left',padx=(0,6))
         ttk.Label(folderbar,textvariable=folder,style='DialogMuted.TLabel',wraplength=430).pack(side='left',fill='x',expand=True)
         ttk.Button(folderbar,text='Ordner wählen …',command=lambda:self.guarded(choose_folder)).pack(side='right',padx=3)
         ttk.Button(folderbar,text='Verknüpfung lösen',command=lambda:self.guarded(unlink)).pack(side='right',padx=3)
