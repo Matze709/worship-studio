@@ -491,7 +491,7 @@ class DisplayTools:
         tree.column('#0',width=190,stretch=True)
         tree.pack(fill='both',expand=True)
         ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(6,3))
-        ttk.Button(left,text='Ausgabe entfernen',command=lambda:self.guarded(remove_output)).pack(fill='x')
+        ttk.Button(left,text='Ausgabe entfernen',style='Danger.TButton',command=lambda:self.guarded(remove_output)).pack(fill='x')
         right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
         name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);heading=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w);background=tk.StringVar(master=w)
         ttk.Label(right,text='ANZEIGENAME',style='DialogSection.TLabel').pack(anchor='w')
