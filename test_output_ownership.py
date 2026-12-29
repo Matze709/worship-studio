@@ -58,6 +58,18 @@ class OutputOwnershipTests(unittest.TestCase):
         self.assertFalse(a.outputs_released)
         a.stop_native.assert_called_with(a.release_outputs)
 
+    def test_global_startup_off_ignores_legacy_clock_auto_open(self):
+        a=self.make();a.windows={}
+        a.cfg={'output_control':{'startup_open':False},'output_layouts':{'Beamer':{'enabled':True,'auto_open':True}}}
+        a.external_output_screens=Mock(return_value={'Beamer':{'id':'one'}})
+        a.window=Mock()
+        a.open_startup_clock_outputs=Mock()
+        a.open_startup_outputs()
+        a.external_output_screens.assert_not_called()
+        a.window.assert_not_called()
+        a.open_startup_clock_outputs.assert_not_called()
+        self.assertEqual(a.windows,{})
+
     def test_startup_black_does_not_restore_old_content(self):
         from output_layouts import clock_layout
         a=self.make();a.windows={};a.external_output_screens=Mock(return_value={'Beamer':{'id':'one'},'Stage':{'id':'two'}})

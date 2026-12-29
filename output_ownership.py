@@ -67,9 +67,8 @@ class OutputOwnership:
 
     def open_startup_outputs(self):
         options=self.output_control_options()
-        if not options['startup_open']:
-            self.open_startup_clock_outputs()
-            return
+        # The global startup setting is authoritative, even for old clock layouts.
+        if not options['startup_open']:return
         try:screens=self.external_output_screens()
         except Exception as exc:self.status.set('Ausgaben nicht geöffnet: '+str(exc));return
         for key,screen in screens.items():

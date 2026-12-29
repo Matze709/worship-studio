@@ -746,20 +746,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def output_clock_layout(self,n):
         from output_layouts import clock_layouts
         return clock_layouts(self.cfg,[n])[n]
-    def open_startup_clock_outputs(self):
-        # Never cover the primary/operator display automatically.
-        wanted=[p['id'] for p in self.output_profiles if self.output_clock_layout(p['id'])['enabled'] and self.output_clock_layout(p['id'])['auto_open']]
-        if not wanted:return
-        try:screens={s['id']:s for s in list_displays() if not s['primary']}
-        except Exception:return
-        assignments=self.cfg.get('display_assignments',{})
-        for n in wanted:
-            screen=screens.get(assignments.get(n))
-            if screen is None or n in self.windows:continue
-            if sum(v==screen['id'] for v in assignments.values())!=1:continue
-            try:self.window(n,screen,checked=True)
-            except Exception as exc:self.status.set('Uhrausgabe nicht geöffnet: '+str(exc))
-        if self.monitor_output in self.windows:self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
     def save_output_layouts(self,drafts):
         from output_layouts import clock_layout
         self.cfg['output_layouts']={p['id']:clock_layout(drafts.get(p['id'])) for p in self.output_profiles}

@@ -9,6 +9,7 @@ class OutputLayoutTests(unittest.TestCase):
         self.assertFalse(layouts['Beamer']['enabled'])
         self.assertTrue(layouts['Stage']['enabled'])
         self.assertEqual(layouts['Stage']['size'],64)
+        self.assertFalse(layouts['Stage']['auto_open'])
         self.assertFalse(layouts['Foyer']['enabled'])
         self.assertEqual(clock_layouts(json.loads(json.dumps({'output_layouts':layouts})),layouts),layouts)
         self.assertNotEqual(clock_visual_signature(layouts['Beamer']),clock_visual_signature(layouts['Stage']))
@@ -146,7 +147,7 @@ class OutputLayoutTests(unittest.TestCase):
         layout=clock_layout(old)
         self.assertNotIn('seconds',layout)
         self.assertEqual({key:layout[key] for key in old if key!='seconds'},
-                         {key:val for key,val in old.items() if key!='seconds'})
+                         {key:(False if key=='auto_open' else val) for key,val in old.items() if key!='seconds'})
         self.assertEqual(clock_visual_signature(old),clock_visual_signature(dict(old,seconds=False)))
 
     def test_clock_font_sizes_include_custom_values_and_validate_input(self):
@@ -279,6 +280,8 @@ class ClockLayoutFormTests(unittest.TestCase):
         texts=[w.kw.get('text','') for w in self.widgets]
         self.assertNotIn('Sekunden anzeigen',texts)
         self.assertNotIn('Schwarzen Hintergrund anzeigen',texts)
+        self.assertFalse(any('Beim Programmstart öffnen' in text for text in texts))
+        self.assertFalse(any('Manuelle Fenster bleiben geschlossen' in text for text in texts))
         self.assertFalse(any('Lied-Einstellungen' in text for text in texts))
         self.assertEqual(self.app.dialog_window.call_args.args[1],'Uhrzeit je Ausgabe gestalten.')
         self.assertNotIn('Horizontal',texts)

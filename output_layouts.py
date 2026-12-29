@@ -7,9 +7,8 @@ DEFAULT_CLOCK={'enabled':False,'x':0.87,'y':0.08,'size':42,'color':'#FFFFFF','ba
 def clock_layout(raw=None):
     raw=raw if isinstance(raw,dict) else {}
     result=dict(DEFAULT_CLOCK)
-    # Keep the legacy background key false for compatibility with older releases.
-    for k in ('enabled','auto_open'):
-        result[k]=raw.get(k,result[k]) is True
+    # Legacy background and auto_open keys stay false for older releases.
+    result['enabled']=raw.get('enabled',result['enabled']) is True
     for k in ('x','y','size'):
         try:
             v=float(raw.get(k,result[k]))
@@ -208,7 +207,7 @@ def open_clock_layout_dialog(app):
     top=ttk.Frame(f);top.pack(fill='x',pady=(0,12))
     ttk.Label(top,text='AUSGABE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
     choice=ttk.Combobox(top,textvariable=selected,values=list(mapping),state='readonly',width=30);choice.pack(side='left')
-    enabled=tk.BooleanVar(master=w);auto_open=tk.BooleanVar(master=w)
+    enabled=tk.BooleanVar(master=w)
     size=tk.StringVar(master=w);color=tk.StringVar(master=w);error=tk.StringVar(master=w)
     loading=[False];current=[mapping[selected.get()]]
     position=[(0.,0.)];bounds=[None];viewport=[None];drag_offset=[None]
@@ -232,10 +231,8 @@ def open_clock_layout_dialog(app):
         if chosen:color.set(chosen);change()
     ttk.Button(right,text='Schriftfarbe wählen …',command=pick_color).pack(fill='x',pady=(8,3))
     ttk.Label(right,textvariable=color).pack(anchor='w')
-    ttk.Checkbutton(right,text='Beim Programmstart öffnen*',variable=auto_open,command=lambda:change()).pack(anchor='w',pady=(16,4))
-    ttk.Label(right,text='* Nur bereits zugeordnete, angeschlossene externe Bildschirme. Manuelle Fenster bleiben geschlossen.',style='DialogMuted.TLabel',wraplength=230,justify='left').pack(anchor='w',pady=(4,0))
     def values():
-        return clock_layout(dict(enabled=enabled.get(),auto_open=auto_open.get(),
+        return clock_layout(dict(enabled=enabled.get(),
             x=position[0][0],y=position[0][1],size=parse_clock_size(size.get()),color=color.get()))
     def paint(event=None):
         canvas.delete('all')
@@ -262,7 +259,7 @@ def open_clock_layout_dialog(app):
     def load(identifier):
         loading[0]=True
         current[0]=identifier;v=drafts[identifier]
-        for var,k in ((enabled,'enabled'),(auto_open,'auto_open'),(size,'size'),(color,'color')):var.set(v[k])
+        for var,k in ((enabled,'enabled'),(size,'size'),(color,'color')):var.set(v[k])
         size_choice.configure(values=clock_size_options(v['size']))
         position[0]=(v['x'],v['y'])
         drag_offset[0]=None
