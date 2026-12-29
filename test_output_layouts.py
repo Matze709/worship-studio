@@ -277,6 +277,8 @@ class ClockLayoutFormTests(unittest.TestCase):
     def test_removed_controls_and_editable_sizes_saved_per_output(self):
         texts=[w.kw.get('text','') for w in self.widgets]
         self.assertNotIn('Sekunden anzeigen',texts)
+        self.assertFalse(any('Lied-Einstellungen' in text for text in texts))
+        self.assertEqual(self.app.dialog_window.call_args.args[1],'Uhrzeit je Ausgabe gestalten.')
         self.assertNotIn('Horizontal',texts)
         self.assertNotIn('Vertikal',texts)
         self.assertFalse(any(w.kind=='Scale' for w in self.widgets))

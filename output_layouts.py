@@ -206,7 +206,7 @@ def open_clock_layout_dialog(app):
     import tkinter as tk
     from tkinter import ttk, colorchooser
     from slide_layout import output_preview_rects
-    w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe gestalten. Lieddarstellung ist separat in Einstellungen > Lieder verfügbar.',(960,690))
+    w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe gestalten.',(960,690))
     w.minsize(720,550)
     f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
     profiles=app.output_profiles
@@ -217,7 +217,6 @@ def open_clock_layout_dialog(app):
     top=ttk.Frame(f);top.pack(fill='x',pady=(0,12))
     ttk.Label(top,text='AUSGABE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
     choice=ttk.Combobox(top,textvariable=selected,values=list(mapping),state='readonly',width=30);choice.pack(side='left')
-    ttk.Button(top,text='Lied-Einstellungen …',command=lambda:app.song_settings_dialog(parent=w,tab='next')).pack(side='right',padx=(8,0))
     enabled=tk.BooleanVar(master=w);background=tk.BooleanVar(master=w);auto_open=tk.BooleanVar(master=w)
     size=tk.StringVar(master=w);color=tk.StringVar(master=w);error=tk.StringVar(master=w)
     loading=[False];current=[mapping[selected.get()]]
