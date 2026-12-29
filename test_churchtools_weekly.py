@@ -136,6 +136,14 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             a.churchtools_settings.assert_not_called()
             self.assertEqual(a.cfg[SETTINGS_KEY],saved)
             a.prefs.assert_not_called()
+            # The presentation category keeps shortcuts, but no redundant
+            # presenter dialog is exposed or starts a global key listener.
+            category=next(item for item in widgets if item.options.get('text')=='Präsentation')
+            choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
+            choose(SimpleNamespace(widget=category))
+            self.assertTrue(any(item.options.get('text')=='Tastenkürzel' for item in widgets))
+            self.assertFalse(any(item.options.get('text')=='Presenter' for item in widgets))
+            a.global_presenter.start.assert_not_called()
 
         widgets.clear()
         a.cfg['churchtools_url']='https://example.church.tools/api'

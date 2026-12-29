@@ -347,25 +347,6 @@ class DisplayTools:
         ttk.Button(bottom,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
         ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
 
-    def presenter_settings(self):
-        w=self.dialog_window('Presenter','Fernbedienung für die Präsentationssteuerung.',(620,380))
-        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
-        active=tk.BooleanVar(master=w,value=self.global_presenter.monitor is not None)
-        ttk.Checkbutton(f,text='Globale Presenter-Tasten aktivieren',variable=active).pack(anchor='w',pady=8)
-        ttk.Label(f,text='Bild auf / Bild ab sowie konfigurierte F-Tasten funktionieren während einer laufenden Live-Ausgabe auch bei anderen aktiven Apps. PowerPoint empfängt seine eigenen Presenter-Tasten direkt. Keine Buchstaben oder normale Texteingaben werden global ausgewertet. Unter macOS die Bedienungshilfen für Worship Studio erlauben.',wraplength=550).pack(anchor='w',pady=8)
-        ttk.Label(f,text='PowerPoint: Bildschirm für die Präsentation einmal in PowerPoint einstellen und die Referentenansicht deaktivieren. Worship Studio kann den Monitor nicht automatisch erzwingen.',wraplength=550).pack(anchor='w',pady=8)
-        error=tk.StringVar(master=w)
-        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=550).pack(anchor='w')
-        def save():
-            try:
-                if active.get():self.global_presenter.start()
-                else:self.global_presenter.stop()
-                self.cfg['global_presenter']=active.get()
-                self.prefs()
-            except Exception as exc:error.set(str(exc));return
-            w.destroy()
-        ttk.Button(f,text='Speichern',style='Accent.TButton',command=save).pack(side='bottom',anchor='e')
-
     def software_settings(self):
         from churchtools_weekly import calendar_settings_dialog
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
@@ -385,8 +366,7 @@ class DisplayTools:
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
-                ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings),
-                ('⌨','Presenter','Globale Presenter-Tasten unter macOS aktivieren.',self.presenter_settings)]),
+                ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
             ('Lieder',[
                 ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
