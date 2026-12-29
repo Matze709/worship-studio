@@ -134,7 +134,7 @@ def connected_client(app):
     token=getattr(app,'churchtools_token','')
     if not address or not token:
         address,token=load_connection(app.data_home,app.cfg.get('churchtools_url',''))
-    if not address or not token:raise ValueError('Bitte zuerst unter Einstellungen → ChurchTools verbinden.')
+    if not address or not token:raise ValueError('Bitte zuerst unter Einstellungen → Verbindungen → ChurchTools verbinden.')
     return ChurchTools(address,token)
 
 def calendar_settings_dialog(app,parent):

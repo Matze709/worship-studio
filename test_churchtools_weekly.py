@@ -96,3 +96,58 @@ class CalendarImportTests(unittest.TestCase):
         client.calendars.return_value=catalog_data()
         client.calendar_appointments.side_effect=OSError('offline')
         with self.assertRaises(OSError):imported_weekly_row(client,dt.date(2026,12,27),None)
+
+
+class CalendarSettingsNavigationTests(unittest.TestCase):
+    def test_calendar_settings_are_separate_and_keep_existing_selection(self):
+        from types import SimpleNamespace
+        from app import App
+        from display_tools import DisplayTools
+        from workspace_style import palette
+        from churchtools_weekly import SETTINGS_KEY
+
+        saved={'base':BASE,'ids':['1','6']}
+        a=Mock();a.cfg={SETTINGS_KEY:saved};a.ui_palette=palette('light')
+        a.guarded.side_effect=lambda fn:fn()
+        w=a.dialog_window.return_value
+        widgets=[]
+        def widget(*args,**kwargs):
+            item=Mock()
+            item.options=kwargs
+            item.winfo_children.return_value=[]
+            widgets.append(item)
+            return item
+        def variable(*args,**kwargs):
+            var=Mock();var.get.return_value=kwargs.get('value','')
+            return var
+
+        with patch.multiple('display_tools.tk',Frame=widget,Label=widget,Canvas=widget,StringVar=variable), \
+             patch.multiple('display_tools.ttk',Frame=widget,Button=widget,Label=widget,Entry=widget,Scrollbar=widget,Style=Mock()), \
+             patch('churchtools_weekly.calendar_settings_dialog') as calendar:
+            DisplayTools.software_settings(a)
+            category=next(item for item in widgets if item.options.get('text')=='Verbindungen')
+            choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
+            choose(SimpleNamespace(widget=category))
+            self.assertTrue(any(item.options.get('text')=='ChurchTools' for item in widgets))
+            card=next(item for item in widgets if item.options.get('text')=='Wochenplan – Kalenderimport')
+            open_calendar=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
+            open_calendar(SimpleNamespace(widget=card))
+            calendar.assert_called_once_with(a,w)
+            a.churchtools_settings.assert_not_called()
+            self.assertEqual(a.cfg[SETTINGS_KEY],saved)
+            a.prefs.assert_not_called()
+
+        widgets.clear()
+        a.cfg['churchtools_url']='https://example.church.tools/api'
+        a.churchtools_url='';a.churchtools_token=''
+        a.version.get.return_value='Test'
+        with patch.multiple('app.ttk',Frame=widget,Button=widget,Label=widget,Entry=widget,Combobox=widget,Separator=widget), \
+             patch('app.tk.StringVar',side_effect=variable), \
+             patch('app.installed_versions',return_value=['Test']), \
+             patch('app.churchtools_default_version',return_value='Test'), \
+             patch('churchtools_connection.load_connection',return_value=(BASE,'token')):
+            App.churchtools_settings(a)
+        labels=[item.options.get('text') for item in widgets]
+        self.assertIn('Verbindung testen & speichern',labels)
+        self.assertFalse(any('Kalender' in label for label in labels if isinstance(label,str)))
+        self.assertEqual(a.cfg[SETTINGS_KEY],saved)

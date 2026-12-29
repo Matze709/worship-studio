@@ -401,11 +401,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
         button.pack(fill='x',pady=8)
-        from churchtools_weekly import calendar_settings_dialog
-        ttk.Separator(f).pack(fill='x',pady=(6,8))
-        weekly=ttk.Frame(f);weekly.pack(fill='x')
-        ttk.Label(weekly,text='Wochenplan-Kalender').pack(side='left')
-        ttk.Button(weekly,text='Kalender auswählen …',command=lambda:calendar_settings_dialog(self,w)).pack(side='right')
         ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e',pady=(8,0))
 
     def churchtools_dialog(self):

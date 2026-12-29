@@ -367,6 +367,7 @@ class DisplayTools:
         ttk.Button(f,text='Speichern',style='Accent.TButton',command=save).pack(side='bottom',anchor='e')
 
     def software_settings(self):
+        from churchtools_weekly import calendar_settings_dialog
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
         style=ttk.Style(w)
@@ -395,7 +396,8 @@ class DisplayTools:
                 ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings),
                 ('▤','Bibel-Live-Erkennung','Gesprochene Bibelstellen direkt im Arbeitsbereich erkennen und vorschlagen.',lambda:(w.destroy(),self.speech_bible_dialog()))]),
             ('Verbindungen',[
-                ('↔','ChurchTools','Gemeinde verbinden, Login-Token und Bibelübersetzung für den Import festlegen.',self.churchtools_settings)]),
+                ('↔','ChurchTools','Gemeinde verbinden, Login-Token und Bibelübersetzung für den Import festlegen.',self.churchtools_settings),
+                ('▦','Wochenplan – Kalenderimport','ChurchTools-Kalender für den automatischen Wochenplan auswählen (ohne Geburtstage).',lambda:calendar_settings_dialog(self,w))]),
             ('Lizenz & Info',[
                 ('✓','Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
                 ('ⓘ','Über Worship Studio','Versionsinformationen anzeigen.',self.about)])]
