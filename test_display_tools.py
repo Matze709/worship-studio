@@ -77,6 +77,8 @@ class DisplayTests(unittest.TestCase):
             DisplayTools.display_settings(a)
             labels=[item.options.get('text') for item in widgets]
             self.assertNotIn('Abschnittsüberschriften anzeigen',labels)
+            self.assertNotIn('Nicht gewählte Ausgaben',labels)
+            self.assertFalse(any('Beibehalten' in item.options.get('values',[]) for item in widgets))
             self.assertIn('Standardmäßig für neue Positionen verwenden',labels)
             save=next(item for item in widgets if item.options.get('text')=='Speichern')
             save.options['command']()

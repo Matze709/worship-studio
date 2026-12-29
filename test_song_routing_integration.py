@@ -118,6 +118,7 @@ class SongRoutingTests(unittest.TestCase):
         App.go_song(a,row,*a.slides[0],0,['Beamer'],'#000000','#FFFFFF')
         a.window.assert_not_called()
         a.combo_image.assert_not_called()
+        a.black.assert_called_once()
 
     def test_preview_uses_same_modes_and_payload(self):
         a=self.make_app()
@@ -141,16 +142,15 @@ class SongRoutingTests(unittest.TestCase):
         views['foyer'].image_slide.assert_called_with('first')
         views['side'].clear.assert_called_with('Keine Ausgabe')
 
-    def test_explicit_none_respects_inactive_policy(self):
+    def test_explicit_none_always_blacks_even_with_legacy_policy(self):
         a=self.make_app()
         old=(Mock(),Mock())
         a.windows['Beamer']=old
         row={'kind':'song','image_direction_outputs':{'Beamer':'none','Stage':'lyrics'}}
         App.go_song(a,row,*a.slides[0],0,['Beamer','Stage'],'#000000','#FFFFFF')
-        old[1].clear.assert_not_called()
-        a.behavior.get.return_value='Schwarz'
-        App.go_song(a,row,*a.slides[1],1,['Beamer','Stage'],'#000000','#FFFFFF')
         old[1].clear.assert_called_once()
+        App.go_song(a,row,*a.slides[1],1,['Beamer','Stage'],'#000000','#FFFFFF')
+        self.assertEqual(old[1].clear.call_count,2)
         self.assertNotIn('Beamer',[call.args[0] for call in a.window.call_args_list])
 
     def test_overlay_renders_image_text_and_next_verse_on_canvas(self):

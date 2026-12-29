@@ -479,7 +479,6 @@ class DisplayTools:
         headers={n:v.get() for n,v in self.headers.items()}
         coords={n:v.get() for n,v in self.geometry.items()}
         screens=[];screen_ids=[];current=[None];info=tk.StringVar(master=w)
-        behavior=tk.StringVar(master=w,value=self.behavior.get())
         from output_ownership import output_control
         ownership={k:tk.BooleanVar(master=w,value=v) for k,v in output_control(self.cfg).items()}
         top=ttk.Frame(f);top.pack(fill='x')
@@ -573,7 +572,7 @@ class DisplayTools:
             self.cfg['display_assignments']=mapped
             self.cfg['output_control']={key:var.get() for key,var in ownership.items()}
             self.configure_outputs(clean,headers,coords)
-            self.behavior.set(behavior.get());self.prefs();self.apply_output_control()
+            self.prefs();self.apply_output_control()
             self.status.set('Ausgaben gespeichert · Live-Ausgabe unverändert');w.destroy()
         for p in profiles:tree.insert('','end',iid=p['id'],text=p['name'])
         tree.bind('<<TreeviewSelect>>',choose);tree.selection_set(profiles[0]['id']);load(profiles[0]['id']);refresh_screens()
@@ -585,10 +584,7 @@ class DisplayTools:
                 ('topmost','Ausgaben im Vordergrund halten'),
                 ('keep_minimized','Ausgaben beim Minimieren beibehalten'))):
             ttk.Checkbutton(startup,text=label,variable=ownership[key]).grid(row=1+index//2,column=index%2,sticky='w',padx=(0,12),pady=3)
-        bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(10,6))
-        ttk.Label(bottom,text='Nicht gewählte Ausgaben').pack(side='left')
-        ttk.Combobox(bottom,textvariable=behavior,values=['Schwarz','Beibehalten'],state='readonly',width=13).pack(side='left',padx=8)
-        buttons=ttk.Frame(f);buttons.pack(fill='x')
+        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(10,0))
         def open_saved():
             n=current[0]
             if n not in self.targets:raise ValueError('Bitte die neue Ausgabe zuerst speichern.')

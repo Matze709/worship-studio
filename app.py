@@ -186,7 +186,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
         self.headers={n:tk.BooleanVar(value=self.cfg.get('headers',{}).get(n,n=='Stage')) for n in self.targets}
-        self.behavior=tk.StringVar(value=self.cfg.get('behavior','Schwarz'))
         self.font=tk.StringVar(value=self.cfg.get('font','Arial'));self.size=tk.IntVar(value=self.cfg.get('size',48))
         self.bg=tk.StringVar(value=self.cfg.get('bg','#101820'));self.fg=tk.StringVar(value=self.cfg.get('fg','#ffffff'))
         self.geometry={n:tk.StringVar(value=self.cfg.get('geometry',{}).get(n,'960x540+0+0')) for n in self.targets}
@@ -247,7 +246,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         # Keep settings unknown to this release instead of dropping them on
         # the next save. Runtime Tk variables still supply their current values.
         snapshot=dict(self.cfg)
-        snapshot.update({'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'global_presenter':bool(self.cfg.get('global_presenter',False)),'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':self.behavior.get(),'font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
+        snapshot.update({'churchtools_url':self.cfg.get('churchtools_url',''),'appearance':self.cfg.get('appearance','light'),'presentation_theme':self.cfg.get('presentation_theme','Studio'),'song_folder':self.cfg.get('song_folder',''),'display_assignments':self.cfg.get('display_assignments',{}),'shortcuts':self.shortcuts,'global_presenter':bool(self.cfg.get('global_presenter',False)),'output_profiles':self.output_profiles,'output_layouts':self.cfg.get('output_layouts',{}),'next_slide_layout':self.cfg.get('next_slide_layout',{}),'song_settings':self.cfg.get('song_settings',{}),'output_screen_sizes':self.cfg.get('output_screen_sizes',{}),'tile_size':self.cfg.get('tile_size','Kompakt'),'section_colors':self.cfg.get('section_colors',{}),'templates':self.cfg.get('templates',{}),'version':self.version.get(),'headers':{n:v.get() for n,v in self.headers.items()},'geometry':{n:v.get() for n,v in self.geometry.items()},'behavior':'Schwarz','font':self.font.get(),'size':self.size.get(),'bg':self.bg.get(),'fg':self.fg.get()})
         layout=snapshot.get('workspace_layout',{})
         layout=dict(layout) if isinstance(layout,dict) else {}
         if self.r.winfo_ismapped():
@@ -1186,7 +1185,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             combo.pack(side='left',fill='x',expand=True)
             combo.bind('<<ComboboxSelected>>',lambda e:enabled.set(True))
             mode_values[n]=choice
-        ttk.Label(inner,text='Keine Ausgabe: kein neues Fenster; bestehende Ausgaben folgen der Einstellung „Nicht gewählte Ausgaben“.',wraplength=680,style='DialogMuted.TLabel').pack(anchor='w',pady=(4,10))
+        ttk.Label(inner,text='Keine Ausgabe: kein neues Fenster; bestehende Ausgaben werden schwarz geschaltet.',wraplength=680,style='DialogMuted.TLabel').pack(anchor='w',pady=(4,10))
         ttk.Separator(inner).pack(fill='x',pady=(0,8))
         ttk.Label(inner,text='VERSE UND BILDER',style='DialogSection.TLabel').pack(anchor='w',pady=(0,6))
         def wheel(e):
@@ -1806,7 +1805,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             if session['deadline'] is None:session['deadline']=self.countdown_deadline(row if 'seconds' in row else content)
             session['body']=format_timer(max(0,session['deadline']-time.monotonic()))
         for n in self.targets:
-            if n not in active and self.behavior.get()=='Schwarz':
+            if n not in active:
                 if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
                 if n==self.monitor_output:self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
         self.paint_combo(session)
@@ -1820,14 +1819,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def go_song(self,row,head,body,index,selected,bg,fg):
         active=direction_active_outputs(row,selected)
         if not active:
-            # An explicitly disabled song obeys the general inactive-output
-            # behavior without opening any new presentation windows.
-            if direction_enabled(row) and selected:
-                self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
-                self.song_live_ids=[]
-                if self.behavior.get()=='Schwarz':self.black()
-                self.status.set('Bildregie · Keine Ausgabe')
-            else:self.status.set('Kein Ausgabebildschirm gewählt')
+            # No visual content: blank existing outputs without opening new ones.
+            self.black()
+            self.status.set('Bildregie · Keine Ausgabe' if direction_enabled(row) and selected else 'Kein Ausgabebildschirm gewählt')
             return
         try:
             screens=self.output_screens(active,allow_missing=True)
@@ -1850,7 +1844,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         # work before painting existing live outputs.
         for n in self.targets:
             if n not in prepared:
-                if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
+                if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
                 continue
             _,v=prepared[n]
             mode,path=specs[n]
@@ -1921,7 +1915,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.live.clear()
         for n in self.targets:
             entry=self.windows.get(n)
-            if entry and entry[0].winfo_exists() and (n in active or self.behavior.get()=='Schwarz'):entry[1].clear()
+            if entry and entry[0].winfo_exists():entry[1].clear()
         if row['media_type']=='audio':self.live.clear('Audio · '+row['title'])
         def draw(image):
             for n in self.media_outputs:
@@ -1960,7 +1954,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if is_audio(row):return self.go_audio(row)
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
-        if not active:self.status.set('Kein Ausgabebildschirm gewählt');return
+        if not active:self.black();self.status.set('Kein Ausgabebildschirm gewählt');return
         try:screens=self.output_screens(active) if row['kind']=='native_presentation' else self.output_screens(active,allow_missing=True)
         except Exception as e:self.status.set(str(e));return
         if row['kind']=='native_presentation':
@@ -2003,8 +1997,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in active else None)
         for n in self.targets:
             if n not in active:
-                if n in self.windows and self.windows[n][0].winfo_exists() and self.behavior.get()=='Schwarz':self.windows[n][1].clear()
-                if n==self.live_output_id and self.behavior.get()=='Schwarz':self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
+                if n in self.windows and self.windows[n][0].winfo_exists():self.windows[n][1].clear()
+                if n==self.live_output_id:self.live.clear();self.live_name.set('Schwarz');self.parts.mark_live(None,None)
                 continue
             w,v=prepared[n]
             if w is not None:w.update_idletasks()

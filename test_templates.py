@@ -125,6 +125,7 @@ class TemplateTests(unittest.TestCase):
         a.live.template_slide.assert_called_once_with(page)
         for n in ('Beamer','Stage'):a.windows[n][1].template_slide.assert_called_once_with(page)
         a.windows['Zusatz'][1].template_slide.assert_not_called()
+        a.windows['Zusatz'][1].clear.assert_called_once()
         a.combo_image.assert_not_called()
         self.assertEqual(a.parts.mark_live.call_args.args,(row,1))
 

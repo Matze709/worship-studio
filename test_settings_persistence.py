@@ -27,6 +27,7 @@ class SettingsPersistenceTests(unittest.TestCase):
                  'bible_editor_layout':{'collapsed':False,'height':280},
                  'speech_inputs':{'bible':{'name':'USB','host':'MME','index':3,'channel':2}},
                  'future_setting':{'nested':[1,2,{'value':'bleibt'}]}}
+            old['behavior']='Beibehalten'
             path.write_text(json.dumps(old),encoding='utf-8') # original release format
             for name in ('library.sqlite','autosave.json','churchtools-connection.json'):
                 (home/name).write_bytes(b'unchanged user data')
@@ -34,12 +35,12 @@ class SettingsPersistenceTests(unittest.TestCase):
             app=SimpleNamespace(cfg=load_settings(path)[0],r=Mock(),shortcuts={'go':'F5'},
                 output_profiles=[{'id':'Stage','name':'Bühne','default':True}],
                 version=var('Elberfelder'),headers={'Stage':var(False)},geometry={'Stage':var('1920x1080+0+0')},
-                behavior=var('Schwarz'),font=var('Arial'),size=var(72),bg=var('#000000'),fg=var('#ffffff'))
+                font=var('Arial'),size=var(72),bg=var('#000000'),fg=var('#ffffff'))
             app.r.winfo_ismapped.return_value=False
             with patch('app.HOME',home):
                 App.prefs(app)
                 newer=load_settings(path)[0]
-                for key,value in old.items():self.assertEqual(newer[key],value,key)
+                for key,value in old.items():self.assertEqual(newer[key],'Schwarz' if key=='behavior' else value,key)
                 self.assertEqual(newer['size'],72)
                 self.assertEqual(newer['headers'],{'Stage':False})
                 self.assertEqual(newer['geometry']['Stage'],'1920x1080+0+0')

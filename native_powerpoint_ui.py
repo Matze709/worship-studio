@@ -193,7 +193,7 @@ class NativePowerPointUI:
         session=PowerPointSession(row,self.data_home,bounds=bounds)
         self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for key,(w,v) in self.windows.items():
-            if w.winfo_exists() and (key in active or self.behavior.get()=='Schwarz'):v.clear()
+            if w.winfo_exists():v.clear()
         # Keep a black, topmost curtain on the projector while Office opens
         # and moves its own window. Never expose the desktop/editor early.
         self.windows[target][1].set_output_clock(None)
