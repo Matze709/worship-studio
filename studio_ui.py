@@ -621,6 +621,15 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         style.map('TButton',background=[('active',RAISED),('pressed',p['selected'])])
         style.configure('Accent.TButton',background=ACCENT,foreground='white',font=('TkDefaultFont',11,'bold'),padding=(14,9))
         style.map('Accent.TButton',background=[('active',ACTIVE),('pressed',ACTIVE)])
+        # Prominent, compact Bible module actions in the presentation footer.
+        style.configure('BibleDock.TButton',background=ACCENT,foreground='white',
+                        font=('TkDefaultFont',10,'bold'),padding=(12,8))
+        style.map('BibleDock.TButton',background=[('pressed',ACTIVE),('active',ACTIVE)])
+        style.configure('BibleLive.TButton',background=p['selected'],foreground=INK,
+                        font=('TkDefaultFont',10,'bold'),padding=(12,8),
+                        bordercolor=ACCENT,lightcolor=ACCENT,darkcolor=ACCENT,borderwidth=1)
+        style.map('BibleLive.TButton',background=[('pressed',ACTIVE),('active',RAISED)],
+                  foreground=[('pressed','white'),('!pressed',INK)])
         style.configure('Danger.TButton',background=p['danger'],foreground=RED,padding=(11,8))
         style.map('Danger.TButton',background=[('active',p['danger_hover'])])
         style.configure('TMenubutton',background=WELL,foreground=INK,arrowcolor=MUTED,padding=(10,8),relief='flat')

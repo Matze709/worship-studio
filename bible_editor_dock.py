@@ -38,10 +38,11 @@ class BibleEditorDock(ttk.Frame):
         self.grip.bind('<ButtonPress-1>',self.drag_start)
         self.grip.bind('<B1-Motion>',self.drag_move)
         self.grip.bind('<ButtonRelease-1>',self.drag_end)
-        self.header=ttk.Frame(self);self.header.pack(fill='x',pady=(2,2))
-        self.toggle_button=ttk.Button(self.header,command=self.toggle)
+        self.header=ttk.Frame(self);self.header.pack(fill='x',pady=(4,4))
+        self.toggle_button=ttk.Button(self.header,style='BibleDock.TButton',command=self.toggle)
         self.toggle_button.pack(side='left')
-        ttk.Button(self.header,text='Bibel-Live-Erkennung öffnen',command=app.speech_bible_dialog).pack(side='right')
+        self.live_button=ttk.Button(self.header,text='Bibel-Live-Erkennung',style='BibleLive.TButton',command=app.speech_bible_dialog)
+        self.live_button.pack(side='left',padx=(8,0))
         self.panel=ttk.Frame(self,height=self.layout['height'])
         self.panel.pack_propagate(False)
         self.workspace.bind('<Configure>',self.workspace_resized,add='+')
@@ -57,7 +58,7 @@ class BibleEditorDock(ttk.Frame):
 
     def sync_visibility(self):
         collapsed=self.layout['collapsed']
-        self.toggle_button.configure(text=('▸ ' if collapsed else '▾ ')+'Bibelstelle anpassen')
+        self.toggle_button.configure(text='▼ Bibelstelle aufklappen' if collapsed else '▲ Bibelstelle zuklappen')
         if collapsed:
             self.drag_origin=None;self.panel.pack_forget();self.grip.pack_forget()
         else:

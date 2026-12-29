@@ -44,10 +44,12 @@ class BibleDockTests(unittest.TestCase):
         BibleEditorDock.toggle(dock)
         self.assertEqual(dock.app.cfg['bible_editor_layout'],{'collapsed':True,'height':320})
         dock.panel.pack_forget.assert_called_once();dock.grip.pack_forget.assert_called_once()
+        dock.toggle_button.configure.assert_called_with(text='▼ Bibelstelle aufklappen')
         dock.panel.destroy.assert_not_called();dock.header.pack_forget.assert_not_called()
         BibleEditorDock.toggle(dock)
         self.assertEqual(dock.app.cfg['bible_editor_layout'],{'collapsed':False,'height':320})
         dock.panel.pack.assert_called_once();dock.resize_to_fit.assert_called_once()
+        dock.toggle_button.configure.assert_called_with(text='▲ Bibelstelle zuklappen')
         self.assertEqual(dock.app.prefs.call_count,2)
 
     def test_app_only_shows_dock_for_bible_positions(self):
@@ -64,6 +66,23 @@ class BibleDockTests(unittest.TestCase):
         App.update_bible_editor(a,{'kind':'song'})
         a.bible_editor_dock.hide.assert_called_once()
         a.go.assert_not_called()
+
+    def test_bible_action_styles_have_clear_hierarchy_in_both_themes(self):
+        from unittest.mock import patch
+        from app import App
+        from workspace_style import palette
+        for mode in ('light','dark'):
+            a=Mock(appearance=mode,ui_palette={})
+            with patch('studio_ui.ttk.Style') as style:
+                App.apply_appearance_style(a)
+            configs={call.args[0]:call.kwargs for call in style.return_value.configure.call_args_list}
+            primary=configs['BibleDock.TButton'];secondary=configs['BibleLive.TButton']
+            self.assertEqual(primary['background'],palette(mode)['accent'])
+            self.assertEqual(secondary['background'],palette(mode)['selected'])
+            self.assertEqual(primary['foreground'],'white')
+            self.assertEqual(secondary['foreground'],palette(mode)['ink'])
+            self.assertEqual(primary['font'][-1],'bold')
+            self.assertEqual(secondary['font'][-1],'bold')
 
     def test_native_dock_reclaims_slide_space_and_keeps_editor_selection(self):
         import tkinter as tk
@@ -83,6 +102,10 @@ class BibleDockTests(unittest.TestCase):
             dock.show(footer);root.update()
             compact=slides.winfo_height();self.assertFalse(dock.panel.winfo_ismapped())
             self.assertTrue(dock.toggle_button.winfo_ismapped());self.assertTrue(footer.winfo_ismapped())
+            self.assertEqual(dock.toggle_button.cget('style'),'BibleDock.TButton')
+            self.assertEqual(dock.live_button.cget('style'),'BibleLive.TButton')
+            self.assertTrue(dock.live_button.winfo_ismapped())
+            dock.live_button.invoke();app.speech_bible_dialog.assert_called_once()
             dock.toggle_button.invoke();root.update()
             expanded=slides.winfo_height();self.assertLess(expanded,compact)
             self.assertTrue(dock.panel.winfo_ismapped());self.assertTrue(footer.winfo_ismapped())
