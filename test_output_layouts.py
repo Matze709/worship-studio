@@ -20,7 +20,9 @@ class OutputLayoutTests(unittest.TestCase):
         self.assertFalse(migrated['background'])
         self.assertEqual((migrated['x'],migrated['size'],migrated['color']),(.2,64,'#FFCC00'))
         explicit=clock_layout(dict(migrated,background=True))
-        self.assertTrue(clock_layouts({'output_layouts':{'Stage':explicit}},['Stage'])['Stage']['background'])
+        self.assertFalse(explicit['background'])
+        self.assertFalse(clock_layouts({'output_layouts':{'Stage':dict(migrated,background=True)}},['Stage'])['Stage']['background'])
+        self.assertEqual(clock_visual_signature(dict(migrated,background=True)),clock_visual_signature(migrated))
         self.assertFalse(clock_layouts({'output_layouts':{'Stage':migrated}},['Stage'])['Stage']['background'])
     def test_invalid_values_and_bounds(self):
         layout=clock_layout({'enabled':'false','x':-5,'y':4,'size':900,'color':'bad'})
@@ -105,7 +107,7 @@ class OutputLayoutTests(unittest.TestCase):
             self.assertTrue(surface.find_withtag('output-clock'))
             self.assertEqual([surface.type(i) for i in surface.find_withtag('output-clock')],['text'])
             surface.set_output_clock({'enabled':True,'background':True})
-            self.assertEqual([surface.type(i) for i in surface.find_withtag('output-clock')],['rectangle','text'])
+            self.assertEqual([surface.type(i) for i in surface.find_withtag('output-clock')],['text'])
             surface.set_output_clock({'enabled':True})
             surface.clear()
             self.assertTrue(surface.find_withtag('output-clock'))
@@ -182,9 +184,8 @@ class OutputLayoutTests(unittest.TestCase):
             self.assertEqual(canvas.create_text.call_args.kwargs['tags'],('output-clock',))
             canvas.reset_mock()
             draw_clock(canvas,dict(layout,background=True),(0,0,960,540),now)
-            self.assertEqual(canvas.create_rectangle.call_count,1)
-            self.assertEqual(canvas.create_rectangle.call_args.kwargs['outline'],'')
-            self.assertEqual(canvas.create_rectangle.call_args.kwargs['tags'],('output-clock',))
+            canvas.create_rectangle.assert_not_called()
+            canvas.create_text.assert_called_once()
             canvas.reset_mock()
             self.assertIsNone(draw_clock_editor(canvas,dict(layout,enabled=False),(0,0,960,540),now))
             canvas.create_rectangle.assert_not_called()
@@ -250,7 +251,7 @@ class ClockLayoutFormTests(unittest.TestCase):
             return cx-50,cy-25,cx+50,cy+25
         self.draw=stack.enter_context(patch('output_layouts.draw_clock_editor',side_effect=render))
         self.app=Mock()
-        self.app.cfg={'output_layouts':{'Beamer':{'enabled':True,'x':.5,'y':.5,'size':31,'seconds':True},'Stage':{'enabled':True,'x':.25,'y':.75,'size':64}}}
+        self.app.cfg={'output_layouts':{'Beamer':{'enabled':True,'x':.5,'y':.5,'size':31,'seconds':True},'Stage':{'enabled':True,'x':.25,'y':.75,'size':64,'background':True,'background_version':1}}}
         self.app.output_profiles=[{'id':'Beamer','name':'Beamer'},{'id':'Stage','name':'Stage'}]
         self.app.output_format_size.return_value=(960,540)
         self.app.bg.get.return_value='#000000';self.app.fg.get.return_value='#FFFFFF'
@@ -277,6 +278,7 @@ class ClockLayoutFormTests(unittest.TestCase):
     def test_removed_controls_and_editable_sizes_saved_per_output(self):
         texts=[w.kw.get('text','') for w in self.widgets]
         self.assertNotIn('Sekunden anzeigen',texts)
+        self.assertNotIn('Schwarzen Hintergrund anzeigen',texts)
         self.assertFalse(any('Lied-Einstellungen' in text for text in texts))
         self.assertEqual(self.app.dialog_window.call_args.args[1],'Uhrzeit je Ausgabe gestalten.')
         self.assertNotIn('Horizontal',texts)
@@ -294,6 +296,7 @@ class ClockLayoutFormTests(unittest.TestCase):
         saved=self.app.save_output_layouts.call_args.args[0]
         self.assertEqual((saved['Beamer']['size'],saved['Stage']['size']),(48,55))
         self.assertNotIn('seconds',saved['Beamer'])
+        self.assertFalse(saved['Stage']['background'])
         self.assertEqual((saved['Stage']['x'],saved['Stage']['y']),(.25,.75))
         self.assertFalse(self.jobs)
 
