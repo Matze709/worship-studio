@@ -2675,7 +2675,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(10,0))
         ttk.Button(buttons,text='XML importieren',command=lambda:self.guarded(imp)).pack(side='left')
         ttk.Button(buttons,text='Übernehmen',style='Accent.TButton',command=lambda:self.guarded(lambda:(apply(),w.destroy()))).pack(side='right')
-        ttk.Button(buttons,text='Bibelstelle auswählen',command=lambda:self.guarded(lambda:(apply(),w.destroy(),self.add_bible()))).pack(side='right',padx=8)
+        ttk.Button(buttons,text='Schließen',command=w.destroy).pack(side='right',padx=8)
 
     def request_close(self,event=None):
         self.close()
