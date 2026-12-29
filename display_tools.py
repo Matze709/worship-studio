@@ -503,9 +503,17 @@ class DisplayTools:
         ttk.Label(right,text='HINTERGRUND FÜR TEXTFOLIEN',style='DialogSection.TLabel').pack(anchor='w',pady=(10,3))
         ttk.Combobox(right,textvariable=background,values=list(BACKGROUND_MODES.values()),state='readonly').pack(fill='x',pady=(0,3))
         ttk.Label(right,text='Randlos füllt die gesamte Ausgabe. Nur Schrift blendet dekorative Hintergründe aus. Bilder, Videos und PowerPoint bleiben unverändert.',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w')
-        ttk.Label(right,text='Manuelle Fensterposition (falls kein Bildschirm zugeordnet)',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=(10,3))
-        ttk.Entry(right,textvariable=geometry).pack(fill='x')
-        ttk.Label(right,text='Namen und Zuordnungen bleiben beim Neustart erhalten. Bestehende individuelle Ablaufzuordnungen behalten ihre IDs.',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=8)
+        manual=ttk.Frame(right)
+        ttk.Label(manual,text='Manuelle Fensterposition',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=(10,3))
+        ttk.Entry(manual,textvariable=geometry).pack(fill='x')
+        guidance=ttk.Label(right,text='Namen und Zuordnungen bleiben beim Neustart erhalten. Bestehende individuelle Ablaufzuordnungen behalten ihre IDs.',style='DialogMuted.TLabel',wraplength=430)
+        guidance.pack(anchor='w',pady=8)
+        def update_manual_position(event=None):
+            # The first combobox entry is the explicit manual window mode.
+            # Disconnected but assigned screens have their own nonzero entry.
+            if combo.current()==0:manual.pack(fill='x',before=guidance)
+            else:manual.pack_forget()
+        combo.bind('<<ComboboxSelected>>',update_manual_position)
         def profile(identifier):
             return next(p for p in profiles if p['id']==identifier)
         def flush():
@@ -523,6 +531,7 @@ class DisplayTools:
             if selected not in screen_ids:
                 screen_ids.append(selected);values.append('Nicht verbunden · gespeicherter Bildschirm')
             combo.configure(values=values);combo.current(screen_ids.index(selected))
+            update_manual_position()
         def load(n):
             current[0]=n;p=profile(n)
             name.set(p['name']);default.set(p['default']);geometry.set(coords.get(n,'960x540+0+0'));background.set(BACKGROUND_MODES.get(p.get('background_mode'),BACKGROUND_MODES['standard']));set_combo(n)

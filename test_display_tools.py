@@ -83,3 +83,58 @@ class DisplayTests(unittest.TestCase):
             self.assertEqual(a.configure_outputs.call_args.args[1],{'Beamer':False,'Stage':True,'Zusatz':False})
             self.assertEqual(a.cfg['song_settings'],{'outputs':{'Stage':{'section':'on'}}})
             a.prefs.assert_called_once()
+
+    def test_manual_geometry_only_for_unassigned_output_and_preserved_on_switch(self):
+        from unittest.mock import Mock,patch
+        from display_tools import DisplayTools
+        from output_profiles import load_outputs
+        class Var:
+            def __init__(self,*args,value='',**kwargs):self.value=value
+            def get(self):return self.value
+            def set(self,value):self.value=value
+        widgets=[]
+        def widget(*args,**kwargs):
+            item=Mock();item.options=kwargs;item.parent=args[0]
+            idx=[0];selection=['Beamer']
+            def current(*args):
+                if args:idx[0]=args[0]
+                return idx[0]
+            def select(key):selection[:]=[key]
+            item.current.side_effect=current;item.selection_set.side_effect=select
+            item.selection.side_effect=lambda:tuple(selection)
+            widgets.append(item);return item
+        a=Mock();a.cfg={'display_assignments':{'Beamer':'projector','Stage':'missing'}}
+        a.output_profiles=load_outputs({})
+        a.headers={p['id']:Var(value=False) for p in a.output_profiles}
+        a.geometry={n:Var(value='800x450+40+60') for n in a.headers}
+        a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
+        with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget), \
+             patch('display_tools.list_displays',return_value=[self.projector]):
+            DisplayTools.display_settings(a)
+            label=next(item for item in widgets if item.options.get('text')=='Manuelle Fensterposition')
+            panel=label.parent
+            combo=next(item for item in widgets if any(call.args[0]=='<<ComboboxSelected>>' for call in item.bind.call_args_list))
+            change=next(call.args[1] for call in combo.bind.call_args_list if call.args[0]=='<<ComboboxSelected>>')
+            self.assertEqual(combo.current(),1)
+            panel.pack.assert_not_called();panel.pack_forget.assert_called()
+            combo.current(0);change()
+            panel.pack.assert_called_once()
+            entry=next(item for item in widgets if item.parent is panel and 'textvariable' in item.options)
+            entry.options['textvariable'].set('900x500+20+30')
+            combo.current(1);change()
+            panel.pack_forget.assert_called()
+            tree=next(item for item in widgets if item.options.get('show')=='tree')
+            choose=next(call.args[1] for call in tree.bind.call_args_list if call.args[0]=='<<TreeviewSelect>>')
+            tree.selection_set('Stage');choose()
+            self.assertGreater(combo.current(),0)  # missing but still assigned
+            self.assertEqual(panel.pack.call_count,1)
+            tree.selection_set('Zusatz');choose()
+            self.assertEqual(combo.current(),0)
+            self.assertEqual(panel.pack.call_count,2)
+            tree.selection_set('Beamer');choose()
+            self.assertEqual(combo.current(),1)
+            self.assertEqual(entry.options['textvariable'].get(),'900x500+20+30')
+            save=next(item for item in widgets if item.options.get('text')=='Speichern')
+            save.options['command']()
+            self.assertEqual(a.configure_outputs.call_args.args[2]['Beamer'],'900x500+20+30')
