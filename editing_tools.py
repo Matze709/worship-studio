@@ -93,21 +93,52 @@ def popup(menu,event,widget):
     finally:menu.grab_release()
     return 'break'
 
-def bind_menu_dismissal(window,close):
-    """Match ordinary context menus: moving the pointer alone never dismisses."""
+def bind_menu_dismissal(window,close,owner=None):
+    """Dismiss on outside presses, before an underlying widget can act."""
     focus_job=None
+    tagged=[];bindings=[]
+    tag=f'WorshipContextDismiss:{window}'
+    root=owner._root() if owner is not None else None
     def cancel_pending():
         nonlocal focus_job
         if focus_job is not None:
             try:window.after_cancel(focus_job)
             except tk.TclError:pass
             focus_job=None
+        # Remove only our temporary tag, preserving shortcuts and all other
+        # bindings. This also runs when a new menu replaces the old one.
+        while tagged:
+            widget=tagged.pop()
+            try:
+                if widget.winfo_exists():
+                    widget.bindtags(tuple(t for t in widget.bindtags() if t!=tag))
+            except tk.TclError:pass
+        while bindings:
+            sequence,identifier=bindings.pop()
+            try:
+                root.unbind_class(tag,sequence)
+                if identifier:root.deletecommand(identifier)
+            except tk.TclError:pass
     def outside(event):
         x,y=event.x_root,event.y_root
         if not (window.winfo_rootx()<=x<window.winfo_rootx()+window.winfo_width()
                 and window.winfo_rooty()<=y<window.winfo_rooty()+window.winfo_height()):
             close(False);return 'break'
-    for button in (1,2,3):window.bind(f'<ButtonPress-{button}>',outside)
+    for button in (1,2,3):
+        sequence=f'<ButtonPress-{button}>'
+        window.bind(sequence,outside)
+        if root is not None:
+            bindings.append((sequence,root.bind_class(tag,sequence,outside)))
+    if root is not None:
+        # Aqua can deliver clicks to the operator window rather than to an
+        # override-redirect popup. Intercept before widget/class bindings:
+        # closing a menu must never send a one-click slide live.
+        def attach(widget):
+            tags=widget.bindtags()
+            if tag not in tags:
+                widget.bindtags((tag,)+tags);tagged.append(widget)
+            for child in widget.winfo_children():attach(child)
+        attach(root)
     def focus_check():
         nonlocal focus_job
         focus_job=None
@@ -242,7 +273,7 @@ class EditingTools:
                 w.destroy()
                 if self.context_window is w:self.context_window=None
                 if restore_focus and oldfocus is not None and oldfocus.winfo_exists():oldfocus.focus_set()
-        cancel_pending=bind_menu_dismissal(w,close)
+        cancel_pending=bind_menu_dismissal(w,close,widget)
         def destroyed(e):
             if e.widget is w:
                 cancel_pending()
@@ -326,7 +357,11 @@ class EditingTools:
         # Re-measure once the native window is mapped (particularly on Tk/Windows).
         rect=relayout_menu()
         correct_windows_position(w,rect)
-        w.grab_set();w.focus_force();activate(0,False)
+        # On Aqua a local grab on an undecorated popup may swallow outside
+        # clicks instead of delivering them to Tk. The pre-widget bindtag
+        # handles dismissal without that grab; other platforms keep it.
+        if sys.platform!='darwin':w.grab_set()
+        w.focus_force();activate(0,False)
         return 'break'
 
     def context_selected(self,event,widget=None):

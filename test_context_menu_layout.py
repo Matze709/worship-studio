@@ -89,6 +89,38 @@ class ContextMenuLayoutTests(unittest.TestCase):
         bindings['<FocusOut>'](None);cancel();cancel()
         window.after_cancel.assert_called_once_with('focus-timer')
 
+    def test_outside_click_precedes_underlying_actions_and_restores_bindings(self):
+        from editing_tools import bind_menu_dismissal
+        root=Mock();slide=Mock();other=Mock();window=Mock()
+        root._root.return_value=root
+        root.winfo_children.return_value=[slide,other,window]
+        slide.winfo_children.return_value=[];other.winfo_children.return_value=[];window.winfo_children.return_value=[]
+        original={}
+        for w in (root,slide,other,window):
+            tags=[('Original','Class','all')]
+            original[w]=tags
+            w.bindtags.side_effect=lambda *args,tags=tags:tags.__setitem__(0,tuple(args[0])) if args else tags[0]
+            w.winfo_exists.return_value=True
+        window.winfo_rootx.return_value=100;window.winfo_rooty.return_value=100
+        window.winfo_width.return_value=320;window.winfo_height.return_value=500
+        handlers={}
+        root.bind_class.side_effect=lambda tag,event,fn:handlers.setdefault(event,fn) and event
+        close=Mock()
+        cancel=bind_menu_dismissal(window,close,root)
+        tag=slide.bindtags()[0]
+        self.assertTrue(tag.startswith('WorshipContextDismiss:'))
+        self.assertEqual(slide.bindtags()[1:],('Original','Class','all'))
+        self.assertEqual(other.bindtags()[0],tag)
+        self.assertIsNone(handlers['<ButtonPress-1>'](SimpleNamespace(x_root=120,y_root=130)))
+        close.assert_not_called()
+        for button in (1,2,3):
+            self.assertEqual(handlers[f'<ButtonPress-{button}>'](SimpleNamespace(x_root=50,y_root=130)),'break')
+        self.assertEqual(close.call_count,3)
+        cancel();cancel()
+        for w in original:self.assertEqual(w.bindtags(),('Original','Class','all'))
+        self.assertEqual(root.unbind_class.call_count,3)
+        self.assertEqual(root.deletecommand.call_count,3)
+
     def test_long_real_menu_stays_visible_and_scrolls(self):
         from editing_tools import EditingTools
         from workspace_style import palette
@@ -137,5 +169,11 @@ class ContextMenuLayoutTests(unittest.TestCase):
                 root.wait_variable(waited)
                 self.assertTrue(w.winfo_exists())
                 self.assertTrue(w.winfo_ismapped())
-            w.destroy()
+            action=Mock()
+            panel.bind('<Button-1>',action)
+            panel.event_generate('<ButtonPress-1>',rootx=w.winfo_rootx()-20,rooty=w.winfo_rooty()-20)
+            root.update()
+            self.assertFalse(w.winfo_exists())
+            action.assert_not_called()
+            self.assertIsNone(app.context_window)
         finally:root.destroy()
