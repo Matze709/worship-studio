@@ -51,3 +51,35 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(live_output_notice(connected,assignments,'Stage',{'Stage'}),'Bildschirm nicht verbunden · nur intern')
         self.assertEqual(live_output_notice(connected,assignments,'Beamer',{'Beamer'}),'Ausgabe noch nicht live · erneut live schalten')
         self.assertEqual(live_output_notice(None,assignments,'Beamer',{'Beamer'}),'Bildschirmausgabe nicht verfügbar')
+
+    def test_output_settings_no_heading_control_and_preserve_legacy_fallback(self):
+        from unittest.mock import Mock,patch
+        from display_tools import DisplayTools
+        from output_profiles import load_outputs
+        class Var:
+            def __init__(self,*args,value='',**kwargs):self.value=value
+            def get(self):return self.value
+            def set(self,value):self.value=value
+        widgets=[]
+        def widget(*args,**kwargs):
+            item=Mock();item.options=kwargs
+            item.current.return_value=0
+            widgets.append(item)
+            return item
+        a=Mock();a.cfg={'display_assignments':{},'song_settings':{'outputs':{'Stage':{'section':'on'}}}}
+        a.output_profiles=load_outputs({})
+        a.headers={'Beamer':Var(value=False),'Stage':Var(value=True),'Zusatz':Var(value=False)}
+        a.geometry={n:Var(value='960x540+0+0') for n in a.headers}
+        a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
+        with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget), \
+             patch('display_tools.list_displays',return_value=[]):
+            DisplayTools.display_settings(a)
+            labels=[item.options.get('text') for item in widgets]
+            self.assertNotIn('Abschnittsüberschriften anzeigen',labels)
+            self.assertIn('Standardmäßig für neue Positionen verwenden',labels)
+            save=next(item for item in widgets if item.options.get('text')=='Speichern')
+            save.options['command']()
+            self.assertEqual(a.configure_outputs.call_args.args[1],{'Beamer':False,'Stage':True,'Zusatz':False})
+            self.assertEqual(a.cfg['song_settings'],{'outputs':{'Stage':{'section':'on'}}})
+            a.prefs.assert_called_once()
