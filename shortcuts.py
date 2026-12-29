@@ -41,6 +41,16 @@ def display_shortcut(mods,key):
     name=REVERSE.get(key,key.upper() if len(key)==1 else key)
     return ' + '.join((*mods,name))
 
+def shortcut_keycap(value):
+    """Readable UI-only key label; stored shortcuts and dispatch stay unchanged."""
+    try:mods,key=parse_shortcut(value)
+    except ValueError:return value
+    if not key:return 'Nicht belegt'
+    symbols={'comma':',','period':'.','semicolon':';','colon':':','minus':'−',
+             'plus':'+','slash':'/','backslash':chr(92),'Left':'←','Right':'→','Up':'↑','Down':'↓',
+             'equal':'=','asterisk':'*','less':'<','greater':'>'}
+    return ' + '.join((*mods,symbols.get(key,REVERSE.get(key,key.upper() if len(key)==1 else key))))
+
 def capture_shortcut(event,platform=None):
     platform=platform or sys.platform
     key=event.keysym

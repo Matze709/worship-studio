@@ -287,12 +287,12 @@ class DisplayTools:
         if key and device:w.after(100,check)
 
     def shortcut_settings(self):
-        from shortcuts import ACTIONS, DEFAULTS, capture_shortcut, validate_shortcuts, install_shortcuts
+        from shortcuts import ACTIONS, DEFAULTS, capture_shortcut, validate_shortcuts, install_shortcuts, shortcut_keycap
         description='Tasten und Tastenkombinationen frei festlegen.'
         if sys.platform=='win32' and any('Alt' in value.split(' + ') for value in self.shortcuts.values()):
             description+=' Falls Alt früher unbeabsichtigt erfasst wurde, die gewünschte Taste ohne Alt neu festlegen und speichern.'
-        w=self.dialog_window('Tastenkürzel',description,(820,550))
-        w.minsize(680,450)
+        w=self.dialog_window('Tastenkürzel',description,(720,500))
+        w.minsize(680,470)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text='PRÄSENTATIONSSTEUERUNG',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
         variables={};buttons={};listening=[None]
@@ -317,19 +317,35 @@ class DisplayTools:
             return 'break'
         def clear(key):
             stop();variables[key].set('Nicht belegt');error.set('')
-        for key,label,default in ACTIONS:
-            row=ttk.Frame(f);row.pack(fill='x',pady=6)
-            ttk.Label(row,text=label).pack(side='left',padx=(0,10))
+        # One shared grid guarantees identical column boundaries for all
+        # action labels and keycaps, even when the window is resized.
+        table=ttk.Frame(f);table.pack(fill='x')
+        table.columnconfigure(0,weight=1)
+        table.columnconfigure(1,minsize=184)
+        p=self.ui_palette
+        for index,(key,label,default) in enumerate(ACTIONS):
+            row=index*2
+            ttk.Label(table,text=label).grid(row=row,column=0,sticky='w',padx=(4,14),pady=8)
             value=tk.StringVar(master=w,value=self.shortcuts[key]);variables[key]=value
-            ttk.Button(row,text='Löschen',command=lambda k=key:clear(k)).pack(side='right',padx=(6,0))
-            button=ttk.Button(row,text='Taste festlegen …',command=lambda k=key:begin(k))
-            button.pack(side='right',padx=(6,0));buttons[key]=button
+            displayed=tk.StringVar(master=w,value=shortcut_keycap(value.get()))
+            cap=tk.Label(table,textvariable=displayed,anchor='center',justify='center',
+                         font=('TkDefaultFont',12,'bold'),wraplength=164,padx=8,pady=8,
+                         bg=p['well'],fg=p['muted'] if value.get()=='Nicht belegt' else p['ink'],
+                         highlightthickness=1,highlightbackground=p['edge'],highlightcolor=p['edge'])
+            cap.grid(row=row,column=1,sticky='ew',pady=5)
+            def update_cap(*args,value=value,displayed=displayed,cap=cap):
+                displayed.set(shortcut_keycap(value.get()))
+                cap.configure(fg=p['muted'] if value.get()=='Nicht belegt' else p['ink'])
+            value.trace_add('write',update_cap)
+            button=ttk.Button(table,text='Taste festlegen …',width=17,command=lambda k=key:begin(k))
+            button.grid(row=row,column=2,sticky='ew',padx=(12,6),pady=5);buttons[key]=button
             button.bind('<KeyPress>',lambda e,k=key:capture(e,k))
             button.bind('<FocusOut>',lambda e,k=key:stop() if listening[0]==k else None)
-            ttk.Entry(row,textvariable=value,state='readonly',width=22).pack(side='right',fill='x',expand=True)
-        ttk.Label(f,textvariable=hint,wraplength=730,style='DialogMuted.TLabel').pack(anchor='w',pady=(12,5))
-        ttk.Label(f,text='Einzeltasten, Buchstaben, Zahlen und Kombinationen mit Strg, Cmd, Alt und Umschalt. Kürzel gelten nur im Hauptfenster außerhalb von Texteingaben. Systemkürzel sowie Öffnen, Speichern, Rückgängig, Beenden, F11 und der Notfall-Shortcut bleiben reserviert.',wraplength=730,style='DialogMuted.TLabel').pack(anchor='w',pady=(0,8))
-        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=730).pack(anchor='w')
+            ttk.Button(table,text='Löschen',width=9,command=lambda k=key:clear(k)).grid(row=row,column=3,sticky='ew',pady=5)
+            if index<len(ACTIONS)-1:ttk.Separator(table).grid(row=row+1,column=0,columnspan=4,sticky='ew',pady=2)
+        ttk.Label(f,textvariable=hint,wraplength=630,style='DialogMuted.TLabel').pack(anchor='w',pady=(12,5))
+        ttk.Label(f,text='Einzeltasten oder Kombinationen mit Strg, Cmd, Alt und Umschalt. Kürzel gelten nur im Hauptfenster außerhalb von Texteingaben. Systemkürzel, Öffnen, Speichern, Rückgängig, Beenden, F11 und der Notfall-Shortcut bleiben reserviert.',wraplength=630,style='DialogMuted.TLabel').pack(anchor='w',pady=(0,8))
+        ttk.Label(f,textvariable=error,foreground=self.ui_palette['red'],wraplength=630).pack(anchor='w')
         def reset():
             stop()
             for key,default in DEFAULTS.items():variables[key].set(default)

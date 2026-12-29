@@ -33,6 +33,61 @@ class ShortcutTests(unittest.TestCase):
         for value in ('Cmd + Q','Strg + S','Cmd + Umschalt + F12','F11','Escape'):
             with self.assertRaises(ValueError):validate_shortcuts(dict(DEFAULTS,next=value))
 
+    def test_keycaps_are_display_only_and_compact(self):
+        from shortcuts import shortcut_keycap,parse_shortcut
+        original={'go':'comma','next':'Cmd + Pfeil rechts','previous':'Umschalt + B','black':'Nicht belegt'}
+        self.assertEqual([shortcut_keycap(v) for v in original.values()],
+                         [',','Cmd + →','Umschalt + B','Nicht belegt'])
+        self.assertEqual(validate_shortcuts(original),original)
+        self.assertEqual(parse_shortcut(original['go']),((),'comma'))
+        self.assertEqual(shortcut_keycap('Strg + Cmd + Alt + Umschalt + Pfeil links'),'Strg + Cmd + Alt + Umschalt + ←')
+
+    def test_shortcut_dialog_shared_columns_capture_clear_reset_and_save(self):
+        from unittest.mock import patch
+        from display_tools import DisplayTools
+        from workspace_style import palette
+        from shortcuts import ACTIONS
+        widgets=[]
+        class Var:
+            def __init__(self,*args,value='',**kwargs):self.value=value;self.callbacks=[]
+            def get(self):return self.value
+            def set(self,value):
+                self.value=value
+                for callback in self.callbacks:callback()
+            def trace_add(self,mode,callback):self.callbacks.append(callback)
+        def widget(*args,**kwargs):
+            item=Mock();item.parent=args[0];item.options=kwargs
+            widgets.append(item);return item
+        a=Mock();a.shortcuts=dict(DEFAULTS,go='comma',next='Pfeil rechts')
+        a.ui_palette=palette('light')
+        with patch.multiple('display_tools.tk',StringVar=Var,Label=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Separator=widget), \
+             patch('shortcuts.install_shortcuts') as install:
+            DisplayTools.shortcut_settings(a)
+            labels=[w for w in widgets if w.options.get('anchor')=='center']
+            self.assertEqual([w.options['textvariable'].get() for w in labels],[',','→','F7','F8'])
+            self.assertEqual(len(labels),len(ACTIONS))
+            self.assertTrue(all(w.parent is labels[0].parent and w.grid.call_args.kwargs['column']==1 for w in labels))
+            self.assertTrue(all(w.options['wraplength']==164 for w in labels))
+            edit=[w for w in widgets if w.options.get('text')=='Taste festlegen …']
+            clear=[w for w in widgets if w.options.get('text')=='Löschen']
+            self.assertTrue(all(w.parent is labels[0].parent and w.grid.call_args.kwargs['column']==2 for w in edit))
+            edit[1].options['command']()
+            key_handler=next(call.args[1] for call in edit[1].bind.call_args_list if call.args[0]=='<KeyPress>')
+            self.assertEqual(key_handler(Mock(keysym='Right',state=4)),'break')
+            self.assertEqual(labels[1].options['textvariable'].get(),'Strg + →')
+            clear[0].options['command']()
+            self.assertEqual(labels[0].options['textvariable'].get(),'Nicht belegt')
+            reset=next(w for w in widgets if w.options.get('text')=='Standard wiederherstellen')
+            reset.options['command']()
+            self.assertEqual([w.options['textvariable'].get() for w in labels],list(DEFAULTS.values()))
+            edit[1].options['command']()
+            key_handler(Mock(keysym='Right',state=4))
+            save=next(w for w in widgets if w.options.get('text')=='Speichern')
+            save.options['command']()
+            self.assertEqual(a.shortcuts,dict(DEFAULTS,next='Strg + Pfeil rechts'))
+            a.prefs.assert_called_once();install.assert_called_once_with(a)
+
     def test_windows_lock_flags_are_not_modifiers(self):
         from shortcuts import capture_shortcut
         # Caps Lock, Num Lock, Scroll Lock, extended/numpad flag.
