@@ -77,12 +77,13 @@ class OutputOwnership:
             try:
                 window,view=self.window(key,screen,checked=True)
                 if options['startup_black']:
-                    view.set_output_clock(None)
+                    # Clear presentation content, not the user-configured clock.
+                    view.set_output_clock(self.output_clock_layout(key))
                     view.clear()
                 window.lift()
             except Exception as exc:self.status.set('Ausgabe nicht geöffnet: '+str(exc))
         if self.monitor_output in self.windows:
-            self.live.set_output_clock(None if options['startup_black'] else self.output_clock_layout(self.monitor_output))
+            self.live.set_output_clock(self.output_clock_layout(self.monitor_output))
             self.live.clear();self.live_name.set('Schwarz' if options['startup_black'] else 'Keine Ausgabe')
 
     def take_outputs(self):

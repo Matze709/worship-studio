@@ -572,7 +572,7 @@ class DisplayTools:
         ttk.Label(startup,text='AUSGABESTEUERUNG',style='DialogSection.TLabel').grid(row=0,column=0,columnspan=2,sticky='w')
         for index,(key,label) in enumerate((
                 ('startup_open','Zugeordnete Ausgaben beim Start öffnen'),
-                ('startup_black','Beim Start schwarz schalten (ohne Uhr)'),
+                ('startup_black','Beim Start schwarz schalten'),
                 ('topmost','Ausgaben im Vordergrund halten'),
                 ('keep_minimized','Ausgaben beim Minimieren beibehalten'))):
             ttk.Checkbutton(startup,text=label,variable=ownership[key]).grid(row=1+index//2,column=index%2,sticky='w',padx=(0,12),pady=3)

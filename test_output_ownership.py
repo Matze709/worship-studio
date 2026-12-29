@@ -59,14 +59,23 @@ class OutputOwnershipTests(unittest.TestCase):
         a.stop_native.assert_called_with(a.release_outputs)
 
     def test_startup_black_does_not_restore_old_content(self):
-        a=self.make();a.windows={};a.external_output_screens=Mock(return_value={'Beamer':{'id':'one'}})
-        window=Mock();view=Mock()
+        from output_layouts import clock_layout
+        a=self.make();a.windows={};a.external_output_screens=Mock(return_value={'Beamer':{'id':'one'},'Stage':{'id':'two'}})
+        clocks={'Beamer':clock_layout({'enabled':True,'x':.42,'size':48}), 'Stage':clock_layout({'enabled':False})}
+        a.output_clock_layout.side_effect=clocks.__getitem__
         def open_window(key,screen,checked=False):
-            a.windows[key]=(window,view);return window,view
+            a.windows[key]=(Mock(),Mock());return a.windows[key]
         a.window=Mock(side_effect=open_window)
         a.open_startup_outputs()
-        a.window.assert_called_once_with('Beamer',{'id':'one'},checked=True)
-        view.set_output_clock.assert_called_once_with(None);view.clear.assert_called_once()
+        self.assertEqual(a.window.call_count,2)
+        a.window.assert_any_call('Beamer',{'id':'one'},checked=True)
+        a.window.assert_any_call('Stage',{'id':'two'},checked=True)
+        for key,(window,view) in a.windows.items():
+            view.set_output_clock.assert_called_once_with(clocks[key])
+            view.clear.assert_called_once()
+            window.lift.assert_called_once()
+        a.live.set_output_clock.assert_called_once_with(clocks['Beamer'])
+        a.live.clear.assert_called_once()
         a.live_name.set.assert_called_once_with('Schwarz')
 
 
