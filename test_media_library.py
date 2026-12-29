@@ -61,6 +61,55 @@ class MediaLibraryTests(unittest.TestCase):
                 import_medium(source,home,Mock(),Mock(side_effect=ValueError('bad')))
             self.assertEqual(catalog(home),[])
 
+    def test_recent_and_favorites_persist_and_keep_originals(self):
+        from media_library import update_library,library_sections,library_state
+        with tempfile.TemporaryDirectory() as temp:
+            home=Path(temp);folder=home/'media';folder.mkdir()
+            paths=[folder/f'Medium{i}.png' for i in range(8)]
+            for path in paths:path.write_bytes(b'image')
+            self.assertEqual(library_sections(home)[:3],([],[],paths))
+            for path in paths:update_library(home,[path],'recent')
+            self.assertEqual(library_state(home)['recent'],[p.name for p in paths[::-1][:6]])
+            update_library(home,[paths[2]],'recent')
+            recent,pinned,other,starred=library_sections(home)
+            self.assertEqual(recent,[paths[2],paths[7],paths[6],paths[5],paths[4],paths[3]])
+            update_library(home,[paths[0],paths[2]],'favorite')
+            recent,pinned,other,starred=library_sections(home)
+            self.assertEqual(pinned,[paths[0],paths[2]])
+            self.assertEqual(other,[paths[1]])
+            self.assertEqual(starred,{paths[0].name,paths[2].name})
+            self.assertEqual(library_sections(home,'Videos')[:3],([],[],[]))
+            self.assertEqual(library_sections(home,'Bilder','Medium0')[1],[paths[0]])
+            update_library(home,[paths[0]],'remove')
+            self.assertTrue(paths[0].is_file())
+            self.assertEqual(library_sections(home)[1],[paths[2]])
+            self.assertEqual(library_sections(home)[0],recent)
+            external=home/'outside.png';external.write_bytes(b'image')
+            update_library(home,[external],'favorite')
+            self.assertEqual(library_state(home)['favorites'],[paths[2].name])
+            # A user-data directory moved between machines keeps relative IDs.
+            new=home/'relocated'
+            import shutil
+            shutil.copytree(folder,new/'media')
+            shutil.copy2(home/'media-library.json',new/'media-library.json')
+            self.assertEqual([p.name for p in library_sections(new)[1]],[paths[2].name])
+
+    def test_media_history_queued_after_live_and_converted_deck_matched(self):
+        from media_library import queue_recent_media,library_state,row_library_media
+        with tempfile.TemporaryDirectory() as temp:
+            home=Path(temp);source=home/'slides.pdf';source.write_bytes(b'PDF')
+            page=home/'page.png';page.write_bytes(b'PNG')
+            deck={'kind':'presentation','title':'Deck','pages':[str(page)]}
+            stored=import_medium(source,home,None,Mock(return_value=deck))
+            app=Mock();app.data_home=home
+            self.assertEqual(row_library_media(home,deck),[stored])
+            queue_recent_media(app,deck)
+            self.assertEqual(library_state(home)['recent'],[])
+            app.r.after_idle.call_args.args[0]()
+            self.assertEqual(library_state(home)['recent'],[stored.name])
+            queue_recent_media(app,deck);app.r.after_idle.assert_called_once()
+            self.assertEqual(library_state(home)['recent'],[stored.name])
+
     def test_playback_controller_stops_and_loops(self):
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/'music.wav';path.write_bytes(b'abc')
@@ -113,8 +162,23 @@ class MediaLibraryTests(unittest.TestCase):
                 selector.set('Videos');root.update()
                 self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik' for x in walk(w)))
                 selector.set('Audio');root.update()
+                star=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='☆ Als Favorit speichern')
+                star.invoke();root.update()
+                from media_library import library_state
+                self.assertEqual(len(library_state(home)['favorites']),1)
+                manage=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='★ Favoriten verwalten')
+                manage.invoke();root.update()
+                manager=root.winfo_children()[-1]
+                favorites=next(x for x in walk(manager) if isinstance(x,tk.Listbox) and x.size()==1)
+                favorites.selection_set(0)
+                remove=next(x for x in walk(manager) if isinstance(x,ttk.Button) and x.cget('text')=='Aus Favoriten entfernen')
+                remove.invoke();root.update()
+                self.assertEqual(library_state(home)['favorites'],[])
+                self.assertEqual(len(catalog(home)),1)
+                manager.destroy()
                 button=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik')
                 button.invoke();root.update()
+                self.assertEqual(len(library_state(home)['recent']),1)
                 self.assertEqual(app.append.call_args.args[0]['media_type'],'audio')
                 self.assertFalse(w.winfo_exists())
         finally:root.destroy()

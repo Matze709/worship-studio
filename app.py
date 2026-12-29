@@ -280,6 +280,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         import copy
         self.record_undo('Position hinzugefügt: '+row.get('title',''))
         i=insertion_index(self.rows,self.idx());self.rows.insert(i,row);self.refresh(i)
+        from media_library import queue_recent_media
+        queue_recent_media(self,row)
     def import_dropped_files(self,paths,slot):
         import threading,queue
         from file_drop import prepare_dropped_files
@@ -320,6 +322,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 self.record_undo(f'{len(rows)} Datei(en) per Drag-and-drop hinzugefügt')
                 self.rows[pos:pos]=rows
                 self.refresh(pos)
+                from media_library import queue_recent_media
+                for row in rows:queue_recent_media(self,row)
                 self.status.set(f'{len(rows)} Datei(en) hinzugefügt')
             else:self.status.set('Keine Datei hinzugefügt')
             if warnings:mb.showwarning('Dateiimport','\n'.join(warnings),parent=self.r)
@@ -1811,6 +1815,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             self.start_camera(visual.get('device',0),active,on_frame=lambda im:self.combo_camera_frame(session,im),on_error=lambda message:self.combo_camera_error(session,message))
         if content['kind']=='countdown' and not reuse:self.combo_timer_tick(session)
         App.live_route_status(self,row.get('title',''),active)
+        from media_library import queue_recent_media
+        queue_recent_media(self,row)
     def go_song(self,row,head,body,index,selected,bg,fg):
         active=direction_active_outputs(row,selected)
         if not active:
@@ -1937,6 +1943,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.media_pause_button.configure(text='Pause');self.media_controls.pack(fill='x',pady=(4,0))
         self.live_name.set(row['title']);self.parts.mark_live(row,index)
         App.live_route_status(self,row['title'],active)
+        from media_library import queue_recent_media
+        queue_recent_media(self,row)
 
     def go(self):
         if self.close_pending:return
@@ -2022,6 +2030,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             self.live_countdown_row=row
             self.start_timer(int(row['seconds']),active,bg,fg,deadline=deadline,layout=timer_style,image=image)
         App.live_route_status(self,row.get('title',''),active)
+        from media_library import queue_recent_media
+        queue_recent_media(self,row)
     def next(self):
         if getattr(self,'native_session',None) is not None:return self.native_submit('next')
         if getattr(self,'native_held_row',None) is not None:return

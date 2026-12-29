@@ -343,6 +343,9 @@ class NativePowerPointUI:
                     self.native_poll_job=self.r.after(1500,self.native_poll)
                     return
             self.native_error=None
+            if self.native_last_index is None:
+                from media_library import queue_recent_media
+                queue_recent_media(self,session.row)
             self.native_last_index=value
             # Do not force Tk to the foreground here: on a Mac with one
             # screen that can switch Spaces and hide the native slideshow.

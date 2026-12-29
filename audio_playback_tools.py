@@ -183,6 +183,8 @@ class AudioPlaybackTools:
             self.audio_session=session
             session.start()
             self.audio_state('Audiogerät wird geöffnet …')
+            from media_library import queue_recent_media
+            queue_recent_media(self,track)
         except Exception as exc:
             self.audio_session=None
             if session is not None:

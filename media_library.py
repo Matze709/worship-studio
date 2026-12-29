@@ -159,3 +159,87 @@ def playback_options(row):
     except (ValueError,TypeError,OverflowError):volume=1.0
     if not math.isfinite(volume):volume=1.0
     return max(0.,min(1.,volume)),row.get('loop') is True
+
+# The catalog originals remain in the version-independent media folder. The
+# index stores filenames, not absolute paths, and never deletes any originals.
+RECENT_LIMIT=6
+
+def library_state(home):
+    from settings_store import load_settings
+    data,_=load_settings(Path(home)/'media-library.json')
+    def names(key):
+        raw=data.get(key,[])
+        if not isinstance(raw,list):return []
+        return list(dict.fromkeys(n for n in raw if isinstance(n,str) and n not in ('.','..')
+                                  and '/' not in n and '\\' not in n and category(n)
+                                  and not n.endswith('.preview.jpg')))
+    return {'recent':names('recent')[:RECENT_LIMIT],'favorites':names('favorites')}
+
+def library_member(home,path):
+    try:
+        p=Path(path).resolve();folder=(Path(home)/'media').resolve()
+        if p.parent==folder and category(p) and not p.name.endswith('.preview.jpg') and p.is_file():return p
+    except (OSError,ValueError,TypeError):pass
+    return None
+
+def update_library(home,paths,action):
+    from settings_store import save_settings
+    state=library_state(home)
+    names=list(dict.fromkeys(p.name for path in paths if (p:=library_member(home,path)) is not None))
+    old={key:list(value) for key,value in state.items()}
+    if action=='recent':
+        state['recent']=(list(reversed(names))+[n for n in state['recent'] if n not in names])[:RECENT_LIMIT]
+    elif action=='favorite':
+        state['favorites'].extend(n for n in names if n not in state['favorites'])
+    elif action=='remove':
+        state['favorites']=[n for n in state['favorites'] if n not in names]
+    else:raise ValueError('Unbekannte Medienaktion.')
+    if state!=old:save_settings(Path(home)/'media-library.json',state)
+    return state
+
+def library_sections(home,filter_name='Alle Medien',query=''):
+    state=library_state(home)
+    files=catalog(home,filter_name,query)
+    by_name={p.name:p for p in files}
+    recent=[by_name[n] for n in state['recent'] if n in by_name]
+    pinned=[p for p in files if p.name in state['favorites']]
+    other=[p for p in files if p.name not in state['recent'] and p.name not in state['favorites']]
+    return recent,pinned,other,set(state['favorites'])
+
+def row_library_media(home,row):
+    """Match saved plan media to catalog originals, including converted decks."""
+    if not isinstance(row,dict):return []
+    kind=row.get('kind')
+    if kind=='combination':return row_library_media(home,row.get('visual'))
+    if kind in ('image','media'):
+        p=library_member(home,row.get('path'))
+        return [p] if p else []
+    if kind not in ('presentation','native_presentation'):return []
+    key='path' if kind=='native_presentation' else 'pages'
+    value=row.get(key)
+    if not value:return []
+    for p in catalog(home):
+        if category(p) not in ('PDF','PowerPoint'):continue
+        deck=metadata(p).get('presentation')
+        if isinstance(deck,dict) and deck.get('kind')==kind and deck.get(key)==value:return [p]
+    return []
+
+def queue_recent_media(app,row):
+    """Persist only after the presentation event; history must never delay live."""
+    if not isinstance(row,dict) or row.get('kind') not in ('image','media','presentation','native_presentation','combination'):return
+    home=getattr(app,'data_home',None)
+    if not isinstance(home,(Path,str)):return
+    # Skip repeat steps within the same deck. A different media use resets
+    # this key; no catalog scan or disk write is needed for routine next/prev.
+    item=row.get('visual',{}) if row.get('kind')=='combination' else row
+    if not isinstance(item,dict):return
+    key=(item.get('kind'),item.get('path'),tuple(item.get('pages') or ()))
+    if vars(app).get('_recent_media_key')==key:return
+    app._recent_media_key=key
+    def remember():
+        try:
+            paths=row_library_media(home,row)
+            if paths:update_library(home,paths,'recent')
+        except (OSError,ValueError,TypeError):
+            if vars(app).get('_recent_media_key')==key:app._recent_media_key=None
+    app.r.after_idle(remember)

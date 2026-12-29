@@ -886,6 +886,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     # Preserve a different selection if the operator continued working.
                     chosen=next((i for i,r in enumerate(self.rows) if r is current_row),None)
                     self.refresh(pos if current_row is anchor or chosen is None else chosen)
+                    from media_library import queue_recent_media
+                    queue_recent_media(self,value)
                     self.status.set(f'PowerPoint-Import · {value.get("slide_count",len(value.get("pages",[])))} Folien')
                 self.guarded(insert)
             else:mb.showerror('PowerPoint-Import',value,parent=self.r)
