@@ -10,6 +10,56 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_presentation_design_custom_colors_only_and_legacy_theme(self):
+        widgets=[]
+        class Var:
+            def __init__(self,*args,value='',**kwargs):self.value=value;self.traces=[]
+            def get(self):return self.value
+            def set(self,value):
+                self.value=value
+                for fn in self.traces:fn()
+            def trace_add(self,mode,fn):self.traces.append(fn)
+        def widget(*args,**kwargs):
+            item=Mock();item.options=kwargs
+            item.configure.side_effect=lambda **kw:item.options.update(kw)
+            widgets.append(item);return item
+        a=Mock();a.cfg={'presentation_theme':'Studio'}
+        a.theme_names=tuple(app.THEMES);a.ui_palette=palette('light')
+        a.bg=Var(value='#123456');a.fg=Var(value='#FEDCBA');a.font=Var(value='Arial');a.size=Var(value=48)
+        a.guarded.side_effect=lambda fn:fn()
+        with patch.multiple('app.tk',StringVar=Var,Label=widget), \
+             patch.multiple('app.ttk',Frame=widget,Label=widget,Button=widget,Combobox=widget,Spinbox=widget,Style=Mock()), \
+             patch('tkinter.font.families',return_value=('Arial',)),patch('tkinter.font.Font'), \
+             patch('tkinter.colorchooser.askcolor',return_value=(None,'#334455')) as picker:
+            app.App.design(a)
+            combo=next(x for x in widgets if 'Benutzerdefiniert' in x.options.get('values',[]))
+            theme=combo.options['textvariable']
+            self.assertNotIn('Eigenes',combo.options['values'])
+            buttons=[x for x in widgets if x.options.get('text')=='Farbe wählen']
+            labels=[x for x in widgets if x.options.get('text') in ('Hintergrund','Textfarbe')]
+            swatches=[x for x in widgets if x.options.get('width')==12]
+            self.assertEqual(len(buttons),2)
+            self.assertTrue(all(x.options['state']=='disabled' for x in buttons))
+            self.assertTrue(all(x.options['style']=='DialogMuted.TLabel' for x in labels))
+            self.assertTrue(all(x.options['bg']==a.ui_palette['well'] for x in swatches))
+            buttons[0].options['command']();picker.assert_not_called()
+            theme.set('Benutzerdefiniert')
+            self.assertTrue(all(x.options['state']=='normal' for x in buttons))
+            self.assertEqual(swatches[0].options['bg'],'#123456')
+            buttons[0].options['command']();picker.assert_called_once()
+            self.assertEqual(swatches[0].options['bg'],'#334455')
+            theme.set('Blau')
+            self.assertTrue(all(x.options['state']=='disabled' for x in buttons))
+            theme.set('Benutzerdefiniert')
+            self.assertEqual(swatches[0].options['bg'],'#334455')
+            next(x for x in widgets if x.options.get('text')=='Anwenden').options['command']()
+            self.assertEqual(a.cfg['presentation_theme'],'Eigenes')
+            self.assertEqual(a.bg.get(),'#334455')
+            widgets.clear();app.App.design(a)
+            combo=next(x for x in widgets if 'Benutzerdefiniert' in x.options.get('values',[]))
+            self.assertEqual(combo.options['textvariable'].get(),'Benutzerdefiniert')
+            self.assertTrue(all(x.options['state']=='normal' for x in widgets if x.options.get('text')=='Farbe wählen'))
+
     def test_song_context_menu_only_contains_text_and_image_direction(self):
         from editing_tools import EditingTools
         a=Mock();a.idx.return_value=0;event=Mock();widget=Mock()

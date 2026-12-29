@@ -2113,7 +2113,10 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
         bg=tk.StringVar(master=w,value=self.bg.get());fg=tk.StringVar(master=w,value=self.fg.get())
         family=tk.StringVar(master=w,value=self.font.get());size=tk.StringVar(master=w,value=str(self.size.get()))
-        theme=tk.StringVar(master=w,value=self.cfg.get('presentation_theme','Studio'))
+        # Keep the existing stored theme identifier for compatibility with saved plans.
+        custom='Benutzerdefiniert'
+        saved_theme=self.cfg.get('presentation_theme','Studio')
+        theme=tk.StringVar(master=w,value=custom if saved_theme=='Eigenes' else saved_theme)
         # List the fonts actually available to Tk on this computer.
         families=sorted({name for name in tkfont.families(root=w) if name and not name.startswith('@')},key=str.casefold)
         current=family.get()
@@ -2125,10 +2128,20 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         sample.pack(fill='x',pady=(0,14))
         line=ttk.Frame(f);line.pack(fill='x',pady=5)
         ttk.Label(line,text='Standarddesign').pack(side='left')
-        ttk.Combobox(line,textvariable=theme,values=list(self.theme_names)+['Eigenes'],state='readonly',width=20).pack(side='right')
+        ttk.Combobox(line,textvariable=theme,values=list(self.theme_names)+[custom],state='readonly',width=20).pack(side='right')
+        color_controls=[]
+        palette=self.ui_palette
+        style=ttk.Style(w)
+        style.map('DesignColor.TButton',foreground=[('disabled',palette['muted'])],
+                  background=[('disabled',palette['well']),('active',palette['raised'])])
         def preview_theme(*args):
+            editable=theme.get()==custom
             colors=THEMES.get(theme.get(),[bg.get(),fg.get()]);sample.configure(bg=colors[0],fg=colors[1])
-        theme.trace_add('write',preview_theme);preview_theme()
+            for label,button,swatch,var in color_controls:
+                label.configure(style='TLabel' if editable else 'DialogMuted.TLabel')
+                button.configure(state='normal' if editable else 'disabled')
+                swatch.configure(bg=var.get() if editable else palette['well'],
+                                 fg=contrast(var.get()) if editable else palette['muted'])
         def update_sample(*args):
             try:n=int(size.get())
             except ValueError:return
@@ -2137,12 +2150,15 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         update_sample()
         for label,v in [('Hintergrund',bg),('Textfarbe',fg)]:
             line=ttk.Frame(f);line.pack(fill='x',pady=4)
-            ttk.Label(line,text=label).pack(side='left')
+            title=ttk.Label(line,text=label);title.pack(side='left')
             swatch=tk.Label(line,textvariable=v,bg=v.get(),fg=contrast(v.get()),width=12,pady=4);swatch.pack(side='right',padx=8)
-            def choose(v=v,swatch=swatch):
+            def choose(v=v):
+                if theme.get()!=custom:return
                 c=colorchooser.askcolor(v.get(),parent=w)[1]
-                if c:v.set(c);swatch.configure(bg=c,fg=contrast(c));theme.set('Eigenes');preview_theme()
-            ttk.Button(line,text='Farbe wählen',command=choose).pack(side='right')
+                if c:v.set(c);preview_theme()
+            button=ttk.Button(line,text='Farbe wählen',style='DesignColor.TButton',command=choose);button.pack(side='right')
+            color_controls.append((title,button,swatch,v))
+        theme.trace_add('write',preview_theme);preview_theme()
         line=ttk.Frame(f);line.pack(fill='x',pady=5)
         ttk.Label(line,text='Schriftart').pack(side='left',padx=(0,12))
         fonts=ttk.Combobox(line,textvariable=family,values=families,state='readonly',width=24,height=14)
@@ -2155,7 +2171,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             n=int(size.get())
             if not 18<=n<=90 or not family.get().strip():raise ValueError('Bitte eine Schriftart und Schriftgröße von 18 bis 90 eingeben.')
             self.bg.set(bg.get());self.fg.set(fg.get());self.font.set(family.get());self.size.set(n)
-            self.cfg['presentation_theme']=theme.get()
+            self.cfg['presentation_theme']='Eigenes' if theme.get()==custom else theme.get()
             self.prefs();self.select();w.destroy()
         buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(12,0))
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
