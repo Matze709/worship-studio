@@ -45,6 +45,15 @@ def save_license(key,device,released=False):
     finally:
         if os.path.exists(temp):os.unlink(temp)
 
+def license_customer_label(result):
+    """Display only the holder returned for a valid, activated license."""
+    if result.get("valid") is not True or result.get("device_active") is not True:
+        return "—"
+    name=result.get("customer_label")
+    if not isinstance(name,str) or not name.strip():
+        return "Nicht vom Lizenzserver bereitgestellt"
+    return name.strip()
+
 def license_summary(result):
     from datetime import datetime,timezone
     expiry=result.get("expires_at")

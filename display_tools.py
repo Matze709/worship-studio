@@ -177,8 +177,8 @@ def place_display(window,screen):
 class DisplayTools:
     def license_settings(self):
         import json, threading, queue, webbrowser
-        from license_gate import STATE, request_license, save_license, license_summary
-        w=self.dialog_window('Lizenzverwaltung','Eigene Lizenz einsehen und zentral verwalten.',(820,680))
+        from license_gate import STATE, request_license, save_license, license_summary, license_customer_label
+        w=self.dialog_window('Lizenzverwaltung','Eigene Lizenz einsehen und zentral verwalten.',(820,740))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         try:
             state=json.loads(STATE.read_text(encoding='utf-8'))
@@ -206,6 +206,13 @@ class DisplayTools:
         ttk.Button(actions,text='Kopieren',command=copy_key,state='normal' if key else 'disabled').pack(side='right')
         info=tk.StringVar(master=w,value='Noch nicht geprüft' if key else 'Keine lokale Lizenz vorhanden')
         ttk.Label(f,textvariable=info,wraplength=700,font=('TkDefaultFont',12,'bold')).pack(anchor='w',pady=(12,6))
+        holder_card=tk.Frame(f,bg=p['well'],padx=12,pady=8)
+        holder_card.pack(fill='x',pady=(0,4))
+        tk.Label(holder_card,text='Lizenziert für',bg=p['well'],fg=p['muted'],anchor='w').pack(fill='x')
+        holder=tk.StringVar(master=w,value='—')
+        holder_label=tk.Label(holder_card,textvariable=holder,bg=p['well'],fg=p['ink'],font=('TkDefaultFont',14,'bold'),anchor='w',wraplength=620,justify='left')
+        holder_label.pack(fill='x',pady=(3,0))
+        holder_label.bind('<Configure>',lambda e:holder_label.configure(wraplength=max(80,e.width-4)),add='+')
         stats=ttk.Frame(f);stats.pack(fill='x',pady=8)
         fields={}
         for n,(field,label) in enumerate((('duration','Gültig bis / Restlaufzeit'),('used','Geräte benutzt'),('free','Geräte frei'))):
@@ -226,7 +233,7 @@ class DisplayTools:
             toggle.configure(state='normal' if permitted and not busy[0] else 'disabled')
         def check(action='status'):
             if not key or not device or busy[0]:return
-            busy[0]=True;buttons();info.set('Lizenzserver wird abgefragt …')
+            busy[0]=True;buttons();info.set('Lizenzserver wird abgefragt …');holder.set('—')
             q=queue.Queue()
             def worker():
                 try:q.put((True,request_license(key,device,action)))
@@ -241,6 +248,7 @@ class DisplayTools:
                     for variable in fields.values():variable.set('—')
                     buttons();return
                 latest[0]=result
+                holder.set(license_customer_label(result))
                 info.set(reasons.get(result.get('reason'),'Lizenzstatus unbekannt'))
                 try:fields['duration'].set(license_summary(result))
                 except (ValueError,TypeError):fields['duration'].set('Unbekannt')
