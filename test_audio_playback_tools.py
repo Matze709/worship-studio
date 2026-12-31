@@ -56,6 +56,44 @@ class AudioPlaybackTests(unittest.TestCase):
             self.assertEqual(rows,[song,other,audio])
             self.assertNotIn('playback',song)
 
+    def test_sources_prefer_plan_and_keep_library_only_files(self):
+        from audio_playback_tools import playback_sources
+        from media_library import import_medium,media_row
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d)/'app'
+            one=audio_file(d,'Eins.wav');two=audio_file(d,'Zwei.wav')
+            first=import_medium(one['path'],home,None,None,title='Gleicher Titel')
+            other=import_medium(two['path'],home,None,None,title='Gleicher Titel')
+            track=media_row(first)
+            track['title']='Umbenannt im Ablauf'
+            rows=[song_row(),track]
+            sources=playback_sources(rows,home)
+            self.assertEqual(len(sources),2)
+            self.assertEqual(sources[0][0],'02 · Umbenannt im Ablauf')
+            self.assertIs(sources[0][1],track)
+            self.assertIs(sources[0][2],track)
+            self.assertEqual(sources[1][1]['path'],str(other))
+            self.assertIsNone(sources[1][2])
+            self.assertTrue(first.exists());self.assertTrue(other.exists())
+            self.assertEqual(rows[1],track)
+
+    def test_sources_keep_multiple_intentional_plan_positions_and_missing_file(self):
+        from audio_playback_tools import playback_sources
+        from media_library import import_medium,media_row
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d)/'app'
+            track=audio_file(d)
+            path=import_medium(track['path'],home,None,None)
+            first=media_row(path);second=dict(first)
+            missing=dict(first,path=str(Path(d)/'missing.wav'))
+            sources=playback_sources([first,second,missing],home)
+            self.assertEqual(len(sources),3)
+            self.assertIs(sources[0][2],first)
+            self.assertIs(sources[1][2],second)
+            self.assertIs(sources[2][2],missing)
+            self.assertEqual(len(playback_sources([],home)),1)
+            self.assertTrue(path.exists())
+
     def test_bad_audio_does_not_change_plan(self):
         song=song_row();bad={'kind':'media','media_type':'video','path':'bad.mp4'}
         rows=[song,bad]

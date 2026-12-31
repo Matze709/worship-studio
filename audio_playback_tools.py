@@ -13,6 +13,35 @@ def playback_track(row):
     return track if is_audio(track) else None
 
 
+def playback_file_identity(row):
+    """Match the actual referenced file, never merely its displayed title."""
+    try:
+        path=Path(row.get('path','')).resolve(strict=True)
+        if not path.is_file():return None
+        info=path.stat()
+        # Detect hard links too, but avoid machines reporting zero inode IDs.
+        return ('file',info.st_dev,info.st_ino) if info.st_ino else ('path',path)
+    except (OSError,ValueError,TypeError,RuntimeError):return None
+
+
+def playback_sources(rows,home):
+    """Keep distinct plan positions; hide their duplicate library choices."""
+    sources=[]
+    seen=set()
+    for i,row in enumerate(rows):
+        if not is_audio(row):continue
+        sources.append((f'{i+1:02d} · {row.get("title","Audio")}',row,row))
+        identity=playback_file_identity(row)
+        if identity is not None:seen.add(identity)
+    for path in catalog(home,'Audio'):
+        track=media_row(path)
+        identity=playback_file_identity(track)
+        if identity is not None and identity in seen:continue
+        sources.append(('Bibliothek · '+track['title'],track,None))
+        if identity is not None:seen.add(identity)
+    return sources
+
+
 def associate_playback(rows,song,track,source=None):
     """Move a plan audio entry into a song, or attach a library track.
     Release a replaced track as a separate position; preserve all metadata.
@@ -59,12 +88,8 @@ class AudioPlaybackTools:
     def playback_dialog(self,song):
         import tkinter as tk
         from tkinter import ttk,filedialog as fd
-        sources=[(f'{i+1:02d} · {r.get("title","Audio")}',r,r)
-                 for i,r in enumerate(self.rows) if is_audio(r)]
-        for path in catalog(self.data_home,'Audio'):
-            track=media_row(path)
-            sources.append(('Bibliothek · '+track['title'],track,None))
-        w=self.dialog_window('Playback zuordnen','Audio aus dem Ablauf, der Medienbibliothek oder einer Datei auswählen.',(680,460))
+        sources=playback_sources(self.rows,self.data_home)
+        w=self.dialog_window('Playback zuordnen','Audio aus dem Ablauf, der Medienbibliothek oder einer Datei auswählen. Ablaufpositionen werden beim Zuordnen mit dem Lied kombiniert.',(680,460))
         box=ttk.Frame(w,padding=16);box.pack(fill='both',expand=True)
         existing=playback_track(song)
         if existing:ttk.Label(box,text='Aktuell: '+existing.get('title','Playback')).pack(anchor='w',pady=(0,8))
