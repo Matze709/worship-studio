@@ -120,16 +120,34 @@ def cleanup(home,cfg,rows,now=None):
 def retention_dialog(app,parent=None):
     import tkinter as tk
     from tkinter import ttk
-    w=app.dialog_window('Temporäre Dateien','Automatische Sicherungen und nicht mehr benötigte Arbeitsdateien aufbewahren.',(630,345),parent=parent)
+    w=app.dialog_window('Temporäre Dateien','Aufbewahrungsdauer für automatische Sicherungen und Arbeitsdateien festlegen.',(720,520),parent=parent)
     f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
     value=tk.StringVar(master=w,value=next(k for k,v in RETENTION_CHOICES.items() if v==retention_days(app.cfg)))
-    ttk.Label(f,text='Automatisch löschen nach').pack(anchor='w')
-    ttk.Combobox(f,textvariable=value,values=list(RETENTION_CHOICES),state='readonly',width=28).pack(anchor='w',pady=(4,10))
-    ttk.Label(f,text='Die Bereinigung erfolgt beim nächsten Programmstart. Favoriten, benötigte Dateien des wiederhergestellten Ablaufs und manuell gespeicherte Ablaufpakete bleiben erhalten.',style='DialogMuted.TLabel',wraplength=550,justify='left').pack(anchor='w')
-    ttk.Label(f,text=str(working_home(app)),style='DialogMuted.TLabel',wraplength=550).pack(anchor='w',pady=(8,0))
     def save():
         app.cfg['temporary_retention_days']=RETENTION_CHOICES[value.get()]
         app.prefs();w.destroy()
-    footer=ttk.Frame(f);footer.pack(side='bottom',fill='x',pady=(8,0))
+    footer=ttk.Frame(f);footer.pack(side='bottom',fill='x',pady=(10,0))
     ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
     ttk.Button(footer,text='Speichern',style='Accent.TButton',command=lambda:app.guarded(save)).pack(side='right')
+    ttk.Label(f,text='Automatisch löschen nach',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+    ttk.Combobox(f,textvariable=value,values=list(RETENTION_CHOICES),state='readonly',width=28).pack(anchor='w',pady=(4,8))
+    ttk.Label(f,text='Die Bereinigung erfolgt beim Programmstart. Bei „Nie automatisch löschen“ findet keine automatische Bereinigung statt.',style='DialogMuted.TLabel',wraplength=650,justify='left').pack(anchor='w',pady=(0,10))
+    groups=ttk.Frame(f);groups.pack(fill='x')
+    for column,(title,items) in enumerate((
+        ('Wird nach Ablauf gelöscht',(
+            'Automatische Ablaufsicherung – danach ist dieser ungespeicherte Ablauf nicht mehr wiederherstellbar.',
+            'Nicht mehr benötigte temporäre Bilder, Videos und Audiodateien, auch aus ChurchTools.',
+            'Temporäre PowerPoint- und PDF-Dateien, gerenderte Folien und Vorschaubilder.')),
+        ('Bleibt erhalten',(
+            'Manuell gespeicherte Abläufe (ZIP oder JSON) und deren Medien am gewählten Speicherort.',
+            'Favoriten und Dateien, die der noch gültige automatisch wiederhergestellte Ablauf benötigt.',
+            'Bibel- und Liedbibliothek, Vorlagen und Einstellungen.',
+            'Ältere Dateien außerhalb des temporären Ordners sowie ursprüngliche Quelldateien.')))):
+        groups.columnconfigure(column,weight=1,uniform='retention')
+        card=ttk.LabelFrame(groups,text=title,padding=(10,8))
+        card.grid(row=0,column=column,sticky='nsew',padx=(0,5) if column==0 else (5,0))
+        for item in items:
+            row=ttk.Frame(card);row.pack(fill='x',pady=(0,6))
+            ttk.Label(row,text='•').pack(side='left',anchor='n',padx=(0,6))
+            ttk.Label(row,text=item,wraplength=290,justify='left').pack(side='left',anchor='n')
+    ttk.Label(f,text='Temporärer Ordner: '+str(working_home(app)),style='DialogMuted.TLabel',wraplength=650,justify='left').pack(anchor='w',pady=(10,0))

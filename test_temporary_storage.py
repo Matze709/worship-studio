@@ -95,3 +95,28 @@ class TemporaryStorageTests(unittest.TestCase):
         cleanup(work,self.cfg,[],self.now)
         self.assertTrue(external.exists())
         self.assertTrue(target.is_symlink())
+
+    def test_retention_dialog_explains_deleted_and_protected_files(self):
+        from unittest.mock import Mock,patch
+        from temporary_storage import retention_dialog
+        widgets=[]
+        class Var:
+            def __init__(self,*args,value='',**kwargs):self.value=value
+            def get(self):return self.value
+            def set(self,value):self.value=value
+        def widget(*args,**kwargs):
+            result=Mock();result.options=kwargs;result.parent=args[0]
+            widgets.append(result);return result
+        app=Mock();app.cfg={};app.temporary_home=prepare_workspace(self.home)
+        app.guarded.side_effect=lambda fn:fn()
+        with patch('tkinter.StringVar',Var),patch.multiple('tkinter.ttk',Frame=widget,Label=widget,LabelFrame=widget,Combobox=widget,Button=widget):
+            retention_dialog(app)
+        labels=' '.join(item.options.get('text','') for item in widgets)
+        for word in ('Wird nach Ablauf gelöscht','Bleibt erhalten','Automatische Ablaufsicherung','ChurchTools','PowerPoint','Vorschaubilder','Favoriten','ZIP oder JSON','Quelldateien','Programmstart'):
+            self.assertIn(word,labels)
+        combo=next(item for item in widgets if item.options.get('state')=='readonly')
+        combo.options['textvariable'].set('7 Tage')
+        save=next(item for item in widgets if item.options.get('text')=='Speichern')
+        save.options['command']()
+        self.assertEqual(app.cfg['temporary_retention_days'],7)
+        app.prefs.assert_called_once()
