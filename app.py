@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.49 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.50 preview. Independent offline desktop implementation."""
 from temporary_storage import working_home
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
@@ -181,18 +181,21 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        from temporary_storage import prepare_workspace,read_recovery,cleanup
+        from temporary_storage import prepare_workspace,read_recovery,cleanup,startup_cleanup_review
         self.temporary_home=prepare_workspace(HOME)
         storage_warning=''
+        review_needed=not self.cfg.get('initial_cleanup_reviewed') or bool(self.cfg.get('temporary_cleanup_pending'))
         try:
             self.rows=read_recovery(self.temporary_home,self.cfg)
             cleanup(self.temporary_home,self.cfg,self.rows)
+            removed=startup_cleanup_review(self.temporary_home,self.cfg,self.rows,self.r)
+            if removed:storage_warning=f'{removed} temporäre Altbestände entfernt.'
         except (OSError,ValueError) as exc:
             self.rows=load_json(self.temporary_home/'autosave.json',[])
             if not isinstance(self.rows,list):self.rows=[]
             storage_warning='Temporäre Dateien konnten nicht vollständig bereinigt werden: '+str(exc)
         migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
-        r.title('Worship Studio 0.17.49 – Testversion')
+        r.title('Worship Studio 0.17.50 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
@@ -218,6 +221,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             r.bind('<Control-q>',self.request_close)
         self.refresh()
         if storage_warning:self.status.set(storage_warning)
+        if review_needed and self.cfg.get('initial_cleanup_reviewed'):
+            try:self.prefs()
+            except OSError:pass
         self.r.bind_all('<Control-Shift-F12>',self.close_all_outputs)
         self.r.bind_all('<Command-Shift-F12>',self.close_all_outputs) if sys.platform=='darwin' else None
         self.display_watch_job=self.r.after(500,self.watch_displays)

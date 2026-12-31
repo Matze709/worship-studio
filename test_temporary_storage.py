@@ -120,3 +120,29 @@ class TemporaryStorageTests(unittest.TestCase):
         save.options['command']()
         self.assertEqual(app.cfg['temporary_retention_days'],7)
         app.prefs.assert_called_once()
+
+    def test_one_time_cleanup_requires_confirmation_and_preserves_known_plans(self):
+        from unittest.mock import patch,Mock
+        from temporary_storage import startup_cleanup_review
+        work=prepare_workspace(self.home)
+        unused=self.write(self.home/'media'/'old.png')
+        temp_unused=self.write(work/'media'/'temporary.png')
+        favorite=self.write(self.home/'media'/'favorite.png')
+        current=self.write(work/'media'/'current.png')
+        saved=self.write(self.home/'media'/'saved.png')
+        update_library(work,[favorite],'favorite')
+        directory=self.home/'saved-plans';directory.mkdir()
+        (directory/'old.json').write_text(json.dumps([{'kind':'image','path':str(saved)}]))
+        cfg={'temporary_retention_days':0,'plan_save_directory':str(directory)}
+        rows=[{'kind':'image','path':str(current)}]
+        with patch('tkinter.messagebox.askyesno',return_value=False) as ask:
+            self.assertEqual(startup_cleanup_review(work,cfg,rows,Mock()),0)
+            ask.assert_called_once()
+            self.assertTrue(unused.exists());self.assertTrue(temp_unused.exists())
+            self.assertEqual(startup_cleanup_review(work,cfg,rows,Mock()),0)
+            ask.assert_called_once()
+        cfg['temporary_cleanup_pending']=True
+        with patch('tkinter.messagebox.askyesno',return_value=True):
+            self.assertEqual(startup_cleanup_review(work,cfg,rows,Mock()),2)
+        for path in (favorite,current,saved):self.assertTrue(path.exists())
+        for path in (unused,temp_unused):self.assertFalse(path.exists())
