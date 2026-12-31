@@ -72,7 +72,7 @@ class DisplayTests(unittest.TestCase):
         a.geometry={n:Var(value='960x540+0+0') for n in a.headers}
         a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
         with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
-             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget,Scrollbar=widget), \
              patch('display_tools.list_displays',return_value=[]):
             DisplayTools.display_settings(a)
             labels=[item.options.get('text') for item in widgets]
@@ -80,6 +80,25 @@ class DisplayTests(unittest.TestCase):
             self.assertNotIn('Nicht gewählte Ausgaben',labels)
             self.assertFalse(any('Beibehalten' in item.options.get('values',[]) for item in widgets))
             self.assertIn('Standardmäßig für neue Positionen verwenden',labels)
+            tree=next(item for item in widgets if item.options.get('show')=='tree')
+            self.assertEqual(tree.options['height'],3)
+            self.assertEqual(tree.pack.call_args.kwargs['fill'],'x')
+            self.assertEqual(a.dialog_window.call_args.args[2],(780,650))
+            combos=[item for item in widgets if item.options.get('state')=='readonly']
+            self.assertEqual(len(combos),2)
+            self.assertTrue(all(item.options['width']==36 and item.pack.call_args.kwargs.get('anchor')=='w' for item in combos))
+            add=next(item for item in widgets if item.options.get('text')=='+ Ausgabe hinzufügen')
+            for index in range(4):
+                a.dialog_input.return_value=f'Zusatz {index+1}'
+                add.options['command']()
+            tree.configure.assert_any_call(height=6)
+            scroll=next(item for item in widgets if item.options.get('orient')=='vertical')
+            scroll.pack.assert_called_once()
+            remove=next(item for item in widgets if item.options.get('text')=='Ausgabe entfernen')
+            with patch('display_tools.mb.askyesno',return_value=True):
+                remove.options['command']()
+            scroll.pack_forget.assert_called()
+            self.assertEqual(tree.delete.call_count,1)
             by_label={item.options.get('text'):item for item in widgets if item.options.get('text')}
             startup=by_label['Beim Programmstart']
             presentation=by_label['Während der Präsentation']
@@ -130,7 +149,7 @@ class DisplayTests(unittest.TestCase):
         a.geometry={n:Var(value='800x450+40+60') for n in a.headers}
         a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
         with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
-             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget,Scrollbar=widget), \
              patch('display_tools.list_displays',return_value=[self.projector]):
             DisplayTools.display_settings(a)
             label=next(item for item in widgets if item.options.get('text')=='Manuelle Fensterposition')

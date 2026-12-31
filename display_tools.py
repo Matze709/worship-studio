@@ -480,8 +480,8 @@ class DisplayTools:
 
     def display_settings(self):
         import copy
-        w=self.dialog_window('Bildschirme / Ausgaben','Ausgaben anlegen, benennen und angeschlossenen Bildschirmen zuordnen.',(940,810))
-        w.minsize(680,480)
+        w=self.dialog_window('Bildschirme / Ausgaben','Bildschirme zuordnen und die Präsentationsausgabe einstellen.',(780,650))
+        w.minsize(700,580)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         profiles=copy.deepcopy(self.output_profiles)
         assignments=dict(self.cfg.get('display_assignments',{}))
@@ -514,42 +514,57 @@ class DisplayTools:
                 ttk.Checkbutton(group,text=label,variable=ownership[key]).pack(anchor='w')
             if column==0:
                 ttk.Label(group,text='Eine aktivierte Uhr bleibt sichtbar.',style='DialogMuted.TLabel').pack(anchor='w',padx=(22,0),pady=(2,0))
-        top=ttk.Frame(f);top.pack(fill='x')
-        ttk.Label(top,text='AUSGABEN VERWALTEN',style='DialogSection.TLabel').pack(side='left')
+        top=ttk.Frame(f);top.pack(fill='x',pady=(0,8))
+        ttk.Label(top,textvariable=info,style='DialogMuted.TLabel',wraplength=360,justify='left').pack(side='left')
         ttk.Button(top,text='Bildschirme aktualisieren',command=lambda:refresh_screens()).pack(side='right')
-        ttk.Label(f,textvariable=info,style='DialogMuted.TLabel',wraplength=790,justify='left').pack(anchor='w',pady=(4,8))
-        body=ttk.Frame(f);body.pack(fill='both',expand=True)
-        left=ttk.Frame(body);left.pack(side='left',fill='both',padx=(0,12))
-        tree=ttk.Treeview(left,show='tree',selectmode='browse',height=10)
-        tree.column('#0',width=190,stretch=True)
-        tree.pack(fill='both',expand=True)
+        body=ttk.Frame(f);body.pack(fill='x')
+        left=ttk.LabelFrame(body,text='Ausgaben',padding=(10,8));left.pack(side='left',anchor='n',padx=(0,12))
+        list_panel=ttk.Frame(left);list_panel.pack(fill='x')
+        tree=ttk.Treeview(list_panel,show='tree',selectmode='browse',height=min(6,max(2,len(profiles))))
+        tree.column('#0',width=192,minwidth=150,stretch=True)
+        scrollbar=ttk.Scrollbar(list_panel,orient='vertical',command=tree.yview)
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.pack(side='left',fill='x',expand=True)
+        def resize_output_list():
+            # Only reserve space for actual entries. Keep larger setups scrollable.
+            tree.configure(height=min(6,max(2,len(profiles))))
+            if len(profiles)>6:scrollbar.pack(side='right',fill='y',before=tree)
+            else:scrollbar.pack_forget()
         def open_saved():
             n=current[0]
             if n not in self.targets:raise ValueError('Bitte die neue Ausgabe zuerst speichern.')
             self.window(n)
-        ttk.Button(left,text='Gespeicherte Ausgabe öffnen',command=lambda:self.guarded(open_saved)).pack(fill='x',pady=(6,3))
-        ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(6,3))
+        ttk.Button(left,text='Gespeicherte Ausgabe öffnen',command=lambda:self.guarded(open_saved)).pack(fill='x',pady=(8,3))
+        ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(0,3))
         ttk.Button(left,text='Ausgabe entfernen',style='Danger.TButton',command=lambda:self.guarded(remove_output)).pack(fill='x')
-        right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
+        right=ttk.LabelFrame(body,text='Ausgewählte Ausgabe',padding=(12,8));right.pack(side='left',fill='x',expand=True,anchor='n')
         name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w);background=tk.StringVar(master=w)
-        ttk.Label(right,text='ANZEIGENAME',style='DialogSection.TLabel').pack(anchor='w')
-        ttk.Entry(right,textvariable=name).pack(fill='x',pady=(4,12))
-        ttk.Label(right,text='ZUGEORDNETER BILDSCHIRM',style='DialogSection.TLabel').pack(anchor='w')
-        combo=ttk.Combobox(right,state='readonly');combo.pack(fill='x',pady=(4,8))
-        ttk.Checkbutton(right,text='Standardmäßig für neue Positionen verwenden',variable=default).pack(anchor='w',pady=4)
-        ttk.Label(right,text='HINTERGRUND FÜR TEXTFOLIEN',style='DialogSection.TLabel').pack(anchor='w',pady=(10,3))
-        ttk.Combobox(right,textvariable=background,values=list(BACKGROUND_MODES.values()),state='readonly').pack(fill='x',pady=(0,3))
-        ttk.Label(right,text='Randlos füllt die gesamte Ausgabe. Nur Schrift blendet dekorative Hintergründe aus. Bilder, Videos und PowerPoint bleiben unverändert.',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w')
+        field_width=36
+        ttk.Label(right,text='Anzeigename',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+        ttk.Entry(right,textvariable=name,width=field_width).pack(anchor='w',pady=(3,8))
+        ttk.Label(right,text='Zugeordneter Bildschirm',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+        combo=ttk.Combobox(right,state='readonly',width=field_width);combo.pack(anchor='w',pady=(3,2))
+        screen_detail=ttk.Label(right,style='DialogMuted.TLabel',wraplength=330,justify='left')
         manual=ttk.Frame(right)
-        ttk.Label(manual,text='Manuelle Fensterposition',style='DialogMuted.TLabel',wraplength=430).pack(anchor='w',pady=(10,3))
-        ttk.Entry(manual,textvariable=geometry).pack(fill='x')
-        guidance=ttk.Label(right,text='Namen und Zuordnungen bleiben beim Neustart erhalten. Bestehende individuelle Ablaufzuordnungen behalten ihre IDs.',style='DialogMuted.TLabel',wraplength=430)
-        guidance.pack(anchor='w',pady=8)
+        ttk.Label(manual,text='Manuelle Fensterposition',font=('TkDefaultFont',10,'bold')).pack(anchor='w',pady=(4,3))
+        ttk.Entry(manual,textvariable=geometry,width=22).pack(anchor='w')
+        default_check=ttk.Checkbutton(right,text='Standardmäßig für neue Positionen verwenden',variable=default)
+        default_check.pack(anchor='w',pady=(4,5))
+        ttk.Label(right,text='Hintergrund für Textfolien',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+        ttk.Combobox(right,textvariable=background,values=list(BACKGROUND_MODES.values()),state='readonly',width=field_width).pack(anchor='w',pady=(3,3))
+        ttk.Label(right,text='Randlos füllt die Ausgabe. Nur Schrift blendet dekorative Hintergründe aus. Bilder, Videos und PowerPoint bleiben unverändert.',style='DialogMuted.TLabel',wraplength=330,justify='left').pack(anchor='w')
         def update_manual_position(event=None):
             # The first combobox entry is the explicit manual window mode.
             # Disconnected but assigned screens have their own nonzero entry.
-            if combo.current()==0:manual.pack(fill='x',before=guidance)
+            index=combo.current()
+            if index==0:manual.pack(anchor='w',before=default_check)
             else:manual.pack_forget()
+            # Preserve the complete identifier even if the bounded combobox
+            # cannot display a long physical monitor name in its entirety.
+            if 0<index<=len(screens):
+                screen_detail.configure(text=display_label(screens[index-1]))
+                screen_detail.pack(anchor='w',before=default_check,pady=(0,3))
+            else:screen_detail.pack_forget()
         combo.bind('<<ComboboxSelected>>',update_manual_position)
         def profile(identifier):
             return next(p for p in profiles if p['id']==identifier)
@@ -566,7 +581,7 @@ class DisplayTools:
             screen_ids[:]=['']+[s['id'] for s in screens]
             selected=assignments.get(n,'')
             if selected not in screen_ids:
-                screen_ids.append(selected);values.append('Nicht verbunden · gespeicherter Bildschirm')
+                screen_ids.append(selected);values.append('Nicht verbunden · gespeichert')
             combo.configure(values=values);combo.current(screen_ids.index(selected))
             update_manual_position()
         def load(n):
@@ -587,7 +602,7 @@ class DisplayTools:
             label=self.dialog_input('Ausgabe hinzufügen','Name der neuen Ausgabe',parent=w)
             if not label:return
             p=new_output(label);validate_outputs(profiles+[p]);profiles.append(p)
-            n=p['id'];tree.insert('','end',iid=n,text=p['name']);tree.selection_set(n);load(n)
+            n=p['id'];tree.insert('','end',iid=n,text=p['name']);resize_output_list();tree.selection_set(n);tree.see(n);load(n)
         def remove_output():
             if len(profiles)<=1:raise ValueError('Mindestens eine Ausgabe muss vorhanden sein.')
             n=current[0]
@@ -596,7 +611,7 @@ class DisplayTools:
             flush()
             if not mb.askyesno('Ausgabe entfernen',f'„{profile(n)["name"]}“ entfernen? Individuelle Ablaufzuordnungen zu dieser Ausgabe werden nicht auf andere Bildschirme umgeleitet.',parent=w):return
             profiles.remove(profile(n));assignments.pop(n,None);headers.pop(n,None);coords.pop(n,None)
-            current[0]=None;tree.delete(n);n=profiles[0]['id'];tree.selection_set(n);load(n)
+            current[0]=None;tree.delete(n);resize_output_list();n=profiles[0]['id'];tree.selection_set(n);tree.see(n);load(n)
         def save():
             flush();clean=validate_outputs(profiles)
             active_ids={p['id'] for p in clean}
@@ -613,7 +628,7 @@ class DisplayTools:
             self.prefs();self.apply_output_control()
             self.status.set('Ausgaben gespeichert · Live-Ausgabe unverändert');w.destroy()
         for p in profiles:tree.insert('','end',iid=p['id'],text=p['name'])
-        tree.bind('<<TreeviewSelect>>',choose);tree.selection_set(profiles[0]['id']);load(profiles[0]['id']);refresh_screens()
+        resize_output_list();tree.bind('<<TreeviewSelect>>',choose);tree.selection_set(profiles[0]['id']);load(profiles[0]['id']);refresh_screens()
 
     def output_picker(self,row):
         if not any(r is row for r in self.rows):return
