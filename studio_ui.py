@@ -1,4 +1,5 @@
 """Independent presentation UI for Worship Studio 0.15."""
+from temporary_storage import working_home
 import copy
 import math
 import shutil
@@ -956,7 +957,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         src=Path(p)
         if src.suffix.lower() not in IMAGE_SUFFIXES:raise ValueError('Bildformat nicht unterstützt')
         with Image.open(src) as im:im.verify()
-        media=self.data_home/'media';media.mkdir(exist_ok=True)
+        media=working_home(self)/'media';media.mkdir(exist_ok=True)
         dst=media/(uuid.uuid4().hex+src.suffix.lower());shutil.copy2(src,dst)
         import json
         meta=media/(dst.name+'.json')
@@ -997,7 +998,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         def work():
             try:
                 from media_library import import_medium,media_row
-                result.put((True,media_row(import_medium(path,self.data_home,self.import_image,
+                result.put((True,media_row(import_medium(path,working_home(self),self.import_image,
                     lambda source,home:import_with_mode(source,home,mode)))))
             except Exception as exc:result.put((False,str(exc)))
         def poll():

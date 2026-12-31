@@ -1,4 +1,5 @@
 """Independent audio transport and persistent song/playback association."""
+from temporary_storage import working_home
 import copy
 from pathlib import Path
 from media_library import AUDIO_TYPES, catalog, import_medium, media_row, playback_options, validate_av
@@ -88,7 +89,7 @@ class AudioPlaybackTools:
     def playback_dialog(self,song):
         import tkinter as tk
         from tkinter import ttk,filedialog as fd
-        sources=playback_sources(self.rows,self.data_home)
+        sources=playback_sources(self.rows,working_home(self))
         w=self.dialog_window('Playback zuordnen','Audio aus dem Ablauf, der Medienbibliothek oder einer Datei auswählen. Ablaufpositionen werden beim Zuordnen mit dem Lied kombiniert.',(680,460))
         box=ttk.Frame(w,padding=16);box.pack(fill='both',expand=True)
         existing=playback_track(song)
@@ -115,7 +116,7 @@ class AudioPlaybackTools:
             path=fd.askopenfilename(parent=w,title='Playback auswählen',filetypes=[('Audio',' '.join('*'+s for s in sorted(AUDIO_TYPES)))])
             if not path:return
             if Path(path).suffix.lower() not in AUDIO_TYPES:raise ValueError('Bitte eine unterstützte Audiodatei auswählen.')
-            imported=import_medium(path,self.data_home,None,None)
+            imported=import_medium(path,working_home(self),None,None)
             attach(media_row(imported))
         buttons=ttk.Frame(box);buttons.pack(fill='x',pady=(10,0))
         ttk.Button(buttons,text='Datei auswählen …',command=lambda:self.guarded(file)).pack(side='left')

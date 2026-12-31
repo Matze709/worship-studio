@@ -1,4 +1,5 @@
 """Tk integration for native PowerPoint sessions; Office calls run off the UI thread."""
+from temporary_storage import working_home
 import sys
 import threading
 import time
@@ -151,7 +152,7 @@ class NativePowerPointUI:
         jobs.add(key)
         snapshot=dict(row);results=Queue()
         if force:row.pop('preview_error',None)
-        def work():results.put(build_native_previews(snapshot,self.data_home))
+        def work():results.put(build_native_previews(snapshot,working_home(self)))
         def poll():
             try:result=results.get_nowait()
             except Empty:self.r.after(100,poll);return
@@ -190,7 +191,7 @@ class NativePowerPointUI:
             values=(window.winfo_x(),window.winfo_y(),window.winfo_width(),window.winfo_height())
             if all(isinstance(v,int) for v in values) and min(values[2:])>=100:
                 bounds=dict(zip(('x','y','width','height'),values))
-        session=PowerPointSession(row,self.data_home,bounds=bounds)
+        session=PowerPointSession(row,working_home(self),bounds=bounds)
         self.song_live_ids=[];self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         for key,(w,v) in self.windows.items():
             if w.winfo_exists():v.clear()

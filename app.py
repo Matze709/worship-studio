@@ -1,4 +1,5 @@
 """Worship Studio 0.17.49 preview. Independent offline desktop implementation."""
+from temporary_storage import working_home
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
 # dependency that could start another process (including Whisper).
@@ -180,7 +181,17 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.db=sqlite3.connect(HOME/'library.sqlite')
         self.db.executescript('CREATE TABLE IF NOT EXISTS songs(title TEXT PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse));')
         init_folder_index(self.db)
-        self.rows=load_json(HOME/'autosave.json',[]); migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
+        from temporary_storage import prepare_workspace,read_recovery,cleanup
+        self.temporary_home=prepare_workspace(HOME)
+        storage_warning=''
+        try:
+            self.rows=read_recovery(self.temporary_home,self.cfg)
+            cleanup(self.temporary_home,self.cfg,self.rows)
+        except (OSError,ValueError) as exc:
+            self.rows=load_json(self.temporary_home/'autosave.json',[])
+            if not isinstance(self.rows,list):self.rows=[]
+            storage_warning='Temporäre Dateien konnten nicht vollständig bereinigt werden: '+str(exc)
+        migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
         r.title('Worship Studio 0.17.49 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
@@ -206,6 +217,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         else:
             r.bind('<Control-q>',self.request_close)
         self.refresh()
+        if storage_warning:self.status.set(storage_warning)
         self.r.bind_all('<Control-Shift-F12>',self.close_all_outputs)
         self.r.bind_all('<Command-Shift-F12>',self.close_all_outputs) if sys.platform=='darwin' else None
         self.display_watch_job=self.r.after(500,self.watch_displays)
@@ -241,7 +253,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def guarded(self,fn):
         try:return fn()
         except Exception as e:mb.showerror('Worship Studio',str(e),parent=self.r)
-    def autosave(self):atomic(HOME/'autosave.json',self.rows)
+    def autosave(self):atomic(working_home(self)/'autosave.json',self.rows)
     def prefs(self):
         # Keep settings unknown to this release instead of dropping them on
         # the next save. Runtime Tk variables still supply their current values.
@@ -299,7 +311,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.status.set('Dateien werden importiert …')
         result=queue.Queue()
         def work():
-            try:result.put((True,prepare_dropped_files(paths,self.import_image,catalog_presentation,song,self.data_home)))
+            try:result.put((True,prepare_dropped_files(paths,self.import_image,catalog_presentation,song,working_home(self))))
             except Exception as exc:result.put((False,str(exc)))
         def finish():
             try:ok,value=result.get_nowait()
@@ -623,7 +635,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                         attachments,warnings=result
                         finish((attachments,listing_warnings+warnings))
                     def load_files_and_weekly():
-                        attachments,warnings=import_agenda_files(client,rows,event['id'],with_files,self.data_home,self.import_image,import_presentation,
+                        attachments,warnings=import_agenda_files(client,rows,event['id'],with_files,working_home(self),self.import_image,import_presentation,
                             attachment_files=files,presentation_modes=modes)
                         if with_weekly:
                             try:
@@ -675,7 +687,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def open_path(self,p,churchtools=None):
         def run():
             from plan_transfer import load_plan
-            rows=load_plan(p,self.data_home,churchtools=churchtools)
+            rows=load_plan(p,working_home(self),churchtools=churchtools)
             if not isinstance(rows,list) or any(not isinstance(x,dict) or 'kind' not in x for x in rows):raise ValueError('Ungültiger Ablauf')
             recovered=0
             if missing_songs(rows) and self.cfg.get('song_folder'):
@@ -710,12 +722,16 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             p=choose_plan_save_path(self)
             if p is None:return
             p=Path(p)
+            workspace=getattr(self,'temporary_home',None)
+            if isinstance(workspace,Path) and p.resolve().is_relative_to(workspace.resolve()):
+                raise ValueError('Bitte einen dauerhaften Speicherort außerhalb des temporären Ordners auswählen.')
             if p.suffix.casefold()=='.zip':
                 from plan_transfer import save_package
                 save_package(p,self.rows)
                 message='Ablaufpaket inklusive Liedern und Medien gespeichert: '+p.name
             elif p.suffix.casefold()=='.json':
-                atomic(p,self.rows);message='Lokaler Ablauf gespeichert: '+p.name
+                from plan_transfer import save_local_plan
+                save_local_plan(p,self.rows);message='Ablauf inklusive lokaler Mediendateien gespeichert: '+p.name
             else:raise ValueError('Unbekanntes Speicherformat.')
             self.cfg['plan_save_directory']=str(p.parent)
             try:self.prefs()
@@ -1093,7 +1109,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         w=self.dialog_window('Lied-Hintergrundbild',row.get('title',''),(760,470))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text='HINTERGRUNDBILD',style='DialogSection.TLabel').pack(anchor='w',pady=(0,8))
-        choices=catalog(self.data_home,'Bilder')
+        choices=catalog(working_home(self),'Bilder')
         chosen={'path':song_background_path(row),'external':False};photo=[None]
         body=ttk.Frame(f);body.pack(fill='both',expand=True)
         left=ttk.Frame(body);left.pack(side='left',fill='both',expand=True)

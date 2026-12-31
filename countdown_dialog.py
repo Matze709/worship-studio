@@ -1,4 +1,5 @@
 """Non-destructive editing of a countdown with immediate slide preview."""
+from temporary_storage import working_home
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb, font as tkfont
@@ -117,7 +118,7 @@ def open_countdown_dialog(app,row=None):
 
     def choose_image():
         path=fd.askopenfilename(parent=w,title='Countdown-Hintergrundbild wählen',
-            initialdir=str(app.data_home/'media'),
+            initialdir=str(working_home(app)/'media'),
             filetypes=[('Bilddateien','*.png *.jpg *.jpeg *.bmp *.webp *.gif')])
         if not path:return
         try:countdown_image(dict(draft(),image=path))
@@ -200,7 +201,7 @@ def open_countdown_dialog(app,row=None):
                     if answer is None:return
                     apply=answer
             image=style['image']
-            if image and image!=initial['image'] and Path(image).resolve().parent!=(app.data_home/'media').resolve():
+            if image and image!=initial['image'] and Path(image).resolve().parent!=(working_home(app)/'media').resolve():
                 style['image']=str(app.import_image(image))
             value['countdown_layout']=style
             if row is None:app.append(value)

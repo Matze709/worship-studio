@@ -1,4 +1,5 @@
 """Media catalog browser with background batch import and category filters."""
+from temporary_storage import working_home
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb
 import queue
@@ -38,12 +39,12 @@ def open_media_library(app):
     def add(path):
         def run():
             app.append(media_row(path))
-            try:update_library(app.data_home,[path],'recent')
+            try:update_library(working_home(app),[path],'recent')
             except (OSError,ValueError) as exc:app.status.set('Medium hinzugefügt · Verlauf nicht gespeichert: '+str(exc))
             w.destroy()
         app.guarded(run)
     def change_favorites(paths,action):
-        try:update_library(app.data_home,paths,action)
+        try:update_library(working_home(app),paths,action)
         except (OSError,ValueError) as exc:
             mb.showerror('Favoriten',str(exc),parent=manager[0] if manager[0] and manager[0].winfo_exists() else w)
             return
@@ -52,7 +53,7 @@ def open_media_library(app):
     def refresh(*args):
         for child in grid.winfo_children():child.destroy()
         photos.clear()
-        try:recent,pinned,_,starred=library_sections(app.data_home,filter_name.get(),query.get())
+        try:recent,pinned,_,starred=library_sections(working_home(app),filter_name.get(),query.get())
         except (OSError,ValueError) as exc:
             recent,pinned,starred=[],[],set()
             status.set('Medienverlauf/Favoriten konnten nicht geladen werden: '+str(exc))
@@ -105,10 +106,10 @@ def open_media_library(app):
         left,available=pane(0,'Verfügbare Medien');right,favorites=pane(1,'★ Favoriten')
         choices=[[],[]]
         def reload():
-            try:marked=set(library_state(app.data_home)['favorites'])
+            try:marked=set(library_state(working_home(app))['favorites'])
             except (OSError,ValueError) as exc:
                 mb.showerror('Favoriten',str(exc),parent=m);return
-            paths=catalog(app.data_home)
+            paths=catalog(working_home(app))
             choices[:]=[[path for path in paths if path.name not in marked],[path for path in paths if path.name in marked]]
             for listing,items in zip((available,favorites),choices):
                 listing.delete(0,'end')
@@ -135,7 +136,7 @@ def open_media_library(app):
         busy[0]=True;import_button.configure(state='disabled');status.set('Medien werden importiert …')
         results=queue.Queue(maxsize=1)
         def work():
-            try:results.put(import_batch(list(paths),app.data_home,app.import_image,importer))
+            try:results.put(import_batch(list(paths),working_home(app),app.import_image,importer))
             except Exception as exc:results.put(([],[str(exc)]))
         def poll():
             try:copied,warnings=results.get_nowait()
@@ -145,7 +146,7 @@ def open_media_library(app):
                 # The main library no longer lists unmarked catalog items.
                 # Make regular imports immediately accessible in recent media.
                 action='favorite' if favorite else 'recent'
-                try:update_library(app.data_home,copied,action)
+                try:update_library(working_home(app),copied,action)
                 except (OSError,ValueError) as exc:warnings.append(('Favoriten' if favorite else 'Medienverlauf')+' konnten nicht gespeichert werden: '+str(exc))
             message=f'{len(copied)} Medium/Medien importiert.'
             if not favorite and len(copied)>RECENT_LIMIT:message+=' Ältere Importe über „Favoriten verwalten“ verfügbar.'

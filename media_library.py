@@ -50,7 +50,10 @@ def media_title(path):
 
 def catalog(home,filter_name='Alle Medien',query=''):
     folder=Path(home)/'media';folder.mkdir(parents=True,exist_ok=True)
-    valid=[p for p in folder.iterdir() if p.is_file() and not p.name.endswith('.preview.jpg') and category(p)]
+    from temporary_storage import legacy_home
+    legacy=legacy_home(home)
+    folders=[folder]+([legacy/'media'] if legacy is not None and (legacy/'media').is_dir() else [])
+    valid=[p for directory in folders for p in directory.iterdir() if p.is_file() and not p.is_symlink() and not p.name.endswith('.preview.jpg') and category(p)]
     return sorted((p for p in valid if (filter_name=='Alle Medien' or category(p)==filter_name)
                    and query.casefold() in media_title(p).casefold()),key=lambda p:(media_title(p).casefold(),p.name))
 
@@ -166,7 +169,8 @@ RECENT_LIMIT=6
 
 def library_state(home):
     from settings_store import load_settings
-    data,_=load_settings(Path(home)/'media-library.json')
+    from temporary_storage import legacy_home
+    data,_=load_settings((legacy_home(home) or Path(home))/'media-library.json')
     def names(key):
         raw=data.get(key,[])
         if not isinstance(raw,list):return []
@@ -178,23 +182,38 @@ def library_state(home):
 def library_member(home,path):
     try:
         p=Path(path).resolve();folder=(Path(home)/'media').resolve()
-        if p.parent==folder and category(p) and not p.name.endswith('.preview.jpg') and p.is_file():return p
+        from temporary_storage import legacy_home
+        legacy=legacy_home(home)
+        folders={folder}|({(legacy/'media').resolve()} if legacy is not None else set())
+        if p.parent in folders and category(p) and not p.name.endswith('.preview.jpg') and p.is_file():return p
     except (OSError,ValueError,TypeError):pass
     return None
 
 def update_library(home,paths,action):
     from settings_store import save_settings
     state=library_state(home)
+    paths=list(paths)
     names=list(dict.fromkeys(p.name for path in paths if (p:=library_member(home,path)) is not None))
     old={key:list(value) for key,value in state.items()}
     if action=='recent':
         state['recent']=(list(reversed(names))+[n for n in state['recent'] if n not in names])[:RECENT_LIMIT]
+        # Refresh the retention clock of managed working media on reuse,
+        # without touching legacy originals or external source files.
+        from temporary_storage import legacy_home
+        if legacy_home(home) is not None:
+            for path in paths:
+                item=library_member(home,path)
+                if item is not None and item.parent==(Path(home)/'media').resolve():
+                    try:item.touch(exist_ok=True)
+                    except OSError:pass
     elif action=='favorite':
         state['favorites'].extend(n for n in names if n not in state['favorites'])
     elif action=='remove':
         state['favorites']=[n for n in state['favorites'] if n not in names]
     else:raise ValueError('Unbekannte Medienaktion.')
-    if state!=old:save_settings(Path(home)/'media-library.json',state)
+    if state!=old:
+        from temporary_storage import legacy_home
+        save_settings((legacy_home(home) or Path(home))/'media-library.json',state)
     return state
 
 def library_sections(home,filter_name='Alle Medien',query=''):
@@ -227,7 +246,8 @@ def row_library_media(home,row):
 def queue_recent_media(app,row):
     """Persist only after the presentation event; history must never delay live."""
     if not isinstance(row,dict) or row.get('kind') not in ('image','media','presentation','native_presentation','combination'):return
-    home=getattr(app,'data_home',None)
+    from temporary_storage import working_home
+    home=working_home(app)
     if not isinstance(home,(Path,str)):return
     # Skip repeat steps within the same deck. A different media use resets
     # this key; no catalog scan or disk write is needed for routine next/prev.

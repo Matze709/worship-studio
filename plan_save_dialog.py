@@ -5,7 +5,7 @@ import datetime as dt
 import tkinter as tk
 from tkinter import ttk,filedialog as fd,messagebox as mb
 
-SAVE_FORMATS={'zip':'Ablaufpaket (.zip) · inklusive Lieder und Medien','json':'Nur Ablaufplan (.json) · lokale Dateien'}
+SAVE_FORMATS={'zip':'Ablaufpaket (.zip) · inklusive Lieder und Medien','json':'Ablauf (.json) · mit Medienordner'}
 PLAN_TYPES={'.zip':'Ablaufpaket / ZIP','.json':'Lokaler Ablauf / JSON','.col':'Import-Ablauf / COL'}
 
 

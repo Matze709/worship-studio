@@ -123,6 +123,8 @@ def path_slots(row):
     if row.get('kind') in ('image','media','native_presentation') and isinstance(row.get('path'),str):
         yield row,'path'
     if isinstance(row.get('song_background'),str) and row['song_background']:yield row,'song_background'
+    layout=row.get('countdown_layout')
+    if isinstance(layout,dict) and isinstance(layout.get('image'),str) and layout['image']:yield layout,'image'
     for field in ('pages','preview_pages'):
         if isinstance(row.get(field),list):
             for i,value in enumerate(row[field]):
@@ -245,9 +247,8 @@ def load_from(files,plan,rows,home,churchtools,archive):
     except Exception:
         shutil.rmtree(dest,ignore_errors=True);raise
 
-def save_package(path,rows):
-    """Write an atomic ZIP containing relative file references and all available assets."""
-    path=Path(path);rows=copy.deepcopy(rows);files={};total=0
+def collect_plan_assets(rows,prefix):
+    rows=copy.deepcopy(rows);files={};total=0
     for row in row_tree(rows):
         if row.get('kind')=='song' and not row.get('song'):raise ValueError('Lieddatei fehlt: '+str(row.get('title','')))
         for obj,key in path_slots(row):
@@ -259,17 +260,45 @@ def save_package(path,rows):
             if source not in files:
                 total+=source.stat().st_size
                 if total>MAX_TOTAL or len(files)>=MAX_FILES-1:raise ValueError('Ablaufpaket überschreitet 512 MB / 10.000 Dateien.')
-                files[source]='media/'+uuid.uuid4().hex+source.suffix.lower()
+                files[source]=prefix+'/'+uuid.uuid4().hex+source.suffix.lower()
             obj[key]=files[source]
         # Never retain missing optional preview references in a portable plan.
         if isinstance(row.get('preview_pages'),list) and any(p not in files.values() for p in row['preview_pages']):
             row.pop('preview_pages',None);row.pop('preview_error',None)
     data=json.dumps(rows,ensure_ascii=False).encode('utf-8')
     if len(data)>MAX_PLAN or total+len(data)>MAX_TOTAL:raise ValueError('Ablaufpaket ist zu groß.')
+    return data,files
+
+def save_package(path,rows):
+    """Write an atomic ZIP containing relative file references and all available assets."""
+    path=Path(path);data,files=collect_plan_assets(rows,'media')
     with tempfile.NamedTemporaryFile(dir=path.parent,suffix='.tmp',delete=False) as tmp:temporary=Path(tmp.name)
     try:
         with zipfile.ZipFile(temporary,'w',compression=zipfile.ZIP_DEFLATED) as z:
             z.writestr('Ablauf.json',data)
             for source,name in files.items():z.write(source,name)
         temporary.replace(path)
+    finally:temporary.unlink(missing_ok=True)
+
+
+def save_local_plan(path,rows):
+    """Save JSON plus a unique sibling asset directory; never reference the temp cache.
+    Previous saved asset folders remain intact, so overwrites cannot break another plan.
+    """
+    path=Path(path)
+    name=path.stem+'-Medien-'+uuid.uuid4().hex[:12]
+    data,files=collect_plan_assets(rows,name)
+    directory=path.parent/name
+    with tempfile.NamedTemporaryFile(dir=path.parent,suffix='.tmp',delete=False) as tmp:
+        temporary=Path(tmp.name)
+    created=False
+    try:
+        if files:
+            directory.mkdir();created=True
+            for source,relative in files.items():
+                shutil.copy2(source,path.parent/relative)
+        temporary.write_bytes(data);temporary.replace(path)
+    except Exception:
+        if created:shutil.rmtree(directory,ignore_errors=True)
+        raise
     finally:temporary.unlink(missing_ok=True)

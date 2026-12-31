@@ -374,6 +374,7 @@ class DisplayTools:
     def software_settings(self):
         from churchtools_weekly import calendar_settings_dialog
         from developer_features import developer_settings_dialog
+        from temporary_storage import retention_dialog as open_retention
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
         style=ttk.Style(w)
@@ -386,7 +387,8 @@ class DisplayTools:
         edge=style.lookup('Treeview','bordercolor') or muted
         groups=[
             ('Allgemein',[
-                ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance)]),
+                ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance),
+                ('▤','Temporäre Dateien','Aufbewahrungsdauer für automatische Sicherungen und Medien festlegen.',lambda:open_retention(self,w))]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
