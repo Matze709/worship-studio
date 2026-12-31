@@ -4,7 +4,7 @@ from tkinter import ttk, filedialog as fd, messagebox as mb
 import queue
 import threading
 from PIL import Image,ImageTk,ImageOps
-from media_library import CATEGORIES,FILETYPES,LABELS,category,catalog,media_title,media_row,poster,import_batch,library_sections,library_state,update_library
+from media_library import CATEGORIES,FILETYPES,LABELS,category,catalog,media_title,media_row,poster,import_batch,library_sections,library_state,update_library,RECENT_LIMIT
 from presentation_import import choose_file_modes,selected_presentation_importer
 
 def open_media_library(app):
@@ -52,15 +52,13 @@ def open_media_library(app):
     def refresh(*args):
         for child in grid.winfo_children():child.destroy()
         photos.clear()
-        try:recent,pinned,other,starred=library_sections(app.data_home,filter_name.get(),query.get())
+        try:recent,pinned,_,starred=library_sections(app.data_home,filter_name.get(),query.get())
         except (OSError,ValueError) as exc:
             recent,pinned,starred=[],[],set()
-            other=catalog(app.data_home,filter_name.get(),query.get())
             status.set('Medienverlauf/Favoriten konnten nicht geladen werden: '+str(exc))
         for index,(title,files,empty) in enumerate((
-                ('Zuletzt verwendet · max. 6',recent,'Noch keine zuletzt verwendeten Medien.'),
-                ('★ Favoriten',pinned,'Noch keine Favoriten – über den Stern oder „Favoriten verwalten“ hinzufügen.'),
-                ('Weitere Medien',other,'Keine weiteren passenden Medien.'))):
+                ('Zuletzt verwendet / importiert · max. 6',recent,'Noch keine zuletzt verwendeten oder importierten Medien.'),
+                ('★ Favoriten',pinned,'Noch keine Favoriten – über den Stern oder „Favoriten verwalten“ hinzufügen.'))):
             heading=ttk.Label(grid,text=title,font=('TkDefaultFont',12,'bold'),foreground=p['accent'] if index==1 else p['ink'])
             heading.pack(anchor='w',padx=6,pady=(12 if index else 3,5))
             section=ttk.Frame(grid);section.pack(fill='x',pady=(0,8))
@@ -143,13 +141,18 @@ def open_media_library(app):
             try:copied,warnings=results.get_nowait()
             except queue.Empty:app.r.after(100,poll);return
             busy[0]=False
-            if favorite and copied:
-                try:update_library(app.data_home,copied,'favorite')
-                except (OSError,ValueError) as exc:warnings.append('Favoriten konnten nicht gespeichert werden: '+str(exc))
+            if copied:
+                # The main library no longer lists unmarked catalog items.
+                # Make regular imports immediately accessible in recent media.
+                action='favorite' if favorite else 'recent'
+                try:update_library(app.data_home,copied,action)
+                except (OSError,ValueError) as exc:warnings.append(('Favoriten' if favorite else 'Medienverlauf')+' konnten nicht gespeichert werden: '+str(exc))
+            message=f'{len(copied)} Medium/Medien importiert.'
+            if not favorite and len(copied)>RECENT_LIMIT:message+=' Ältere Importe über „Favoriten verwalten“ verfügbar.'
             if w.winfo_exists():
                 import_button.configure(state='normal');filter_name.set('Alle Medien');query.set('');refresh()
-                status.set(f'{len(copied)} Medium/Medien importiert.')
-            else:app.status.set(f'{len(copied)} Medium/Medien importiert.')
+                status.set(message)
+            else:app.status.set(message)
             if manager[0] and manager[0].winfo_exists():manager[0].refresh_favorites()
             if warnings:mb.showwarning('Medienimport','\n'.join(warnings),parent=w if w.winfo_exists() else app.r)
         threading.Thread(target=work,daemon=True,name='worship-media-import').start()

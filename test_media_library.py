@@ -158,12 +158,22 @@ class MediaLibraryTests(unittest.TestCase):
                     for child in parent.winfo_children():
                         yield child
                         yield from walk(child)
+                # Old unmarked media stays in the catalog but not the main view.
+                self.assertFalse(any(isinstance(x,ttk.Label) and x.cget('text')=='Weitere Medien' for x in walk(w)))
+                self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik' for x in walk(w)))
+                manage=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='★ Favoriten verwalten')
+                manage.invoke();root.update()
+                manager=root.winfo_children()[-1]
+                available=next(x for x in walk(manager) if isinstance(x,tk.Listbox) and x.size()==1)
+                available.selection_set(0)
+                pin=next(x for x in walk(manager) if isinstance(x,ttk.Button) and x.cget('text')=='Zu Favoriten hinzufügen →')
+                pin.invoke();root.update()
+                manager.destroy()
                 selector=next(x for x in walk(w) if isinstance(x,ttk.Combobox))
                 selector.set('Videos');root.update()
                 self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik' for x in walk(w)))
                 selector.set('Audio');root.update()
-                star=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='☆ Als Favorit speichern')
-                star.invoke();root.update()
+                self.assertTrue(any(isinstance(x,ttk.Button) and x.cget('text')=='★ Favorit entfernen' for x in walk(w)))
                 from media_library import library_state
                 self.assertEqual(len(library_state(home)['favorites']),1)
                 manage=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='★ Favoriten verwalten')
@@ -176,7 +186,17 @@ class MediaLibraryTests(unittest.TestCase):
                 self.assertEqual(library_state(home)['favorites'],[])
                 self.assertEqual(len(catalog(home)),1)
                 manager.destroy()
-                button=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik')
+                self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik' for x in walk(w)))
+                # Normal imports must remain accessible even without the old catalog section.
+                fresh=home/'Neu.mp3';fresh.write_bytes(b'audio2')
+                import_button=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='Medien importieren …')
+                with patch('media_dialog.fd.askopenfilenames',return_value=(str(fresh),)):
+                    import_button.invoke()
+                    deadline=time.monotonic()+3
+                    while not library_state(home)['recent'] and time.monotonic()<deadline:
+                        root.update();time.sleep(.02)
+                    root.update()
+                button=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='Audio · Neu')
                 button.invoke();root.update()
                 self.assertEqual(len(library_state(home)['recent']),1)
                 self.assertEqual(app.append.call_args.args[0]['media_type'],'audio')
