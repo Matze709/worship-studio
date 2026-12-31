@@ -87,7 +87,7 @@ class BibleWorkspaceTests(unittest.TestCase):
         directory=stack.enter_context(tempfile.TemporaryDirectory())
         class App(SpeechBibleTools):pass
         a=self.app=App()
-        a.data_home=Path(directory);a.db=self.db;a.cfg={};a.ui_palette=palette('light');a.bible_books=BOOKS
+        a.data_home=Path(directory);a.db=self.db;a.cfg={'developer_features':{'bible_live':True}};a.ui_palette=palette('light');a.bible_books=BOOKS
         a.r=Widget();a.presentation_workspace=Widget(a.r);a.bible_speech_workspace=Widget(a.r)
         a.close_pending=False;a.rows=[];a.idx=Mock(return_value=None);a.version=Variable(value='TEST')
         a.resolve_bible=lambda ref:bible(self.db,ref,'TEST')

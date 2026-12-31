@@ -7,6 +7,7 @@ import time
 import tkinter as tk
 from tkinter import ttk,messagebox as mb
 from bible_import import installed_versions
+from developer_features import developer_features
 from bible_speech import ReferenceDetector,confirmed_reference
 from song_follow import SongFollower,SongTranscriptDetector
 from speech_runtime import (AudioDevice,SpeechSession,SpeechCancelled,audio_devices,
@@ -34,13 +35,15 @@ def use_suggestion(app,reference,version,live=False):
 class SpeechBibleTools:
     def inline_bible_speech(self,parent,row):
         # The full recognition view is shared across all plan positions.
-        ttk.Button(parent,text='Bibel-Live-Erkennung öffnen',command=self.speech_bible_dialog).pack(anchor='w',pady=(0,6))
+        if developer_features(self.cfg)['bible_live']:
+            ttk.Button(parent,text='Bibel-Live-Erkennung öffnen',command=self.speech_bible_dialog).pack(anchor='w',pady=(0,6))
 
     def bible_workspace_changed(self,event=None):
-        if self.workspace_tabs.select()==str(self.bible_speech_workspace):
+        if developer_features(self.cfg)['bible_live'] and self.workspace_tabs.select()==str(self.bible_speech_workspace):
             self.ensure_bible_workspace()
 
     def speech_bible_dialog(self):
+        if not developer_features(self.cfg)['bible_live']:return
         self.workspace_tabs.select(self.bible_speech_workspace)
         self.ensure_bible_workspace()
 
@@ -53,6 +56,7 @@ class SpeechBibleTools:
             self.workspace_tabs.tab(self.bible_speech_workspace,text=title)
 
     def ensure_bible_workspace(self):
+        if not developer_features(self.cfg)['bible_live']:return
         existing=getattr(self,'speech_bible_controller',None)
         if existing and not existing.closed and not existing.lyrics:return
         host=self.bible_speech_workspace
@@ -71,6 +75,7 @@ class SpeechBibleTools:
         if not getattr(self,'close_pending',False):self.show_presentation_workspace()
 
     def speech_song_dialog(self):
+        if not developer_features(self.cfg)['song_ai']:return
         existing=getattr(self,'speech_bible_controller',None)
         if existing is not None and not existing.closed and existing.lyrics:
             existing.window.deiconify();existing.window.lift();return

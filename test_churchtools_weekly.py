@@ -123,7 +123,8 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
 
         with patch.multiple('display_tools.tk',Frame=widget,Label=widget,Canvas=widget,StringVar=variable), \
              patch.multiple('display_tools.ttk',Frame=widget,Button=widget,Label=widget,Entry=widget,Scrollbar=widget,Style=Mock()), \
-             patch('churchtools_weekly.calendar_settings_dialog') as calendar:
+             patch('churchtools_weekly.calendar_settings_dialog') as calendar, \
+             patch('developer_features.developer_settings_dialog') as developer:
             DisplayTools.software_settings(a)
             category=next(item for item in widgets if item.options.get('text')=='Verbindungen')
             choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
@@ -143,6 +144,14 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             choose(SimpleNamespace(widget=category))
             self.assertTrue(any(item.options.get('text')=='Tastenkürzel' for item in widgets))
             self.assertFalse(any(item.options.get('text')=='Presenter' for item in widgets))
+            category=next(item for item in widgets if item.options.get('text')=='Lizenz & Info')
+            choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
+            choose(SimpleNamespace(widget=category))
+            card=next(item for item in widgets if item.options.get('text')=='Entwicklermodus')
+            open_dev=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
+            open_dev(SimpleNamespace(widget=card))
+            developer.assert_called_once_with(a,w)
+
             a.global_presenter.start.assert_not_called()
 
         widgets.clear()

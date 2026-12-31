@@ -1,6 +1,7 @@
 """Collapsible, vertically resizable Bible editor in the presentation workspace."""
 import tkinter as tk
 from tkinter import ttk
+from developer_features import developer_features
 
 MIN_HEIGHT=220
 DEFAULT_HEIGHT=300
@@ -42,11 +43,16 @@ class BibleEditorDock(ttk.Frame):
         self.toggle_button=ttk.Button(self.header,style='BibleDock.TButton',command=self.toggle)
         self.toggle_button.pack(side='left')
         self.live_button=ttk.Button(self.header,text='Bibel-Live-Erkennung',style='BibleLive.TButton',command=app.speech_bible_dialog)
-        self.live_button.pack(side='left',padx=(8,0))
+        self.sync_developer_visibility()
         self.panel=ttk.Frame(self,height=self.layout['height'])
         self.panel.pack_propagate(False)
         self.workspace.bind('<Configure>',self.workspace_resized,add='+')
         self.sync_visibility()
+
+    def sync_developer_visibility(self):
+        if developer_features(self.app.cfg)['bible_live']:
+            if not self.live_button.winfo_manager():self.live_button.pack(side='left',padx=(8,0))
+        else:self.live_button.pack_forget()
 
     def show(self,before):
         self.pack(fill='x',before=before,pady=(8,0))

@@ -95,7 +95,7 @@ class BibleDockTests(unittest.TestCase):
             work=ttk.Frame(root);work.pack(fill='both',expand=True)
             title=ttk.Label(work,text='Präsentation');title.pack(fill='x')
             slides=tk.Canvas(work,height=100);slides.pack(fill='both',expand=True)
-            app=Mock(cfg={},ui_palette=palette('light'));app.guarded.side_effect=lambda fn:fn()
+            app=Mock(cfg={'developer_features':{'bible_live':True}},ui_palette=palette('light'));app.guarded.side_effect=lambda fn:fn()
             dock=BibleEditorDock(work,app)
             footer=ttk.Label(work,text='Ein Klick schaltet Folien live');footer.pack(fill='x')
             entry=ttk.Entry(dock.panel);entry.pack(fill='x');entry.insert(0,'Testauswahl')

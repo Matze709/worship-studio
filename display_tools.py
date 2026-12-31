@@ -365,6 +365,7 @@ class DisplayTools:
 
     def software_settings(self):
         from churchtools_weekly import calendar_settings_dialog
+        from developer_features import developer_settings_dialog
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
         style=ttk.Style(w)
@@ -389,14 +390,14 @@ class DisplayTools:
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
                 ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
-                ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings),
-                ('▤','Bibel-Live-Erkennung','Gesprochene Bibelstellen direkt im Arbeitsbereich erkennen und vorschlagen.',lambda:(w.destroy(),self.speech_bible_dialog()))]),
+                ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings)]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden, Login-Token und Bibelübersetzung für den Import festlegen.',self.churchtools_settings),
                 ('▦','Wochenplan – Kalenderimport','ChurchTools-Kalender für den automatischen Wochenplan auswählen (ohne Geburtstage).',lambda:calendar_settings_dialog(self,w))]),
             ('Lizenz & Info',[
                 ('✓','Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
-                ('ⓘ','Über Worship Studio','Versionsinformationen anzeigen.',self.about)])]
+                ('ⓘ','Über Worship Studio','Versionsinformationen anzeigen.',self.about),
+                ('⚙','Entwicklermodus','Experimentelle KI-Module einzeln aktivieren.',lambda:developer_settings_dialog(self,w))])]
         footer=ttk.Frame(w,padding=(16,8));footer.pack(side='bottom',fill='x')
         ttk.Button(footer,text='Schließen',style='Accent.TButton',command=w.destroy).pack(side='right')
         outer=ttk.Frame(w,padding=16);outer.pack(fill='both',expand=True)

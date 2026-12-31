@@ -23,6 +23,7 @@ from presentation_import import import_presentation, presentation_pages
 from template_tools import TEMPLATE_NAMES, template_pages, draw_template
 from template_dialogs import TemplateDialogs
 from speech_bible_dialog import SpeechBibleTools
+from developer_features import developer_features
 from countdown_layout import countdown_layout, countdown_image, draw_countdown_background, draw_countdown_text
 import tkinter as tk
 from tkinter import ttk, font as tkfont, filedialog as fd, messagebox as mb, simpledialog as sd
@@ -390,7 +391,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                     menu.add_cascade(label=name,menu=submenu)
                 else:menu.add_command(label=name,command=fn)
             button.configure(menu=menu);button.pack(side='left',padx=4)
-        menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bibel-Live-Erkennung',self.speech_bible_dialog),('KI-Liedassistent …',self.speech_song_dialog),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+            return menu
+        self.add_menu=menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
@@ -586,6 +588,36 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.r.bind('<Control-z>',self.undo_shortcut)
         if sys.platform=='darwin':
             self.r.bind('<Command-o>',lambda e:self.open());self.r.bind('<Command-s>',lambda e:self.save());self.r.bind('<Command-z>',self.undo_shortcut)
+
+        self.sync_developer_features()
+
+    def sync_developer_features(self):
+        enabled=developer_features(self.cfg)
+        # Close only a disabled module, never the other assistant or live output.
+        controller=getattr(self,'speech_bible_controller',None)
+        if controller is not None and not controller.closed:
+            key='song_ai' if controller.lyrics else 'bible_live'
+            if not enabled[key]:controller.close()
+        menu=self.add_menu
+        entries=(('bible_live','Bibel-Live-Erkennung',self.speech_bible_dialog),
+                 ('song_ai','KI-Liedassistent …',self.speech_song_dialog))
+        labels={label for _,label,_ in entries}
+        last=menu.index('end')
+        if last is not None:
+            for index in range(last,-1,-1):
+                if menu.entrycget(index,'label') in labels:menu.delete(index)
+        index=menu.index('Bibelstelle')+1
+        for key,label,command in entries:
+            if enabled[key]:
+                menu.insert_command(index,label=label,command=command);index+=1
+        tabs=self.workspace_tabs;workspace=self.bible_speech_workspace
+        if enabled['bible_live']:
+            if tabs.tab(workspace,'state')=='hidden':tabs.add(workspace)
+        else:
+            if tabs.select()==str(workspace):self.show_presentation_workspace()
+            if tabs.tab(workspace,'state')!='hidden':tabs.hide(workspace)
+        self.bible_editor_dock.sync_developer_visibility()
+        if not enabled['song_ai']:self.clear_song_follow_status()
 
     def apply_appearance_style(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
