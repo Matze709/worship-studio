@@ -1008,19 +1008,29 @@ class StudioFeatures(unittest.TestCase):
     def test_single_click_checkbox_updates_setting_and_rolls_back_on_failure(self):
         from types import SimpleNamespace
         from studio_ui import StudioUI
-        a=SimpleNamespace(cfg={},single_click_live=Mock(),prefs=Mock(),click_mode_hint=Mock())
-        a.update_click_mode_hint=lambda:StudioUI.update_click_mode_hint(a)
-        a.single_click_live.get.return_value=True
-        StudioUI.choose_single_click_live(a)
-        self.assertIs(a.cfg['single_click_live'],True);a.prefs.assert_called_once_with()
-        a.click_mode_hint.configure.assert_called_with(text='Ein Klick sendet live. Umschalt + Klick bereitet vor.')
-        a.single_click_live.get.return_value=False
+        a=SimpleNamespace(cfg={},prefs=Mock())
         a.prefs.side_effect=OSError('Test')
-        with self.assertRaises(OSError):StudioUI.choose_single_click_live(a)
-        self.assertIs(a.cfg['single_click_live'],True);a.single_click_live.set.assert_called_with(True)
-        a.prefs.side_effect=None;StudioUI.choose_single_click_live(a)
+        with self.assertRaises(OSError):StudioUI.choose_single_click_live(a,True)
+        self.assertNotIn('single_click_live',a.cfg)
+        a.prefs.side_effect=None
+        StudioUI.choose_single_click_live(a,True)
+        self.assertIs(a.cfg['single_click_live'],True)
+        a.prefs.side_effect=OSError('Test')
+        with self.assertRaises(OSError):StudioUI.choose_single_click_live(a,False)
+        self.assertIs(a.cfg['single_click_live'],True)
+        a.prefs.side_effect=None
+        StudioUI.choose_single_click_live(a,False)
         self.assertIs(a.cfg['single_click_live'],False)
-        a.click_mode_hint.configure.assert_called_with(text='Ein Klick bereitet vor. Doppelklick sendet live.')
+
+    def test_tile_size_rolls_back_on_save_failure(self):
+        from types import SimpleNamespace
+        from studio_ui import StudioUI
+        a=SimpleNamespace(cfg={'tile_size':'Kompakt'},tile_size=Mock(),parts=Mock(),
+                          tile_sizes={'Kompakt':200,'Detailansicht':300},prefs=Mock(side_effect=OSError('Test')))
+        with self.assertRaises(OSError):StudioUI.choose_tile_size(a,'Detailansicht')
+        self.assertEqual(a.cfg['tile_size'],'Kompakt')
+        a.tile_size.set.assert_called_with('Kompakt')
+        a.parts.set_size.assert_called_with(200)
 
     def test_grid_metrics(self):
         cols,tile,h=grid_metrics(600,175)
@@ -1132,20 +1142,34 @@ class StudioFeatures(unittest.TestCase):
                         with patch.object(app.fd,'askopenfilename',return_value='Test.zip'),patch.object(a,'open_path') as opened:
                             a.open_menu.invoke(entry)
                             opened.assert_called_once_with('Test.zip',mode)
-                    self.assertFalse(a.single_click_live.get())
+                    from workspace_style import SourceSwitch
+                    from slide_browser import single_click_live_enabled
+                    def descendants(w):
+                        for child in w.winfo_children():
+                            yield child
+                            yield from descendants(child)
+                    self.assertFalse(any(isinstance(w,app.ttk.Checkbutton) and w.cget('text')=='Ein Klick schaltet Folien live' for w in descendants(a.parts.master)))
+                    self.assertFalse(single_click_live_enabled(a.cfg))
                     with patch.object(a,'go') as go:
-                        a.single_click_checkbox.invoke()
-                        self.assertTrue(a.single_click_live.get())
-                        self.assertIs(app.load_json(Path(d)/'settings.json',{})['single_click_live'],True)
-                        a.single_click_checkbox.invoke()
-                        self.assertFalse(a.single_click_live.get())
-                        self.assertIs(app.load_json(Path(d)/'settings.json',{})['single_click_live'],False)
+                        for value,save in ((True,False),(True,True),(False,True)):
+                            a.slide_switch_settings()
+                            dialog=next(w for w in reversed(root.winfo_children()) if isinstance(w,tk.Toplevel) and w.title()=='Folienschaltung')
+                            checkbox=next(w for w in descendants(dialog) if isinstance(w,app.ttk.Checkbutton))
+                            self.assertEqual(bool(int(dialog.getvar(checkbox.cget('variable')))),single_click_live_enabled(a.cfg))
+                            checkbox.invoke()
+                            self.assertEqual(bool(int(dialog.getvar(checkbox.cget('variable')))),value)
+                            label='Speichern' if save else 'Abbrechen'
+                            next(w for w in descendants(dialog) if isinstance(w,app.ttk.Button) and w.cget('text')==label).invoke()
+                            self.assertEqual(single_click_live_enabled(a.cfg),value if save else False)
+                            if save:self.assertIs(app.load_json(Path(d)/'settings.json',{})['single_click_live'],value)
                         go.assert_not_called()
                     self.assertEqual(a.tile_size.get(),'Kompakt')
                     self.assertEqual(a.tile_sizes,{'Kompakt':200,'Detailansicht':300})
-                    a.choose_tile_size('Detailansicht')
-                    self.assertTrue(a.tile_checks['Detailansicht'].get())
-                    self.assertFalse(a.tile_checks['Kompakt'].get())
+                    self.assertIsInstance(a.tile_size_switch,SourceSwitch)
+                    self.assertEqual(a.tile_size_switch.options,('Kompakt','Detailansicht'))
+                    self.assertEqual(a.tile_size_switch.index(),0)
+                    a.tile_size_switch.choose(1)
+                    self.assertEqual(a.tile_size_switch.index(),1)
                     self.assertEqual(a.parts.target,300)
                     self.assertEqual(app.load_json(Path(d)/'settings.json',{})['tile_size'],'Detailansicht')
                     a.cfg['display_assignments']={'Stage':'example-id'};a.prefs()
@@ -1168,6 +1192,8 @@ class StudioFeatures(unittest.TestCase):
                         self.assertEqual(a.r.cget('bg'),palette(mode)['bg'])
                         self.assertEqual(a.list.canvas.cget('bg'),palette(mode)['panel'])
                         self.assertEqual(a.parts.native.cget('bg'),palette(mode)['well'])
+                        self.assertEqual(a.tile_size_switch.cget('bg'),palette(mode)['panel'])
+                        self.assertEqual(a.tile_size_switch.p['active'],palette(mode)['active'])
                         self.assertEqual(a.live_frame.cget('bg'),palette(mode)['red'])
                         self.assertEqual(a.live_status_label.cget('fg'),palette(mode)['red'])
                         self.assertEqual(a.appearance_button.text,'Helle Ansicht' if mode=='dark' else 'Dunkle Ansicht')

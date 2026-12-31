@@ -383,6 +383,7 @@ class DisplayTools:
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
+                ('▣','Folienschaltung','Ein-Klick- oder Doppelklick-Liveschaltung festlegen.',lambda:self.slide_switch_settings(w)),
                 ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
             ('Lieder',[
                 ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),

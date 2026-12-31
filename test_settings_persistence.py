@@ -158,6 +158,7 @@ class SettingsPersistenceTests(unittest.TestCase):
                     a.cfg['display_assignments']={'Stage':'win:example'}
                     a.cfg['future_setting']={'preserve':True}
                     a.choose_tile_size('Detailansicht')
+                    a.choose_single_click_live(True)
                     a.headers['Stage'].set(False);a.font.set('Arial');a.size.set(60)
                     a.append({'kind':'note','title':'Gespeicherter Ablauf','body':'Text'})
                     a.prefs()
@@ -167,6 +168,8 @@ class SettingsPersistenceTests(unittest.TestCase):
                     self.assertEqual(b.cfg['display_assignments'],{'Stage':'win:example'})
                     self.assertEqual(b.cfg['future_setting'],{'preserve':True})
                     self.assertEqual(b.tile_size.get(),'Detailansicht')
+                    self.assertIs(b.cfg['single_click_live'],True)
+                    self.assertEqual(b.tile_size_switch.index(),1)
                     self.assertFalse(b.headers['Stage'].get());self.assertEqual(b.size.get(),60)
                     self.assertEqual(b.rows[0]['title'],'Gespeicherter Ablauf')
                     with patch.object(app.mb,'askokcancel',return_value=True):b.close()

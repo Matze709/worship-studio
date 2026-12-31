@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from slide_browser import SlideBrowser, single_click_live_enabled
 from bible_editor_dock import BibleEditorDock
-from workspace_style import palette, Action, PlanBrowser
+from workspace_style import palette, Action, PlanBrowser, SourceSwitch
 from editing_tools import EditingTools, bind_context
 from dialog_tools import DialogTools
 from display_tools import DisplayTools
@@ -500,21 +500,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         initial=initial if initial in sizes else 'Kompakt'
         self.cfg['tile_size']=initial
         self.tile_size=tk.StringVar(value=initial)
-        self.tile_checks={name:tk.BooleanVar(value=name==self.tile_size.get()) for name in sizes}
         self.tile_sizes=sizes
-        for name,check in self.tile_checks.items():
-            ttk.Checkbutton(zoom,text=name,variable=check,command=lambda name=name:self.choose_tile_size(name)).pack(side='left',padx=6)
+        self.tile_size_switch=SourceSwitch(zoom,self.tile_size,tuple(sizes),
+            lambda:self.guarded(lambda:self.choose_tile_size(self.tile_size.get())),p)
+        self.tile_size_switch.pack(side='left',padx=(8,0))
         self.parts.set_size(sizes[self.tile_size.get()])
         self.bible_editor_dock=BibleEditorDock(work,self)
         self.bible_editor_panel=self.bible_editor_dock.panel
         self.bible_editor_footer=tk.Frame(work,bg=PANEL)
-        self.bible_editor_footer.pack(fill='x',pady=(8,0))
-        self.single_click_live=tk.BooleanVar(master=self.r,value=single_click_live_enabled(self.cfg))
-        self.single_click_checkbox=ttk.Checkbutton(self.bible_editor_footer,text='Ein Klick schaltet Folien live',variable=self.single_click_live,command=lambda:self.guarded(self.choose_single_click_live))
-        self.single_click_checkbox.pack(anchor='w')
-        self.click_mode_hint=tk.Label(self.bible_editor_footer,bg=PANEL,fg=MUTED,anchor='w')
-        self.click_mode_hint.pack(fill='x',pady=(3,0))
-        self.update_click_mode_hint()
+        # Stable insertion anchor for the optional inline Bible / note editors.
+        self.bible_editor_footer.pack(fill='x')
         from rich_notes import InlineNoteEditor
         self.inline_note_editor=InlineNoteEditor(work,self)
 
@@ -703,9 +698,14 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
     def choose_tile_size(self,name):
         if name not in self.tile_sizes:return
+        previous=self.cfg['tile_size']
         self.tile_size.set(name)
-        for key,check in self.tile_checks.items():check.set(key==name)
-        self.parts.set_size(self.tile_sizes[name]);self.cfg['tile_size']=name;self.prefs()
+        self.parts.set_size(self.tile_sizes[name]);self.cfg['tile_size']=name
+        try:self.prefs()
+        except Exception:
+            self.cfg['tile_size']=previous
+            self.tile_size.set(previous);self.parts.set_size(self.tile_sizes[previous])
+            raise
 
     def show_song_follow_status(self,message,mode,can_apply):
         self.song_follow_mode.set('KI · '+mode);self.song_follow_message.set(message)
@@ -723,19 +723,31 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         controller=getattr(self,'speech_bible_controller',None)
         if controller and controller.lyrics and not controller.closed:self.guarded(controller.apply_song)
 
-    def update_click_mode_hint(self):
-        self.click_mode_hint.configure(text='Ein Klick sendet live. Umschalt + Klick bereitet vor.' if single_click_live_enabled(self.cfg) else 'Ein Klick bereitet vor. Doppelklick sendet live.')
+    def slide_switch_settings(self,parent=None):
+        w=self.dialog_window('Folienschaltung','Festlegen, wie Folien mit der Maus live geschaltet werden.',(600,380),parent=parent)
+        body=ttk.Frame(w,padding=20);body.pack(fill='both',expand=True)
+        enabled=tk.BooleanVar(master=w,value=single_click_live_enabled(self.cfg))
+        ttk.Checkbutton(body,text='Ein Klick schaltet Folien live',variable=enabled).pack(anchor='w')
+        ttk.Label(body,text='Aktiviert: Ein Klick sendet live. Umschalt + Klick bereitet vor.',
+            style='DialogMuted.TLabel',wraplength=510,justify='left').pack(fill='x',padx=(24,0),pady=(8,4))
+        ttk.Label(body,text='Deaktiviert: Ein Klick bereitet vor. Doppelklick sendet live.',
+            style='DialogMuted.TLabel',wraplength=510,justify='left').pack(fill='x',padx=(24,0))
+        buttons=ttk.Frame(body);buttons.pack(side='bottom',fill='x')
+        def save():
+            self.choose_single_click_live(enabled.get())
+            w.destroy()
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
 
-    def choose_single_click_live(self):
-        previous=single_click_live_enabled(self.cfg)
-        self.cfg['single_click_live']=bool(self.single_click_live.get())
+    def choose_single_click_live(self,enabled):
+        previous=self.cfg.get('single_click_live')
+        had_key='single_click_live' in self.cfg
+        self.cfg['single_click_live']=bool(enabled)
         try:self.prefs()
         except Exception:
-            self.cfg['single_click_live']=previous
-            self.single_click_live.set(previous)
-            self.update_click_mode_hint()
+            if had_key:self.cfg['single_click_live']=previous
+            else:self.cfg.pop('single_click_live',None)
             raise
-        self.update_click_mode_hint()
 
     def switch_appearance(self):
         old=dict(self.ui_palette)
@@ -761,7 +773,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                         if value==old[role].lower():
                             changes[option]=p[role];break
                 if changes:widget.configure(**changes)
-            if isinstance(widget,Action):
+            if isinstance(widget,(Action,SourceSwitch)):
                 widget.configure(bg=widget.master.cget('bg'))
                 widget.draw()
             for child in widget.winfo_children():recolor(child)
