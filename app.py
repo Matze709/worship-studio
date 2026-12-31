@@ -1307,8 +1307,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 save_direction(row,enabled.get(),mapping,outputs)
                 self.autosave();self.update_output_summary(self.rows[self.idx()] if self.idx() is not None else None);self.list.schedule();self.parts.schedule();self.preview_slide()
             w.destroy()
+        ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(footer,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
-        ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
 
     def slide_payload(self,row,head,body,bg,fg,output,index,*,apply_background=True):
         header=self.headers.get(output)
@@ -2584,9 +2584,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
         ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left')
         ttk.Button(buttons,text='Liedtext neu laden',command=lambda:get_song(lambda title,parsed:selected(),force=True)).pack(side='left',padx=6)
+        if assigning:ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text=action,style='Accent.TButton',command=add).pack(side='right')
         ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
-        if assigning:ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
         table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
         q.trace_add('write',refresh)
         switch();search.focus_set()

@@ -368,8 +368,8 @@ class DisplayTools:
             install_shortcuts(self);self.status.set('Tastenkürzel gespeichert');w.destroy()
         bottom=ttk.Frame(f);bottom.pack(side='bottom',fill='x')
         ttk.Button(bottom,text='Standard wiederherstellen',command=reset).pack(side='left')
+        ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(bottom,text='Speichern',style='Accent.TButton',command=save).pack(side='right')
-        ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
 
     def software_settings(self):
         from churchtools_weekly import calendar_settings_dialog

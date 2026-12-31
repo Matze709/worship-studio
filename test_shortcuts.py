@@ -84,6 +84,13 @@ class ShortcutTests(unittest.TestCase):
             edit[1].options['command']()
             key_handler(Mock(keysym='Right',state=4))
             save=next(w for w in widgets if w.options.get('text')=='Speichern')
+            cancel=next(w for w in widgets if w.options.get('text')=='Abbrechen')
+            self.assertIs(save.parent,cancel.parent)
+            # Tk packs the first right-aligned widget at the far right.
+            self.assertLess(widgets.index(cancel),widgets.index(save))
+            self.assertEqual(cancel.pack.call_args.kwargs['side'],'right')
+            self.assertEqual(save.pack.call_args.kwargs['side'],'right')
+            self.assertEqual(save.options['style'],'Accent.TButton')
             save.options['command']()
             self.assertEqual(a.shortcuts,dict(DEFAULTS,next='Strg + Pfeil rechts'))
             a.prefs.assert_called_once();install.assert_called_once_with(a)

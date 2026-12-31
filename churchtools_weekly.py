@@ -169,9 +169,9 @@ def calendar_settings_dialog(app,parent):
             app.cfg.clear();app.cfg.update(old)
             status.set('Auswahl konnte nicht gespeichert werden: '+str(exc));return
         app.status.set('ChurchTools-Kalenderauswahl gespeichert');w.destroy()
+    ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
     save_button=ttk.Button(footer,text='Speichern',command=save,style='Accent.TButton',state='disabled')
     save_button.pack(side='right')
-    ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
     try:client=connected_client(app)
     except Exception as exc:status.set(str(exc));return
     q=queue.Queue()

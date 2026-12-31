@@ -167,9 +167,9 @@ def ask_download_batch(parent,info,p=None):
     footer=tk.Frame(frame,bg=p['panel']);footer.pack(side='bottom',fill='x',pady=(12,0))
     download=Action(footer,'Ohne Downloads fortfahren',accept,p,
                     variant='primary',height=42,icon='download')
-    download.pack(side='right')
     cancel=Action(footer,'Abbrechen',dialog.destroy,p,height=42)
-    cancel.pack(side='right',padx=(0,8))
+    cancel.pack(side='right',padx=(8,0))
+    download.pack(side='right')
     body=tk.Frame(frame,bg=p['edge'],padx=1,pady=1)
     body.pack(fill='both',expand=True)
     canvas=tk.Canvas(body,bg=p['well'],highlightthickness=0,height=100)

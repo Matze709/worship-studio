@@ -153,8 +153,8 @@ class TemplateDialogs:
                 if index is None:entries.append(item)
                 else:entries[index]=item
                 child.destroy();refresh(item)
+            ttk.Button(panel,text='Abbrechen',command=child.destroy).pack(side='right',padx=(8,0),pady=7)
             ttk.Button(panel,text='Übernehmen',style='Accent.TButton',command=save_entry).pack(side='right',pady=7)
-            ttk.Button(panel,text='Abbrechen',command=child.destroy).pack(side='right',padx=5)
             child.bind('<Return>',save_entry);child.update_idletasks();child.grab_set();entry.focus_set()
         def remove():
             i=choose()

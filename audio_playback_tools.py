@@ -119,8 +119,8 @@ class AudioPlaybackTools:
             attach(media_row(imported))
         buttons=ttk.Frame(box);buttons.pack(fill='x',pady=(10,0))
         ttk.Button(buttons,text='Datei auswählen …',command=lambda:self.guarded(file)).pack(side='left')
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text='Zuordnen',style='Accent.TButton',command=lambda:self.guarded(choose)).pack(side='right')
-        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=6)
         listing.bind('<Double-Button-1>',lambda e:self.guarded(choose))
 
     def remove_playback(self,song):

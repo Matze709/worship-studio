@@ -448,8 +448,8 @@ class EditingTools:
                     self.refresh(i)
                 w.destroy()
             except (ValueError,StopIteration) as exc:mb.showerror('Folienaufteilung',str(exc) or 'Lied nicht mehr vorhanden.',parent=w)
+        ttk.Button(f,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(f,text='Übernehmen',command=save,style='Accent.TButton').pack(side='right')
-        ttk.Button(f,text='Abbrechen',command=w.destroy).pack(side='right',padx=8)
 
     def missing_song_dialog(self,rows):
         w=self.dialog_window('Fehlende Lieddateien','Nicht automatisch zugeordnete Lieder können manuell ergänzt werden.',(690,460))
@@ -842,5 +842,5 @@ class EditingTools:
             self.cfg['section_colors']=dict(colors);self.prefs();self.parts.schedule();w.destroy()
         bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(12,0))
         ttk.Button(bottom,text='Standardfarben',command=reset).pack(side='left')
+        ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(bottom,text='Speichern',command=save,style='Accent.TButton').pack(side='right')
-        ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=5)
