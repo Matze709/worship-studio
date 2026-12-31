@@ -491,6 +491,29 @@ class DisplayTools:
         screens=[];screen_ids=[];current=[None];info=tk.StringVar(master=w)
         from output_ownership import output_control
         ownership={k:tk.BooleanVar(master=w,value=v) for k,v in output_control(self.cfg).items()}
+        # Reserve the footer and global controls before the expanding output list.
+        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(12,0))
+        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
+        controls=ttk.Frame(f);controls.pack(side='bottom',fill='x',pady=(12,0))
+        title=ttk.Frame(controls);title.pack(fill='x',pady=(0,6))
+        ttk.Label(title,text='AUSGABESTEUERUNG',style='DialogSection.TLabel').pack(side='left')
+        ttk.Label(title,text='Gilt für alle Ausgaben',style='DialogMuted.TLabel').pack(side='right')
+        groups=ttk.Frame(controls);groups.pack(fill='x')
+        for column,(heading,options) in enumerate((
+                ('Beim Programmstart',(
+                    ('startup_open','Zugeordnete Ausgaben öffnen'),
+                    ('startup_black','Ausgaben schwarz starten'))),
+                ('Während der Präsentation',(
+                    ('topmost','Ausgaben im Vordergrund halten'),
+                    ('keep_minimized','Beim Minimieren sichtbar lassen'))))):
+            groups.columnconfigure(column,weight=1,uniform='output_controls')
+            group=ttk.LabelFrame(groups,text=heading,padding=(10,5))
+            group.grid(row=0,column=column,sticky='nsew',padx=(0,6) if column==0 else (6,0))
+            for key,label in options:
+                ttk.Checkbutton(group,text=label,variable=ownership[key]).pack(anchor='w')
+            if column==0:
+                ttk.Label(group,text='Eine aktivierte Uhr bleibt sichtbar.',style='DialogMuted.TLabel').pack(anchor='w',padx=(22,0),pady=(2,0))
         top=ttk.Frame(f);top.pack(fill='x')
         ttk.Label(top,text='AUSGABEN VERWALTEN',style='DialogSection.TLabel').pack(side='left')
         ttk.Button(top,text='Bildschirme aktualisieren',command=lambda:refresh_screens()).pack(side='right')
@@ -500,6 +523,11 @@ class DisplayTools:
         tree=ttk.Treeview(left,show='tree',selectmode='browse',height=10)
         tree.column('#0',width=190,stretch=True)
         tree.pack(fill='both',expand=True)
+        def open_saved():
+            n=current[0]
+            if n not in self.targets:raise ValueError('Bitte die neue Ausgabe zuerst speichern.')
+            self.window(n)
+        ttk.Button(left,text='Gespeicherte Ausgabe öffnen',command=lambda:self.guarded(open_saved)).pack(fill='x',pady=(6,3))
         ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(6,3))
         ttk.Button(left,text='Ausgabe entfernen',style='Danger.TButton',command=lambda:self.guarded(remove_output)).pack(fill='x')
         right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
@@ -586,22 +614,6 @@ class DisplayTools:
             self.status.set('Ausgaben gespeichert · Live-Ausgabe unverändert');w.destroy()
         for p in profiles:tree.insert('','end',iid=p['id'],text=p['name'])
         tree.bind('<<TreeviewSelect>>',choose);tree.selection_set(profiles[0]['id']);load(profiles[0]['id']);refresh_screens()
-        startup=ttk.Frame(f);startup.pack(fill='x',pady=(10,0))
-        ttk.Label(startup,text='AUSGABESTEUERUNG',style='DialogSection.TLabel').grid(row=0,column=0,columnspan=2,sticky='w')
-        for index,(key,label) in enumerate((
-                ('startup_open','Zugeordnete Ausgaben beim Start öffnen'),
-                ('startup_black','Beim Start schwarz schalten'),
-                ('topmost','Ausgaben im Vordergrund halten'),
-                ('keep_minimized','Ausgaben beim Minimieren beibehalten'))):
-            ttk.Checkbutton(startup,text=label,variable=ownership[key]).grid(row=1+index//2,column=index%2,sticky='w',padx=(0,12),pady=3)
-        buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(10,0))
-        def open_saved():
-            n=current[0]
-            if n not in self.targets:raise ValueError('Bitte die neue Ausgabe zuerst speichern.')
-            self.window(n)
-        ttk.Button(buttons,text='Gespeicherte Ausgabe öffnen',command=lambda:self.guarded(open_saved)).pack(side='left')
-        ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=4)
-        ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
 
     def output_picker(self,row):
         if not any(r is row for r in self.rows):return

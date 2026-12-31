@@ -62,7 +62,7 @@ class DisplayTests(unittest.TestCase):
             def set(self,value):self.value=value
         widgets=[]
         def widget(*args,**kwargs):
-            item=Mock();item.options=kwargs
+            item=Mock();item.options=kwargs;item.parent=args[0]
             item.current.return_value=0
             widgets.append(item)
             return item
@@ -72,7 +72,7 @@ class DisplayTests(unittest.TestCase):
         a.geometry={n:Var(value='960x540+0+0') for n in a.headers}
         a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
         with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
-             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget), \
              patch('display_tools.list_displays',return_value=[]):
             DisplayTools.display_settings(a)
             labels=[item.options.get('text') for item in widgets]
@@ -80,8 +80,27 @@ class DisplayTests(unittest.TestCase):
             self.assertNotIn('Nicht gewählte Ausgaben',labels)
             self.assertFalse(any('Beibehalten' in item.options.get('values',[]) for item in widgets))
             self.assertIn('Standardmäßig für neue Positionen verwenden',labels)
-            save=next(item for item in widgets if item.options.get('text')=='Speichern')
+            by_label={item.options.get('text'):item for item in widgets if item.options.get('text')}
+            startup=by_label['Beim Programmstart']
+            presentation=by_label['Während der Präsentation']
+            self.assertEqual(startup.grid.call_args.kwargs['column'],0)
+            self.assertEqual(presentation.grid.call_args.kwargs['column'],1)
+            for label,group,value in (
+                ('Zugeordnete Ausgaben öffnen',startup,False),
+                ('Ausgaben schwarz starten',startup,True),
+                ('Ausgaben im Vordergrund halten',presentation,False),
+                ('Beim Minimieren sichtbar lassen',presentation,True),
+            ):
+                check=by_label[label]
+                self.assertIs(check.parent,group)
+                check.options['variable'].set(value)
+            self.assertIs(by_label['Gespeicherte Ausgabe öffnen'].parent,by_label['+ Ausgabe hinzufügen'].parent)
+            save=by_label['Speichern']
+            cancel=by_label['Abbrechen']
+            self.assertIs(save.parent,cancel.parent)
+            self.assertLess(widgets.index(cancel),widgets.index(save))
             save.options['command']()
+            self.assertEqual(a.cfg['output_control'],dict(startup_open=False,startup_black=True,topmost=False,keep_minimized=True))
             self.assertEqual(a.configure_outputs.call_args.args[1],{'Beamer':False,'Stage':True,'Zusatz':False})
             self.assertEqual(a.cfg['song_settings'],{'outputs':{'Stage':{'section':'on'}}})
             a.prefs.assert_called_once()
@@ -111,7 +130,7 @@ class DisplayTests(unittest.TestCase):
         a.geometry={n:Var(value='800x450+40+60') for n in a.headers}
         a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
         with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
-             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget), \
              patch('display_tools.list_displays',return_value=[self.projector]):
             DisplayTools.display_settings(a)
             label=next(item for item in widgets if item.options.get('text')=='Manuelle Fensterposition')
