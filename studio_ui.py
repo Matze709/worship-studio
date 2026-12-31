@@ -34,6 +34,53 @@ GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
 KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT','native_presentation':'POWERPOINT LIVE','template':'VORLAGE'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
+def populate_add_menu(app,menu,menu_factory=None):
+    """Build native, keyboard-operable groups; keep common actions one click away."""
+    menu_factory=menu_factory or tk.Menu
+    # Delete cascades before destroying their owned submenus. Rebuilding after
+    # a developer-mode change must not leave duplicate entries or orphan menus.
+    old_children=menu.winfo_children()
+    if menu.index('end') is not None:menu.delete(0,'end')
+    for child in old_children:child.destroy()
+
+    def group(title):
+        if menu.index('end') is not None:menu.add_separator()
+        menu.add_command(label=title,state='disabled')
+
+    def command(label,callback):
+        menu.add_command(label=label,command=callback)
+
+    def cascade(label,items):
+        submenu=menu_factory(menu,tearoff=False)
+        for name,callback in items:submenu.add_command(label=name,command=callback)
+        menu.add_cascade(label=label,menu=submenu)
+
+    group('INHALTE')
+    command('Text',app.note)
+    command('Überschrift',app.heading_dialog)
+    command('Bibelstelle',app.add_bible)
+    cascade('Lieder',[
+        ('Lied aus Bibliothek',app.library),
+        ('Neues Lied',app.new),
+        ('Lied aus Datei …',app.import_song_file),
+    ])
+    group('MEDIEN')
+    command('Bild',app.add_image)
+    command('PowerPoint-Import …',app.add_presentation)
+    command('Audio / Video …',app.media_library)
+    group('WEITERE FUNKTIONEN')
+    cascade('Vorlagen',[(name,lambda k=kind:app.add_template(k))
+        for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',app.manage_templates)])
+    command('Countdown',app.add_countdown)
+    command('Live-Kamera',app.add_camera)
+
+    enabled=developer_features(app.cfg)
+    if any(enabled.values()):
+        group('KI-ASSISTENTEN')
+        if enabled['bible_live']:command('Bibel-Live-Erkennung',app.speech_bible_dialog)
+        if enabled['song_ai']:command('KI-Liedassistent …',app.speech_song_dialog)
+
+
 def slide_heading(kind, override, default):
     return kind=='bible_reference' or (kind=='song' and (override=='Ein' or (override=='Standard' and default)))
 
@@ -381,18 +428,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(toolbar,text='Arbeitsbereich',bg=PANEL,fg=ACCENT,font=('TkDefaultFont',11,'bold')).pack(side='left',padx=(5,16))
         for label,fn,icon in [('Lieder',self.library,'music'),('Bibel',self.add_bible,'book'),('Medien',self.media_library,'media')]:
             Action(toolbar,label,fn,p,icon=icon).pack(side='left',padx=3)
-        def menu_button(parent,label,items):
-            button=ttk.Menubutton(parent,text=label)
-            menu=tk.Menu(button,tearoff=False)
-            for name,fn in items:
-                if isinstance(fn,list):
-                    submenu=tk.Menu(menu,tearoff=False)
-                    for subname,subfn in fn:submenu.add_command(label=subname,command=subfn)
-                    menu.add_cascade(label=name,menu=submenu)
-                else:menu.add_command(label=name,command=fn)
-            button.configure(menu=menu);button.pack(side='left',padx=4)
-            return menu
-        self.add_menu=menu_button(toolbar,'+ Hinzufügen',[('Text',self.note),('Überschrift',self.heading_dialog),('Neues Lied',self.new),('Lied aus Datei …',self.import_song_file),('Bibelstelle',self.add_bible),('Bild',self.add_image),('PowerPoint-Import …',self.add_presentation),('Audio / Video …',self.media_library),('Vorlagen',[(name,lambda k=kind:self.add_template(k)) for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',self.manage_templates)]),('Countdown',self.add_countdown),('Live-Kamera',self.add_camera)])
+        self.add_button=ttk.Menubutton(toolbar,text='+ Hinzufügen')
+        self.add_menu=tk.Menu(self.add_button,tearoff=False)
+        self.add_button.configure(menu=self.add_menu)
+        self.add_button.pack(side='left',padx=4)
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
         Action(toolbar,'Ablauf prüfen',self.preflight,p,icon='check').pack(side='right')
@@ -593,18 +632,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if controller is not None and not controller.closed:
             key='song_ai' if controller.lyrics else 'bible_live'
             if not enabled[key]:controller.close()
-        menu=self.add_menu
-        entries=(('bible_live','Bibel-Live-Erkennung',self.speech_bible_dialog),
-                 ('song_ai','KI-Liedassistent …',self.speech_song_dialog))
-        labels={label for _,label,_ in entries}
-        last=menu.index('end')
-        if last is not None:
-            for index in range(last,-1,-1):
-                if menu.entrycget(index,'label') in labels:menu.delete(index)
-        index=menu.index('Bibelstelle')+1
-        for key,label,command in entries:
-            if enabled[key]:
-                menu.insert_command(index,label=label,command=command);index+=1
+        populate_add_menu(self,self.add_menu)
         tabs=self.workspace_tabs;workspace=self.bible_speech_workspace
         if enabled['bible_live']:
             if tabs.tab(workspace,'state')=='hidden':tabs.add(workspace)
