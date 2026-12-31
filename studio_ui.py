@@ -170,14 +170,54 @@ def countdown_settings(row,mode,duration,target,now=None):
     value['title']=original.get('title') if original.get('title') and original['title']!=old_default else title
     return value
 
+class AudioSeekBar(tk.Canvas):
+    """Theme-aware progress track with the existing absolute seek handlers."""
+    audio_seek_control=True
+    def __init__(self,parent,variable,p):
+        super().__init__(parent,bg=p['well'],width=100,height=24,highlightthickness=0,takefocus=False)
+        self.variable=variable;self.p=p;self.duration=0.;self.focused=False
+        self.trace=variable.trace_add('write',lambda *args:self.draw())
+        self.bind('<Configure>',lambda e:self.draw())
+        self.bind('<Map>',lambda e:self.draw(),add='+')
+        self.bind('<FocusIn>',lambda e:self._focus(True))
+        self.bind('<FocusOut>',lambda e:self._focus(False))
+        self.bind('<Destroy>',self.cleanup,add='+')
+    def cleanup(self,event):
+        if event.widget is self:
+            try:self.variable.trace_remove('write',self.trace)
+            except tk.TclError:pass
+    def _focus(self,value):
+        self.focused=value;self.draw()
+    def set_range(self,duration):
+        self.duration=max(0.,float(duration or 0))
+        self.configure(takefocus=bool(self.duration),cursor='hand2' if self.duration else 'arrow')
+        self.draw()
+    def draw(self):
+        self.delete('all')
+        w=self.winfo_width();h=self.winfo_height()
+        if w<18 or h<16:return
+        p=self.p;y=h/2
+        self.create_line(8,y,w-8,y,fill=p['edge'],width=6,capstyle='round')
+        if not self.duration:return
+        fraction=max(0.,min(1.,self.variable.get()/self.duration))
+        x=8+(w-16)*fraction
+        if fraction:self.create_line(8,y,x,y,fill=p['accent'],width=6,capstyle='round',tags=('progress',))
+        if self.focused:self.create_oval(x-9,y-9,x+9,y+9,outline=p['accent'],width=1)
+        self.create_oval(x-6,y-6,x+6,y+6,fill=p['accent'],outline=p['white'],width=1,tags=('thumb',))
+
+
 class AudioMeter(tk.Canvas):
     """Compact segmented level display; redraw only when peak band changes."""
     def __init__(self,parent,palette,**kwargs):
         super().__init__(parent,width=105,height=14,bg=palette['well'],highlightthickness=0,**kwargs)
-        self.cells=[];self.last=None;self.inactive=palette['edge']
+        self.cells=[];self.last=None;self.inactive=palette['edge'];self.p=palette
         for i in range(14):
             x=2+i*7.4
             self.cells.append(self.create_rectangle(x,2,x+5.4,12,outline='',fill=self.inactive))
+    def redraw_palette(self):
+        self.inactive=self.p['edge']
+        for cell,color in zip(self.cells,self.last or (None,)*len(self.cells)):
+            self.itemconfigure(cell,fill=color or self.inactive)
     def set_level(self,peak):
         colors=meter_segments(peak)
         if colors==self.last:return
@@ -486,7 +526,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         h=tk.Frame(work,bg=PANEL);h.pack(fill='x',pady=(9,10))
         tk.Label(h,textvariable=self.slide_count,bg=PANEL,fg=MUTED).pack(side='left')
         Action(h,'Bearbeiten',self.edit_selected,p,height=30).pack(side='left',padx=6)
-        self.audio_controls=tk.Frame(work,bg=WELL,padx=12,pady=10)
+        self.audio_controls=tk.Frame(work,bg=WELL,padx=12,pady=8,highlightthickness=1,highlightbackground=p['edge'])
         self.audio_title=tk.StringVar(master=self.r,value='')
         self.audio_status=tk.StringVar(master=self.r,value='')
         self.audio_elapsed=tk.StringVar(master=self.r,value='00:00 / –:––')
@@ -494,30 +534,42 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.audio_seek_value=tk.DoubleVar(master=self.r,value=0.)
         self.audio_device=tk.StringVar(master=self.r,value='System-Tonausgabe')
         audio_head=tk.Frame(self.audio_controls,bg=WELL);audio_head.pack(fill='x')
-        tk.Label(audio_head,textvariable=self.audio_title,bg=WELL,fg=INK,font=('TkDefaultFont',11,'bold'),anchor='w',wraplength=390,justify='left').pack(side='left',fill='x',expand=True)
-        tk.Label(audio_head,textvariable=self.audio_remaining,bg=WELL,fg=INK,font=('TkDefaultFont',11,'bold')).pack(side='right',padx=(8,0))
-        self.audio_seekbar=ttk.Scale(self.audio_controls,from_=0,to=1,variable=self.audio_seek_value,orient='horizontal',state='disabled')
-        self.audio_seekbar.pack(fill='x',pady=(6,0))
+        remaining=tk.Label(audio_head,textvariable=self.audio_remaining,bg=WELL,fg=INK,font=('TkDefaultFont',12,'bold'))
+        remaining.pack(side='right',padx=(8,0))
+        title=tk.Label(audio_head,textvariable=self.audio_title,bg=WELL,fg=INK,font=('TkDefaultFont',11,'bold'),anchor='w',wraplength=390,justify='left')
+        title.pack(side='left',fill='x',expand=True)
+        self.audio_seekbar=AudioSeekBar(self.audio_controls,self.audio_seek_value,p)
+        self.audio_seekbar.pack(fill='x',pady=(2,0))
         for event,phase in (('<ButtonPress-1>','press'),('<B1-Motion>','move'),('<ButtonRelease-1>','release')):
             self.audio_seekbar.bind(event,lambda e,phase=phase:self.audio_seek_pointer(e,phase))
         for key,delta in (('Left',-5),('Right',5)):
             self.audio_seekbar.bind('<'+key+'>',lambda e,delta=delta:self.audio_seek_relative(delta))
-        tk.Label(self.audio_controls,textvariable=self.audio_elapsed,bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='e')
-        audio_buttons=tk.Frame(self.audio_controls,bg=WELL);audio_buttons.pack(fill='x',pady=(7,5))
-        self.audio_start_button=Action(audio_buttons,'Start',self.start_audio,p,'primary',width=90,height=36,icon='play')
-        self.audio_start_button.pack(side='left')
-        self.audio_pause_button=Action(audio_buttons,'Pause',self.pause_audio,p,width=94,height=36,icon='pause')
-        self.audio_pause_button.pack(side='left',padx=5)
-        self.audio_stop_button=Action(audio_buttons,'Stopp',self.stop_audio,p,'danger',width=91,height=36,icon='stop')
-        self.audio_stop_button.pack(side='left')
+        tk.Label(self.audio_controls,textvariable=self.audio_elapsed,bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
+        audio_buttons=tk.Frame(self.audio_controls,bg=WELL);audio_buttons.pack(fill='x',pady=(4,4))
+        self.audio_toggle_button=Action(audio_buttons,'Start',self.toggle_audio,p,'primary',width=90,height=36,icon='play')
+        self.audio_toggle_button.pack(side='left')
+        self.audio_stop_button=Action(audio_buttons,'Stopp',self.stop_audio,p,'danger',width=80,height=36,icon='stop')
+        self.audio_stop_button.pack(side='left',padx=(4,0))
         self.audio_loop=tk.BooleanVar(master=self.r,value=False)
-        audio_level=tk.Frame(self.audio_controls,bg=WELL);audio_level.pack(fill='x',pady=(3,0))
-        ttk.Checkbutton(audio_level,text='Loop',variable=self.audio_loop,command=self.set_audio_loop).pack(side='left')
+        self.audio_loop_button=Action(audio_buttons,'Loop aus',self.toggle_audio_loop,p,width=92,height=36)
+        self.audio_loop_button.pack(side='left',padx=(4,0))
+        def loop_appearance(*args):
+            active=self.audio_loop.get()
+            self.audio_loop_button.variant='primary' if active else 'normal'
+            self.audio_loop_button.set_text('Loop an' if active else 'Loop aus')
+        self.audio_loop.trace_add('write',loop_appearance)
+        audio_footer=tk.Frame(self.audio_controls,bg=WELL);audio_footer.pack(fill='x',pady=(2,0))
+        audio_level=tk.Frame(audio_footer,bg=WELL);audio_level.pack(side='right',padx=(8,0),anchor='n')
+        tk.Label(audio_level,text='Pegel',bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(side='left')
         self.audio_meter=AudioMeter(audio_level,p)
-        self.audio_meter.pack(side='right',padx=(5,0))
-        tk.Label(audio_level,text='Pegel',bg=WELL,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right')
-        tk.Label(self.audio_controls,textvariable=self.audio_device,bg=WELL,fg=MUTED,anchor='w',wraplength=360,justify='left').pack(fill='x',pady=(3,0))
-        tk.Label(self.audio_controls,textvariable=self.audio_status,bg=WELL,fg=INK,anchor='w',wraplength=360,justify='left').pack(fill='x')
+        self.audio_meter.pack(side='left',padx=(5,0))
+        audio_info=tk.Frame(audio_footer,bg=WELL);audio_info.pack(side='left',fill='x',expand=True)
+        device=tk.Label(audio_info,textvariable=self.audio_device,bg=WELL,fg=MUTED,anchor='w',wraplength=260,justify='left',font=('TkDefaultFont',9))
+        device.pack(fill='x')
+        status=tk.Label(audio_info,textvariable=self.audio_status,bg=WELL,fg=INK,anchor='w',wraplength=260,justify='left',font=('TkDefaultFont',9,'bold'))
+        status.pack(fill='x')
+        audio_head.bind('<Configure>',lambda e:title.configure(wraplength=max(60,e.width-remaining.winfo_reqwidth()-12)),add='+')
+        audio_info.bind('<Configure>',lambda e:[label.configure(wraplength=max(60,e.width-4)) for label in (device,status)],add='+')
         self.song_follow_controls=ttk.Frame(work,padding=(4,4))
         follow_actions=ttk.Frame(self.song_follow_controls);follow_actions.pack(fill='x')
         self.song_follow_mode=tk.StringVar(master=self.r,value='KI · Manuell')
@@ -801,9 +853,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                         if value==old[role].lower():
                             changes[option]=p[role];break
                 if changes:widget.configure(**changes)
-            if isinstance(widget,(Action,SourceSwitch)):
+            if isinstance(widget,(Action,SourceSwitch,AudioSeekBar)):
                 widget.configure(bg=widget.master.cget('bg'))
                 widget.draw()
+            if isinstance(widget,AudioMeter):widget.redraw_palette()
             for child in widget.winfo_children():recolor(child)
         for child in self.r.winfo_children():recolor(child)
         self.appearance_button.text='Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht'

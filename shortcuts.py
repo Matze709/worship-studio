@@ -107,6 +107,7 @@ def install_shortcuts(app):
         grab=root.grab_current()
         if grab is not None and grab.winfo_toplevel()!=root:return
         kind=widget.winfo_class()
+        if getattr(widget,'audio_seek_control',False) is True:return
         if kind in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox','Scale','TScale','Treeview','TTreeview'):return
         try:
             value=capture_shortcut(event)

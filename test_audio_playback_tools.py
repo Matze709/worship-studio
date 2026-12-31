@@ -23,7 +23,7 @@ def song_row():
 class AudioHarness(AudioPlaybackTools):
     def __init__(self):
         self.r=Scheduler();self.audio_owner=None;self.audio_track=None;self.audio_session=None
-        for key in ('audio_title','audio_status','audio_device','audio_elapsed','audio_controls','audio_start_button','audio_pause_button','audio_stop_button','status','live','parts','audio_seekbar','audio_seek_value','audio_remaining','audio_loop','audio_meter'):
+        for key in ('audio_title','audio_status','audio_device','audio_elapsed','audio_controls','audio_toggle_button','audio_stop_button','status','live','parts','audio_seekbar','audio_seek_value','audio_remaining','audio_loop','audio_meter'):
             setattr(self,key,Mock())
         self.audio_loop.get.return_value=False
         self.media_playback=None
@@ -82,6 +82,54 @@ class AudioPlaybackTests(unittest.TestCase):
                 a.stop_media();self.assertIsNone(a.audio_owner)
             a.live.assert_not_called();a.parts.assert_not_called()
 
+    def test_combined_play_pause_and_loop_control(self):
+        with tempfile.TemporaryDirectory() as d:
+            track=audio_file(d);a=AudioHarness()
+            with patch('audio_output.AudioPlayback',side_effect=DummyAudio) as factory:
+                a.arm_audio(track,track)
+                a.audio_toggle_button.set_text.assert_called_with('Start')
+                self.assertEqual(a.audio_toggle_button.icon,'play')
+                a.toggle_audio()
+                session=a.audio_session
+                a.audio_toggle_button.set_text.assert_called_with('Pause')
+                self.assertEqual(a.audio_toggle_button.icon,'pause')
+                a.toggle_audio()
+                self.assertTrue(session.paused)
+                a.audio_toggle_button.set_text.assert_called_with('Weiter')
+                a.toggle_audio()
+                self.assertFalse(session.paused)
+                a.toggle_audio_loop()
+                a.audio_loop.set.assert_called_with(True)
+                a.audio_loop.get.return_value=True
+                a.toggle_audio_loop()
+                a.audio_loop.set.assert_called_with(False)
+                a.stop_audio()
+                self.assertTrue(session.closed)
+                a.audio_toggle_button.set_text.assert_called_with('Start')
+                a.toggle_audio()
+                self.assertEqual(factory.call_count,2)
+                a.stop_audio()
+            a.live.assert_not_called();a.parts.assert_not_called()
+
+    def test_progress_track_uses_same_seek_coordinates(self):
+        from studio_ui import AudioSeekBar
+        from workspace_style import palette
+        from types import SimpleNamespace
+        bar=Mock()
+        bar.p=palette('light');bar.duration=100.;bar.focused=False
+        bar.winfo_width.return_value=216;bar.winfo_height.return_value=24
+        bar.variable.get.return_value=25.
+        AudioSeekBar.draw(bar)
+        progress=bar.create_line.call_args_list[-1]
+        self.assertEqual(progress.args,(8,12.,58.,12.))
+        self.assertEqual(progress.kwargs['fill'],bar.p['accent'])
+        a=AudioHarness();a.audio_duration_seconds=100.;a.audio_seek_dragging=False
+        a.audio_seek_pointer(SimpleNamespace(widget=bar,x=58),'press')
+        a.audio_seek_pointer(SimpleNamespace(widget=bar,x=58),'release')
+        self.assertEqual(a.audio_position,25.)
+        bar.duration=0.;bar.create_oval.reset_mock()
+        AudioSeekBar.draw(bar);bar.create_oval.assert_not_called()
+
     def test_standalone_audio_no_output_and_no_restart_when_live_clicked_again(self):
         with tempfile.TemporaryDirectory() as d:
             track=audio_file(d);a=AudioHarness();factory=Mock(side_effect=DummyAudio)
@@ -134,18 +182,33 @@ class AudioPlaybackTests(unittest.TestCase):
                         self.assertEqual(a.audio_seekbar.winfo_manager(),'pack')
                         self.assertEqual(a.audio_meter.winfo_manager(),'pack')
                         self.assertFalse(hasattr(a,'audio_volume'))
+                        from studio_ui import AudioSeekBar
+                        self.assertIsInstance(a.audio_seekbar,AudioSeekBar)
+                        self.assertAlmostEqual(a.audio_seekbar.duration,.5)
+                        self.assertEqual(a.audio_toggle_button.text,'Start')
+                        self.assertEqual(a.audio_loop_button.text,'Loop aus')
+                        a.audio_loop_button.invoke()
+                        self.assertTrue(a.audio_loop.get())
+                        self.assertEqual(a.audio_loop_button.text,'Loop an')
                         a.seek_audio(.25)
-                        a.audio_start_button.invoke()
+                        a.audio_toggle_button.invoke()
                         self.assertIsNotNone(a.audio_session)
+                        self.assertEqual(a.audio_toggle_button.text,'Pause')
+                        self.assertEqual(a.audio_toggle_button.icon,'pause')
                         self.assertEqual(a.audio_session.position,.25)
-                        a.audio_pause_button.invoke()
+                        a.audio_toggle_button.invoke()
                         self.assertTrue(a.audio_session.paused)
-                        a.audio_pause_button.invoke()
+                        self.assertEqual(a.audio_toggle_button.text,'Weiter')
+                        self.assertEqual(a.audio_toggle_button.icon,'play')
+                        a.audio_loop_button.invoke()
+                        self.assertFalse(a.audio_session.loop)
+                        a.audio_toggle_button.invoke()
                         self.assertFalse(a.audio_session.paused)
                         a.audio_stop_button.invoke()
                         self.assertIsNone(a.audio_session)
+                        self.assertEqual(a.audio_toggle_button.text,'Start')
                         self.assertEqual(a.live.payload,payload)
-                        a.audio_start_button.invoke()
+                        a.audio_toggle_button.invoke()
                         self.assertEqual(factory.call_count,2)
                     a.clear_audio()
                     self.assertEqual(a.audio_controls.winfo_manager(),'')

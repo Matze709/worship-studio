@@ -143,7 +143,7 @@ class AudioPlaybackTools:
         self.audio_loop.set(loop)
         self.audio_duration_seconds=audio_duration(track)
         self.audio_position=0.;self.audio_seek_dragging=False
-        self.audio_seekbar.configure(to=self.audio_duration_seconds or 1,state='normal' if self.audio_duration_seconds else 'disabled')
+        self.audio_seekbar.set_range(self.audio_duration_seconds)
         self.update_audio_time(0.)
         self.audio_title.set('Playback · '+str(track.get('title','Audio')) if owner.get('kind')=='song' else str(track.get('title','Audio')))
         self.audio_meter.set_level(0);self.audio_device.set('System-Tonausgabe')
@@ -153,11 +153,21 @@ class AudioPlaybackTools:
     def audio_state(self,message):
         session=getattr(self,'audio_session',None)
         self.audio_status.set(message)
-        self.audio_start_button.set_enabled(session is None)
-        self.audio_pause_button.set_enabled(session is not None)
-        self.audio_pause_button.set_text('Weiter' if session is not None and session.paused else 'Pause')
+        paused=session is not None and session.paused
+        playing=session is not None and not paused
+        self.audio_toggle_button.icon='pause' if playing else 'play'
+        self.audio_toggle_button.set_text('Pause' if playing else 'Weiter' if paused else 'Start')
+        self.audio_toggle_button.set_enabled(True)
         self.audio_stop_button.set_enabled(session is not None)
         if session is None or session.paused:self.audio_meter.set_level(0)
+
+    def toggle_audio(self):
+        if getattr(self,'audio_session',None) is None:self.start_audio()
+        else:self.pause_audio()
+
+    def toggle_audio_loop(self):
+        self.audio_loop.set(not self.audio_loop.get())
+        self.set_audio_loop()
 
     def start_audio(self):
         track=getattr(self,'audio_track',None)
@@ -170,7 +180,7 @@ class AudioPlaybackTools:
             self.audio_session=None
             if not error:
                 if session.position>0:self.audio_duration_seconds=session.position
-                self.audio_seekbar.configure(to=self.audio_duration_seconds or 1,state='normal' if self.audio_duration_seconds else 'disabled')
+                self.audio_seekbar.set_range(self.audio_duration_seconds)
                 self.audio_seek_dragging=False
                 self.update_audio_time(self.audio_duration_seconds or session.position)
                 self.audio_position=0.  # Start again from the beginning.
@@ -196,7 +206,7 @@ class AudioPlaybackTools:
         if self.audio_session is not session:return
         if session.duration is not None and session.duration!=self.audio_duration_seconds:
             self.audio_duration_seconds=session.duration
-            self.audio_seekbar.configure(to=session.duration,state='normal')
+            self.audio_seekbar.set_range(session.duration)
         if not self.audio_seek_dragging:
             self.audio_position=session.position
             self.update_audio_time(session.position)

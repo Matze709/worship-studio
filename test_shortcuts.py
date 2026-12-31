@@ -207,6 +207,11 @@ class ShortcutTests(unittest.TestCase):
             for kind in ('Entry','TEntry','Text','TCombobox','TSpinbox','TScale','Treeview'):
                 e.widget.winfo_class.return_value=kind
                 self.assertIsNone(handler(e))
+            e.widget.winfo_class.return_value='Canvas'
+            e.widget.audio_seek_control=True
+            for key in ('Left','Right'):
+                e.keysym=key;self.assertIsNone(handler(e))
+            e.widget.audio_seek_control=False
             e.widget.winfo_class.return_value='TCheckbutton'
             for key in ('space','Return','Up','Down'):
                 e.keysym=key;self.assertIsNone(handler(e))
