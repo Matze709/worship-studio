@@ -314,9 +314,11 @@ class SongSettingsTests(unittest.TestCase):
                 control.event_generate('<<ComboboxSelected>>');root.update()
             open_song_settings_dialog(a);w=windows[-1];root.update()
             tab(w,'Titel');title=combo(w,'Jede Folie');title.set('Jede Folie');root.update()
-            scope=combo(w,'Ausgabe: Stage');scope.set('Ausgabe: Stage');scope.event_generate('<<ComboboxSelected>>');root.update()
+            from workspace_style import OutputTabs
+            scope=next(x for x in walk(w) if isinstance(x,OutputTabs) and any(value=='Ausgabe: Stage' for value,_ in x.options))
+            scope.choose(next(i for i,(value,_) in enumerate(scope.options) if value=='Ausgabe: Stage'));root.update()
             def preview_has_section():
-                surface=next(x for x in walk(w) if isinstance(x,tk.Canvas))
+                surface=next(x for x in walk(w) if isinstance(x,tk.Canvas) and not isinstance(x,OutputTabs))
                 return any('VERS 1' in surface.itemcget(i,'text') for i in surface.find_all() if surface.type(i)=='text')
             set_header(w,'Stage','Aus')
             self.assertFalse(preview_has_section())

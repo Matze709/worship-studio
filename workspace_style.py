@@ -253,6 +253,81 @@ class SourceSwitch(tk.Canvas):
         for i,label in enumerate(self.options):
             self.create_text(w*(.25+i*.5),h/2,text=label,font=self.f,fill=p['white'] if i==index else p['ink'])
 
+def output_tab_rows(widths,available,gap=4):
+    """Wrap measured tab widths without hiding or reordering any output."""
+    available=max(1,int(available))
+    rows=[];row=[];used=0
+    for i,requested in enumerate(widths):
+        width=min(available,max(1,int(requested)))
+        if row and used+gap+width>available:
+            rows.append(row);row=[];used=0
+        used+=width+(gap if row else 0)
+        row.append((i,width))
+    if row:rows.append(row)
+    return rows
+
+
+class OutputTabs(tk.Canvas):
+    """Responsive segmented output selector with keyboard navigation."""
+    def __init__(self,parent,variable,options,command,p):
+        super().__init__(parent,bg=p['panel'],highlightthickness=0,height=38,takefocus=True,cursor='hand2')
+        self.variable=variable;self.options=tuple(options);self.command=command;self.p=p
+        self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold')
+        self.widths=[max(72,self.f.measure(label)+28) for _,label in self.options]
+        self.configure(width=min(440,sum(self.widths)+4*len(self.widths)+8))
+        self.focused=False;self.hitboxes=[];self.last_height=38
+        self.trace=variable.trace_add('write',lambda *args:self.draw())
+        self.bind('<Configure>',lambda e:self.draw())
+        self.bind('<FocusIn>',lambda e:self.focus_change(True))
+        self.bind('<FocusOut>',lambda e:self.focus_change(False))
+        self.bind('<Button-1>',self.press)
+        for key,delta in (('<Left>',-1),('<Up>',-1),('<Right>',1),('<Down>',1)):
+            self.bind(key,lambda e,d=delta:self.step(d))
+        self.bind('<Home>',lambda e:self.choose(0))
+        self.bind('<End>',lambda e:self.choose(len(self.options)-1))
+        self.bind('<space>',lambda e:self.step(1))
+        self.bind('<Return>',lambda e:self.step(1))
+        self.bind('<Destroy>',self.cleanup,add='+')
+    def cleanup(self,event):
+        if event.widget is self:
+            try:self.variable.trace_remove('write',self.trace)
+            except tk.TclError:pass
+    def focus_change(self,value):self.focused=value;self.draw()
+    def choose(self,index):
+        if 0<=index<len(self.options):
+            value=self.options[index][0]
+            if self.variable.get()!=value:
+                self.variable.set(value);self.command()
+        return 'break'
+    def step(self,delta):
+        current=next((i for i,(v,_) in enumerate(self.options) if v==self.variable.get()),0)
+        if self.options:self.choose((current+delta)%len(self.options))
+        return 'break'
+    def press(self,event):
+        self.focus_set()
+        for i,x,y,w,h in self.hitboxes:
+            if x<=event.x<x+w and y<=event.y<y+h:return self.choose(i)
+        return 'break'
+    def draw(self):
+        self.delete('all');self.hitboxes=[]
+        width=self.winfo_width()
+        if width<12:return
+        p=self.p;rows=output_tab_rows(self.widths,width-12)
+        height=max(38,40*len(rows)-2)
+        if height!=self.last_height:
+            self.last_height=height;self.configure(height=height)
+        selected=self.variable.get()
+        for r,row in enumerate(rows):
+            y=r*40+2;right=sum(w for _,w in row)+4*(len(row)-1)+10
+            rounded(self,2,y,right,y+34,8,fill=p['raised'],outline=p['accent'] if self.focused else p['edge'],width=1)
+            x=6
+            for i,w in row:
+                value,label=self.options[i];active=value==selected
+                if active:rounded(self,x,y+3,x+w,y+31,7,fill=p['active'],outline='')
+                self.create_text(x+w/2,y+17,text=ellipsis(label,self.f,w-12),font=self.f,fill=p['white'] if active else p['ink'])
+                self.hitboxes.append((i,x,y,w,34));x+=w+4
+
+
 class PlanBrowser(tk.Frame):
     """Large, readable service-plan rows; compatible with existing selection API."""
     def __init__(self,parent,app):

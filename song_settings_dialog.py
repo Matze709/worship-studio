@@ -8,6 +8,7 @@ from song_settings import (song_settings, resolve_song_style, set_scope,
                            PIXEL_SIZE_FIELDS,dialog_field_value,dialog_pixel_value,dialog_scope_patch)
 from slide_layout import output_preview_rects, draw_text_region
 from output_layouts import draw_clock
+from workspace_style import OutputTabs
 
 DEMO_ROW={'kind':'song','title':'Beispiellied','song':{'metadata':{'Title':'Beispiellied','Author':'Beispielautor','CCLI':'Beispiel'}}}
 DEMO_SLIDES=[('Vers 1','Erste Beispielzeile\nZweite Beispielzeile'),('Refrain','Nächste Textzeile\nNoch eine Beispielzeile'),('Vers 2','Letzte Beispielzeile')]
@@ -38,10 +39,11 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     design_selected=[False];design_size_button=[None]
     root=ttk.Frame(w,padding=(16,12));root.pack(fill='both',expand=True)
     top=ttk.Frame(root);top.pack(fill='x',pady=(0,8))
-    ttk.Label(top,text='EINSTELLUNGEN FÜR',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
-    scope=ttk.Combobox(top,textvariable=scope_var,values=list(scope_names),width=30,state='readonly');scope.pack(side='left')
+    ttk.Label(top,text='EINSTELLUNGEN FÜR',style='DialogSection.TLabel').pack(anchor='w')
+    scope=OutputTabs(top,scope_var,[(name,name.removeprefix('Ausgabe: ')) for name in scope_names],lambda:switch(),app.ui_palette)
+    scope.pack(fill='x',pady=(4,0))
     scope_hint=tk.StringVar(master=w)
-    ttk.Label(top,textvariable=scope_hint,style='DialogMuted.TLabel',wraplength=365).pack(side='left',padx=10,fill='x',expand=True)
+    ttk.Label(top,textvariable=scope_hint,style='DialogMuted.TLabel',wraplength=650).pack(anchor='w',pady=(3,0))
     footer=ttk.Frame(root);footer.pack(side='bottom',fill='x',pady=(10,0))
     error=tk.StringVar(master=w)
     ttk.Label(root,textvariable=error,foreground=app.ui_palette['red'],wraplength=780).pack(side='bottom',anchor='w',fill='x')
@@ -49,8 +51,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     left=ttk.Frame(panes,padding=(0,0,10,0));right=ttk.Frame(panes)
     panes.add(left,weight=1);panes.add(right,weight=1)
     viewbar=ttk.Frame(left);viewbar.pack(fill='x')
-    ttk.Label(viewbar,text='FOLIENVORSCHAU',style='DialogSection.TLabel').pack(side='left')
-    preview_pick=ttk.Combobox(viewbar,textvariable=preview_name,values=list(ids),state='readonly',width=18);preview_pick.pack(side='right')
+    ttk.Label(viewbar,text='FOLIENVORSCHAU',style='DialogSection.TLabel').pack(anchor='w')
+    preview_pick=OutputTabs(viewbar,preview_name,[(name,name) for name in ids],lambda:paint(),app.ui_palette)
+    preview_pick.pack(fill='x',pady=(4,0))
     canvas=tk.Canvas(left,bg='#07070b',width=440,height=280,highlightthickness=0);canvas.pack(fill='both',expand=True,pady=(8,0))
     navigation=ttk.Frame(left);navigation.pack(fill='x',pady=(6,0))
     position=tk.StringVar(master=w,value=f'1 / {len(sample_slides)}');sample_index=[0]
@@ -378,7 +381,6 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         if key in ('fit','next.enabled','next.background','credits'):update_dependent_controls()
         queue_paint()
     for key,var in fields.items():var.trace_add('write',lambda *args,k=key:field_changed(k))
-    scope.bind('<<ComboboxSelected>>',switch);preview_pick.bind('<<ComboboxSelected>>',paint)
     canvas.bind('<Configure>',paint);canvas.bind('<Button-1>',drag);canvas.bind('<B1-Motion>',drag)
     w.bind('<Destroy>',cancel_pending,add='+')
     ttk.Button(footer,text='Bereich auf Standard',command=reset).pack(side='left')

@@ -776,6 +776,39 @@ class StudioFeatures(unittest.TestCase):
             self.assertEqual(configs['SettingsGroup.TLabelframe.Label']['foreground'],palette(mode)['ink'])
             self.assertEqual(configs['SettingsGroup.TLabelframe']['bordercolor'],palette(mode)['edge'])
 
+    def test_output_tab_rows_wrap_and_keep_all_outputs_in_order(self):
+        from workspace_style import output_tab_rows
+        widths=[95,178,85,110,95,85]
+        for available in (960,380,150,20):
+            rows=output_tab_rows(widths,available)
+            self.assertEqual([i for row in rows for i,w in row],list(range(6)))
+            self.assertTrue(all(sum(w for i,w in row)+4*(len(row)-1)<=available for row in rows))
+        self.assertEqual(len(output_tab_rows(widths,960)),1)
+        self.assertGreater(len(output_tab_rows(widths,380)),1)
+
+    def test_output_tabs_live_resize_selection_and_keyboard(self):
+        from workspace_style import OutputTabs
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('350x220')
+            options=[(str(i),label) for i,label in enumerate(('Beamer','Stagemonitor (Samsung)','Zusatz','Stream','Foyer','Info'))]
+            selection=tk.StringVar(master=root,value='0');callback=Mock()
+            tabs=OutputTabs(root,selection,options,callback,palette('light'))
+            tabs.pack(fill='x');root.update()
+            self.assertEqual(len(tabs.hitboxes),6)
+            self.assertGreater(len({box[2] for box in tabs.hitboxes}),1)
+            _,x,y,w,h=tabs.hitboxes[4]
+            tabs.event_generate('<Button-1>',x=int(x+w/2),y=int(y+h/2));root.update()
+            self.assertEqual(selection.get(),'4')
+            callback.assert_called_once()
+            tabs.step(1);self.assertEqual(selection.get(),'5')
+            root.geometry('1050x220');root.update()
+            self.assertEqual(len({box[2] for box in tabs.hitboxes}),1)
+            self.assertEqual(selection.get(),'5')
+            self.assertEqual(callback.call_count,2)
+        finally:root.destroy()
+
     def test_workspace_tab_style_overrides_clam_selected_padding(self):
         for mode in ('light','dark'):
             a=Mock();a.appearance=mode;a.ui_palette={}

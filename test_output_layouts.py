@@ -243,6 +243,12 @@ class ClockLayoutFormTests(unittest.TestCase):
                 job=object();owner.jobs[job]=fn;return job
             def after_cancel(self,job):owner.jobs.pop(job,None)
             def destroy(self):self.callbacks['<Destroy>'](SimpleNamespace(widget=self))
+        class OutputTabs(Widget):
+            def __init__(self,parent,variable,options,command,p):
+                super().__init__(parent,textvariable=variable,values=[v for v,_ in options],command=command)
+            def choose(self,index):
+                self.set(self.kw['values'][index]);self.invoke()
+        stack.enter_context(patch('workspace_style.OutputTabs',OutputTabs))
         classes={name:type(name,(Widget,),{}) for name in ('Frame','Button','Label','Combobox','Checkbutton','Scale')}
         stack.enter_context(patch.multiple('tkinter.ttk',**classes))
         stack.enter_context(patch.multiple('tkinter',StringVar=Variable,BooleanVar=Variable,Canvas=type('Canvas',(Widget,),{})))
@@ -261,7 +267,7 @@ class ClockLayoutFormTests(unittest.TestCase):
         open_clock_layout_dialog(self.app)
         self.canvas=self.widget('Canvas')
         self.size=self.widget('Combobox',lambda w:31 in w.kw['values'])
-        self.scope=self.widget('Combobox',lambda w:w.kw['state']=='readonly')
+        self.scope=self.widget('OutputTabs')
 
     def widget(self,kind,predicate=lambda w:True):
         return next(w for w in self.widgets if w.kind==kind and predicate(w))
@@ -270,7 +276,7 @@ class ClockLayoutFormTests(unittest.TestCase):
         self.widget('Button',lambda w:w.kw.get('text')==name).invoke()
 
     def switch(self,name):
-        self.scope.set(name);self.scope.callbacks['<<ComboboxSelected>>']()
+        self.scope.choose(self.scope.kw['values'].index(name))
 
     def pointer(self,event,x,y):
         from types import SimpleNamespace

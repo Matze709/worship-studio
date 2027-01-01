@@ -59,6 +59,12 @@ class SongSettingsFormTests(unittest.TestCase):
             def set(self,value):self.kw['textvariable'].set(value)
             def get(self):return self.kw['textvariable'].get()
             def invoke(self):return self.kw['command']()
+        class OutputTabs(Widget):
+            def __init__(self,parent,variable,options,command,p):
+                super().__init__(parent,textvariable=variable,values=[v for v,_ in options],command=command)
+            def choose(self,index):
+                self.set(self.kw['values'][index]);self.invoke()
+        self.stack.enter_context(patch('song_settings_dialog.OutputTabs',OutputTabs))
         classes={name:type(name,(Widget,),{}) for name in ('Frame','Button','Label','Combobox','Spinbox','Checkbutton','Panedwindow','Notebook','Scrollbar','LabelFrame')}
         self.stack.enter_context(patch.multiple('song_settings_dialog.ttk',**classes))
         self.stack.enter_context(patch.multiple('song_settings_dialog.tk',StringVar=Variable,BooleanVar=Variable,Canvas=Widget,Label=classes['Label']))
@@ -92,8 +98,8 @@ class SongSettingsFormTests(unittest.TestCase):
         return self.field(label,'Spinbox')
 
     def switch(self,name):
-        scope=next(x for x in self.widgets if x.kind=='Combobox' and name in x.kw.get('values',[]))
-        scope.set(name);scope.callbacks['<<ComboboxSelected>>']()
+        scope=next(x for x in self.widgets if x.kind=='OutputTabs' and name in x.kw.get('values',[]))
+        scope.choose(scope.kw['values'].index(name))
 
     def test_tabs_numeric_defaults_and_dependent_controls(self):
         self.open()
@@ -110,6 +116,18 @@ class SongSettingsFormTests(unittest.TestCase):
         self.assertNotIn('disabled',self.size('Schriftgröße').state())
         self.button('Speichern').invoke()
         self.app.save_song_settings.assert_called_once_with({},None)
+
+    def test_output_scope_and_preview_have_separate_selectors(self):
+        self.open()
+        tabs=[x for x in self.widgets if x.kind=='OutputTabs']
+        self.assertEqual(len(tabs),2)
+        self.assertEqual(tabs[0].get(),'Standard · alle Ausgaben')
+        self.assertEqual(tabs[1].get(),'Beamer')
+        self.switch('Ausgabe: Stage')
+        self.assertEqual(tabs[1].get(),'Stage')
+        tabs[1].choose(tabs[1].kw['values'].index('Beamer'))
+        self.assertEqual(tabs[0].get(),'Ausgabe: Stage')
+        self.assertEqual(tabs[1].get(),'Beamer')
 
     def test_output_standard_reset_preserves_other_saved_fields(self):
         self.app.cfg={'song_settings':{'global':{'size':60},'outputs':{'Stage':{'size':0,'header_size':22,'next':{'size':35}}}}}

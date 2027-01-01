@@ -196,6 +196,7 @@ def open_clock_layout_dialog(app):
     import tkinter as tk
     from tkinter import ttk, colorchooser
     from slide_layout import output_preview_rects
+    from workspace_style import OutputTabs
     w=app.dialog_window('Bildschirmlayout','Uhrzeit je Ausgabe gestalten.',(960,690))
     w.minsize(720,550)
     f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -205,8 +206,9 @@ def open_clock_layout_dialog(app):
     mapping={p['name']:p['id'] for p in profiles}
     names={p['id']:p['name'] for p in profiles}
     top=ttk.Frame(f);top.pack(fill='x',pady=(0,12))
-    ttk.Label(top,text='AUSGABE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
-    choice=ttk.Combobox(top,textvariable=selected,values=list(mapping),state='readonly',width=30);choice.pack(side='left')
+    ttk.Label(top,text='AUSGABE',style='DialogSection.TLabel').pack(anchor='w')
+    choice=OutputTabs(top,selected,[(p['name'],p['name']) for p in profiles],lambda:switch(),app.ui_palette)
+    choice.pack(fill='x',pady=(4,0))
     enabled=tk.BooleanVar(master=w)
     size=tk.StringVar(master=w);color=tk.StringVar(master=w);error=tk.StringVar(master=w)
     loading=[False];current=[mapping[selected.get()]]
@@ -299,7 +301,6 @@ def open_clock_layout_dialog(app):
     canvas.bind('<Button-1>',start_drag)
     canvas.bind('<B1-Motion>',drag)
     canvas.bind('<ButtonRelease-1>',end_drag)
-    choice.bind('<<ComboboxSelected>>',switch)
     footer=ttk.Frame(f);footer.pack(fill='x',pady=(12,0))
     ttk.Button(footer,text='Zurücksetzen',command=reset).pack(side='left')
     ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
