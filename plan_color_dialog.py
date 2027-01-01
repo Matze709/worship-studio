@@ -37,7 +37,7 @@ def open_plan_color_dialog(app,parent=None):
     footer=ttk.Frame(root);footer.pack(side='bottom',fill='x',pady=(12,0))
     ttk.Label(footer,text='Zurücksetzen gilt für die gewählte Ansicht.',style='DialogMuted.TLabel').pack(anchor='w',pady=(0,8))
     actions=ttk.Frame(footer);actions.pack(fill='x')
-    ttk.Button(actions,text='Standard zurücksetzen',command=lambda:reset()).pack(side='left')
+    ttk.Button(actions,text='Standardfarben zurücksetzen',command=lambda:reset()).pack(side='left')
     ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
     def save():
         save_plan_colors(app,draft);w.destroy()

@@ -84,7 +84,7 @@ class PlanColorTests(unittest.TestCase):
             choose();self.assertEqual(sample.options['bg'],'#112233')
             self.assertEqual(app.cfg,{})
             toggle.choose(1);choose()
-            toggle.choose(0);button('Standard zurücksetzen').options['command']()
+            toggle.choose(0);button('Standardfarben zurücksetzen').options['command']()
             self.assertEqual(sample.options['bg'],default)
             toggle.choose(1);self.assertEqual(sample.options['bg'],'#112233')
             button('Speichern').options['command']()
