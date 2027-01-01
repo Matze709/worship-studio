@@ -35,6 +35,22 @@ GREEN='#65d6a5'; RED='#f18f9c'; VIOLET='#c4b5fd'
 KINDS={'song':'LIED','bible_reference':'BIBEL','camera':'KAMERA','note':'TEXT','image':'BILD','countdown':'TIMER','media':'MEDIUM','heading':'ÜBERSCHRIFT','combination':'KOMBINATION','presentation':'POWERPOINT','native_presentation':'POWERPOINT LIVE','template':'VORLAGE'}
 IMAGE_SUFFIXES={'.png','.jpg','.jpeg','.bmp','.webp','.gif'}
 
+def header_brand_image(image,dark=False):
+    """Reuse the original emblem; remove only its connected outer matte in dark mode."""
+    from PIL import Image,ImageDraw
+    im=image.convert('RGBA')
+    if dark:
+        rgb=im.convert('RGB')
+        # A flood fill from the outside leaves the bright musical note and
+        # highlights inside the copper emblem intact.
+        marker=(255,0,255)
+        ImageDraw.floodfill(rgb,(0,0),marker,thresh=65)
+        pixels=rgb.tobytes();original=im.getchannel('A').tobytes()
+        alpha=bytes(0 if pixels[i*3:i*3+3]==bytes(marker) else a for i,a in enumerate(original))
+        im.putalpha(Image.frombytes('L',im.size,alpha))
+    im.thumbnail((88,56),Image.Resampling.LANCZOS)
+    return im
+
 def populate_add_menu(app,menu,menu_factory=None):
     """Build native, keyboard-operable groups; keep common actions one click away."""
     menu_factory=menu_factory or tk.Menu
@@ -838,7 +854,14 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         p=self.ui_palette
         # Recolor operator widgets in place; never rebuild or touch output surfaces.
         def recolor(widget):
-            if isinstance(widget,tk.Toplevel):return
+            if isinstance(widget,tk.Toplevel):
+                # Only standard operator dialogs opt in; live output windows
+                # must never be recolored or rebuilt when changing the UI.
+                refresh=getattr(widget,'_refresh_dialog_palette',None)
+                if refresh:refresh()
+                refresh_settings=getattr(widget,'_refresh_settings_palette',None)
+                if refresh_settings:refresh_settings()
+                return
             if isinstance(widget,SlideSurface):
                 if widget.preview_mode:widget.draw()
                 return
@@ -863,6 +886,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.appearance_button.text='Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht'
         self.appearance_button.configure(width=self.appearance_button.f.measure(self.appearance_button.text)+30)
         self.appearance_button.draw()
+        try:self.update_header_logo()
+        except (OSError,tk.TclError):pass # Branding must not prevent saving the appearance.
         self.list.schedule()
         self.parts.mark_live(self.parts.live_row,self.parts.live_index)
         self.prefs()
@@ -909,10 +934,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                 icon.thumbnail((128,128))
                 self.brand_icon=ImageTk.PhotoImage(icon,master=self.r)
                 self.r.iconphoto(True,self.brand_icon)
-            with Image.open(bundled_icon if bundled_icon.is_file() else p) as image:im=image.convert('RGBA')
-            im.thumbnail((88,56));self.brand_image=ImageTk.PhotoImage(im,master=self.r)
-            self.logo_slot.config(image=self.brand_image,text='')
+            self.update_header_logo()
         except Exception as e:self.status.set('Logo konnte nicht geladen werden: '+str(e))
+    def update_header_logo(self):
+        from PIL import Image,ImageTk
+        p,bundled_icon=self.brand_paths()
+        path=bundled_icon if bundled_icon.is_file() else p
+        if not path.is_file():return
+        with Image.open(path) as image:im=header_brand_image(image,self.appearance=='dark')
+        self.brand_image=ImageTk.PhotoImage(im,master=self.r)
+        self.logo_slot.config(image=self.brand_image,text='')
     def about(self):
         from PIL import Image,ImageTk
         w=self.dialog_window('Über Worship Studio','Dein Gottesdienst. Ein Arbeitsbereich.')

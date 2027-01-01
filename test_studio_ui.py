@@ -1186,8 +1186,18 @@ class StudioFeatures(unittest.TestCase):
                     live,preview,parts,plan=a.live,a.preview,a.parts,a.list
                     payload=live.payload
                     selection=plan.curselection()
+                    a.software_settings()
+                    settings=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and w.title()=='Einstellungen')
+                    def setting_label(text):
+                        return next(w for w in descendants(settings) if isinstance(w,tk.Label) and w.cget('text')==text)
                     for mode in ('dark','light'):
                         a.switch_appearance()
+                        self.assertEqual(settings.cget('bg'),palette(mode)['panel'])
+                        self.assertEqual(setting_label('WORSHIP STUDIO').cget('bg'),palette(mode)['bg'])
+                        self.assertEqual(setting_label('KATEGORIEN').cget('bg'),palette(mode)['well'])
+                        self.assertEqual(setting_label('Oberfläche').cget('fg'),palette(mode)['ink'])
+                        self.assertEqual(setting_label('Oberfläche').cget('bg'),palette(mode)['well'])
+                        self.assertEqual(setting_label('Allgemein').cget('bg'),palette(mode)['active'])
                         self.assertEqual(a.appearance,mode)
                         self.assertEqual(a.r.cget('bg'),palette(mode)['bg'])
                         self.assertEqual(a.list.canvas.cget('bg'),palette(mode)['panel'])
@@ -1201,6 +1211,7 @@ class StudioFeatures(unittest.TestCase):
                         self.assertEqual((a.live,a.preview,a.parts,a.list),(live,preview,parts,plan))
                         self.assertEqual(live.payload,payload)
                         self.assertEqual(plan.curselection(),selection)
+                    settings.destroy()
 
                     from slide_browser import draw_slide_footer
                     footer=tk.Canvas(root)

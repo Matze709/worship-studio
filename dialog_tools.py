@@ -18,10 +18,20 @@ class DialogTools:
         owner=parent or self.r
         w=tk.Toplevel(owner);w.title(title);w.configure(bg=p['panel']);w.transient(owner)
         header=tk.Frame(w,bg=p['bg'],padx=20,pady=14);header.pack(fill='x')
-        tk.Label(header,text='WORSHIP STUDIO',bg=p['bg'],fg=p['accent'],font=('TkDefaultFont',9,'bold')).pack(anchor='w')
-        tk.Label(header,text=title,bg=p['bg'],fg=p['ink'],font=('TkDefaultFont',19,'bold')).pack(anchor='w',pady=(4,0))
-        if description:tk.Label(header,text=description,bg=p['bg'],fg=p['muted'],wraplength=650,justify='left').pack(anchor='w',pady=(5,0))
-        tk.Frame(w,bg=p['edge'],height=1).pack(fill='x')
+        brand=tk.Label(header,text='WORSHIP STUDIO',bg=p['bg'],fg=p['accent'],font=('TkDefaultFont',9,'bold'));brand.pack(anchor='w')
+        heading=tk.Label(header,text=title,bg=p['bg'],fg=p['ink'],font=('TkDefaultFont',19,'bold'));heading.pack(anchor='w',pady=(4,0))
+        subtitle=None
+        if description:
+            subtitle=tk.Label(header,text=description,bg=p['bg'],fg=p['muted'],wraplength=650,justify='left');subtitle.pack(anchor='w',pady=(5,0))
+        divider=tk.Frame(w,bg=p['edge'],height=1);divider.pack(fill='x')
+        def refresh_header():
+            colors=self.ui_palette
+            w.configure(bg=colors['panel']);header.configure(bg=colors['bg'])
+            brand.configure(bg=colors['bg'],fg=colors['accent'])
+            heading.configure(bg=colors['bg'],fg=colors['ink'])
+            if subtitle is not None:subtitle.configure(bg=colors['bg'],fg=colors['muted'])
+            divider.configure(bg=colors['edge'])
+        w._refresh_dialog_palette=refresh_header
         if size:
             width,height=size;sw=w.winfo_screenwidth();sh=w.winfo_screenheight()
             width=min(width,max(420,sw-70));height=min(height,max(360,sh-100))

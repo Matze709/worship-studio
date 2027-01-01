@@ -377,14 +377,8 @@ class DisplayTools:
         from temporary_storage import retention_dialog as open_retention
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
-        style=ttk.Style(w)
-        bg=style.lookup('TFrame','background') or '#ffffff'
-        ink=style.lookup('TLabel','foreground') or '#172d38'
-        muted=style.lookup('DialogMuted.TLabel','foreground') or ink
-        surface=style.lookup('Treeview','fieldbackground') or bg
-        # Native macOS buttons may ignore custom background colors.
-        accent=self.ui_palette['active']
-        edge=style.lookup('Treeview','bordercolor') or muted
+        p=self.ui_palette
+        bg=p['panel'];surface=p['well'];ink=p['ink'];muted=p['muted'];edge=p['edge']
         groups=[
             ('Allgemein',[
                 ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance),
@@ -434,12 +428,16 @@ class DisplayTools:
             if event.delta:canvas.yview_scroll(-1 if event.delta>0 else 1,'units')
             return 'break'
         def render(*args):
+            p=self.ui_palette
+            bg=p['panel'];surface=p['well'];ink=p['ink'];muted=p['muted'];edge=p['edge'];accent=p['active']
+            nav.configure(bg=surface);nav_label.configure(bg=surface,fg=muted)
+            canvas.configure(bg=bg);content.configure(bg=bg)
             for child in content.winfo_children():child.destroy()
             term=query.get().strip().casefold()
             heading.set('Suchergebnisse' if term else current[0])
             for name,b in buttons.items():
                 selected=name==current[0] and not term
-                b.configure(bg=accent if selected else surface,fg='#ffffff' if selected else ink,font=('TkDefaultFont',11,'bold' if selected else 'normal'))
+                b.configure(bg=accent if selected else surface,fg='#ffffff' if selected else ink,highlightbackground=surface,highlightcolor=p['accent'],font=('TkDefaultFont',11,'bold' if selected else 'normal'))
             count=0
             for category,items in groups:
                 if not term and category!=current[0]:continue
@@ -466,7 +464,7 @@ class DisplayTools:
             current[0]=name
             if query.get():query.set('')
             else:render()
-        tk.Label(nav,text='KATEGORIEN',bg=surface,fg=muted,font=('TkDefaultFont',10,'bold')).pack(anchor='w',padx=8,pady=(0,12))
+        nav_label=tk.Label(nav,text='KATEGORIEN',bg=surface,fg=muted,font=('TkDefaultFont',10,'bold'));nav_label.pack(anchor='w',padx=8,pady=(0,12))
         for category,_ in groups:
             b=tk.Label(nav,text=category,anchor='w',relief='flat',borderwidth=0,padx=12,pady=10,width=17,highlightthickness=1,highlightbackground=surface,highlightcolor=self.ui_palette['accent'],bg=surface,fg=ink,cursor='hand2',takefocus=True,font=('TkDefaultFont',11))
             def choose_category(event,name=category):
@@ -475,6 +473,12 @@ class DisplayTools:
             b.pack(fill='x',pady=3);buttons[category]=b
         canvas.bind('<MouseWheel>',wheel)
         query.trace_add('write',render)
+        def refresh_settings_palette():
+            position=canvas.yview()[0]
+            render()
+            canvas.update_idletasks()
+            canvas.yview_moveto(position)
+        w._refresh_settings_palette=refresh_settings_palette
         render()
 
     def output_layout_settings(self):

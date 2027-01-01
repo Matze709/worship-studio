@@ -115,6 +115,7 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             item=Mock()
             item.options=kwargs
             item.winfo_children.return_value=[]
+            item.yview.return_value=(0.0,1.0)
             widgets.append(item)
             return item
         def variable(*args,**kwargs):
@@ -159,6 +160,21 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             open_dev=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
             open_dev(SimpleNamespace(widget=card))
             developer.assert_called_once_with(a,w)
+
+            # Repainting an already open settings page retains the selected
+            # category and reads the current palette rather than captured colors.
+            count=len(widgets)
+            a.ui_palette.update(palette('dark'))
+            w._refresh_settings_palette()
+            dark_card=next(item for item in widgets[count:] if item.options.get('text')=='Entwicklermodus')
+            self.assertEqual(dark_card.options['bg'],a.ui_palette['well'])
+            self.assertEqual(dark_card.options['fg'],a.ui_palette['ink'])
+            self.assertEqual(category.configure.call_args.kwargs['bg'],a.ui_palette['active'])
+            count=len(widgets)
+            a.ui_palette.update(palette('light'))
+            w._refresh_settings_palette()
+            light_card=next(item for item in widgets[count:] if item.options.get('text')=='Entwicklermodus')
+            self.assertEqual(light_card.options['bg'],a.ui_palette['well'])
 
             a.global_presenter.start.assert_not_called()
 

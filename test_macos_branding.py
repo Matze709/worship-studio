@@ -33,6 +33,26 @@ class BrandingTests(unittest.TestCase):
             with Image.open(assets/'app-icon.png') as windows:
                 self.assertEqual(windows.mode,'RGB')
                 self.assertEqual(windows.size,(256,256))
+                from studio_ui import header_brand_image
+                dark=header_brand_image(windows,True)
+                self.assertEqual(dark.getpixel((0,0))[3],0)
+                self.assertGreater(dark.getchannel('A').getextrema()[1],240)
+                self.assertLess(dark.getchannel('A').getbbox()[0],dark.width//2)
+
+    def test_dark_header_logo_preserves_light_details_and_removes_outer_matte(self):
+        from PIL import ImageDraw
+        from studio_ui import header_brand_image
+        image=Image.new('RGB',(56,56),(253,246,246))
+        draw=ImageDraw.Draw(image)
+        draw.rectangle((8,8,47,47),fill=(160,90,40))
+        draw.rectangle((25,25,30,30),fill=(255,255,255))
+        light=header_brand_image(image,False)
+        dark=header_brand_image(image,True)
+        self.assertEqual(light.getpixel((0,0)),(253,246,246,255))
+        self.assertEqual(dark.getpixel((0,0))[3],0)
+        self.assertEqual(dark.getpixel((12,12)),(160,90,40,255))
+        self.assertEqual(dark.getpixel((27,27)),(255,255,255,255))
+        self.assertEqual(image.getpixel((0,0)),(253,246,246))
 
     def test_dock_reopen_does_not_touch_presentations(self):
         a=Mock()
