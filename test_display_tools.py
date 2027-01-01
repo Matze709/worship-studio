@@ -72,7 +72,7 @@ class DisplayTests(unittest.TestCase):
         a.geometry={n:Var(value='960x540+0+0') for n in a.headers}
         a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
         with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
-             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget,Scrollbar=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget,Scrollbar=widget,Separator=widget), \
              patch('display_tools.list_displays',return_value=[]):
             DisplayTools.display_settings(a)
             labels=[item.options.get('text') for item in widgets]
@@ -116,6 +116,14 @@ class DisplayTests(unittest.TestCase):
             self.assertIs(by_label['Gespeicherte Ausgabe öffnen'].parent,by_label['+ Ausgabe hinzufügen'].parent)
             save=by_label['Speichern']
             cancel=by_label['Abbrechen']
+            for heading in ('Ausgaben','Ausgewählte Ausgabe','Beim Programmstart','Während der Präsentation'):
+                self.assertEqual(by_label[heading].options['style'],'SettingsGroup.TLabelframe')
+            for heading in ('Anzeigename','Zugeordneter Bildschirm','Hintergrund für Textfolien','Manuelle Fensterposition'):
+                self.assertEqual(by_label[heading].options['style'],'SettingsField.TLabel')
+            footer=save.parent.parent
+            self.assertEqual(footer.pack.call_args.kwargs['pady'],(22,0))
+            divider=next(item for item in widgets if item.parent is footer and item is not save.parent)
+            self.assertEqual(divider.pack.call_args.kwargs['pady'],(0,12))
             self.assertIs(save.parent,cancel.parent)
             self.assertLess(widgets.index(cancel),widgets.index(save))
             save.options['command']()
@@ -149,7 +157,7 @@ class DisplayTests(unittest.TestCase):
         a.geometry={n:Var(value='800x450+40+60') for n in a.headers}
         a.behavior=Var(value='Schwarz');a.windows={};a.guarded.side_effect=lambda fn:fn()
         with patch.multiple('display_tools.tk',StringVar=Var,BooleanVar=Var), \
-             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget,Scrollbar=widget), \
+             patch.multiple('display_tools.ttk',Frame=widget,Label=widget,Button=widget,Treeview=widget,Entry=widget,Combobox=widget,Checkbutton=widget,LabelFrame=widget,Scrollbar=widget,Separator=widget), \
              patch('display_tools.list_displays',return_value=[self.projector]):
             DisplayTools.display_settings(a)
             label=next(item for item in widgets if item.options.get('text')=='Manuelle Fensterposition')

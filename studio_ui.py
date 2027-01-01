@@ -748,7 +748,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
                   lightcolor=[('selected',ACCENT),('!selected',EDGE)],
                   darkcolor=[('selected',ACCENT),('!selected',EDGE)])
         style.configure('TLabel',background=PANEL,foreground=INK)
-        style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',9,'bold'))
+        style.configure('DialogSection.TLabel',background=PANEL,foreground=ACCENT,font=('TkDefaultFont',11,'bold'))
+        style.configure('SettingsGroup.TLabelframe',background=PANEL,bordercolor=EDGE,lightcolor=EDGE,darkcolor=EDGE,borderwidth=1,relief='solid')
+        style.configure('SettingsGroup.TLabelframe.Label',background=PANEL,foreground=INK,font=('TkDefaultFont',12,'bold'))
+        style.configure('SettingsField.TLabel',background=PANEL,foreground=INK,font=('TkDefaultFont',11,'bold'))
         style.configure('DialogMuted.TLabel',background=PANEL,foreground=MUTED,font=('TkDefaultFont',10))
         style.configure('TButton',background=WELL,foreground=INK,bordercolor=EDGE,lightcolor=WELL,darkcolor=WELL,borderwidth=0,padding=(11,8),relief='flat')
         style.map('TButton',background=[('active',RAISED),('pressed',p['selected'])])

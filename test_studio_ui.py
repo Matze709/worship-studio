@@ -764,6 +764,18 @@ class StudioFeatures(unittest.TestCase):
         self.assertEqual(palette('invalid'),light)
         light['bg']='changed'
         self.assertNotEqual(palette('light')['bg'],'changed')
+    def test_settings_headings_have_clear_typographic_hierarchy(self):
+        for mode in ('light','dark'):
+            a=Mock();a.appearance=mode;a.ui_palette={}
+            with patch('studio_ui.ttk.Style') as style:
+                app.App.apply_appearance_style(a)
+            configs={call.args[0]:call.kwargs for call in style.return_value.configure.call_args_list}
+            self.assertEqual(configs['DialogSection.TLabel']['font'],('TkDefaultFont',11,'bold'))
+            self.assertEqual(configs['SettingsGroup.TLabelframe.Label']['font'],('TkDefaultFont',12,'bold'))
+            self.assertEqual(configs['SettingsField.TLabel']['font'],('TkDefaultFont',11,'bold'))
+            self.assertEqual(configs['SettingsGroup.TLabelframe.Label']['foreground'],palette(mode)['ink'])
+            self.assertEqual(configs['SettingsGroup.TLabelframe']['bordercolor'],palette(mode)['edge'])
+
     def test_workspace_tab_style_overrides_clam_selected_padding(self):
         for mode in ('light','dark'):
             a=Mock();a.appearance=mode;a.ui_palette={}

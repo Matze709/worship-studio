@@ -488,7 +488,7 @@ class DisplayTools:
     def display_settings(self):
         import copy
         w=self.dialog_window('Bildschirme / Ausgaben','Bildschirme zuordnen und die Präsentationsausgabe einstellen.',(780,650))
-        w.minsize(700,580)
+        w.minsize(700,610)
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         profiles=copy.deepcopy(self.output_profiles)
         assignments=dict(self.cfg.get('display_assignments',{}))
@@ -499,11 +499,13 @@ class DisplayTools:
         from output_ownership import output_control
         ownership={k:tk.BooleanVar(master=w,value=v) for k,v in output_control(self.cfg).items()}
         # Reserve the footer and global controls before the expanding output list.
-        buttons=ttk.Frame(f);buttons.pack(side='bottom',fill='x',pady=(12,0))
+        footer=ttk.Frame(f);footer.pack(side='bottom',fill='x',pady=(22,0))
+        ttk.Separator(footer).pack(fill='x',pady=(0,12))
+        buttons=ttk.Frame(footer);buttons.pack(fill='x')
         ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text='Speichern',style='Accent.TButton',command=lambda:self.guarded(save)).pack(side='right')
         controls=ttk.Frame(f);controls.pack(side='bottom',fill='x',pady=(12,0))
-        title=ttk.Frame(controls);title.pack(fill='x',pady=(0,6))
+        title=ttk.Frame(controls);title.pack(fill='x',pady=(0,9))
         ttk.Label(title,text='AUSGABESTEUERUNG',style='DialogSection.TLabel').pack(side='left')
         ttk.Label(title,text='Gilt für alle Ausgaben',style='DialogMuted.TLabel').pack(side='right')
         groups=ttk.Frame(controls);groups.pack(fill='x')
@@ -515,7 +517,7 @@ class DisplayTools:
                     ('topmost','Ausgaben im Vordergrund halten'),
                     ('keep_minimized','Beim Minimieren sichtbar lassen'))))):
             groups.columnconfigure(column,weight=1,uniform='output_controls')
-            group=ttk.LabelFrame(groups,text=heading,padding=(10,5))
+            group=ttk.LabelFrame(groups,text=heading,style='SettingsGroup.TLabelframe',padding=(10,7))
             group.grid(row=0,column=column,sticky='nsew',padx=(0,6) if column==0 else (6,0))
             for key,label in options:
                 ttk.Checkbutton(group,text=label,variable=ownership[key]).pack(anchor='w')
@@ -525,7 +527,7 @@ class DisplayTools:
         ttk.Label(top,textvariable=info,style='DialogMuted.TLabel',wraplength=360,justify='left').pack(side='left')
         ttk.Button(top,text='Bildschirme aktualisieren',command=lambda:refresh_screens()).pack(side='right')
         body=ttk.Frame(f);body.pack(fill='x')
-        left=ttk.LabelFrame(body,text='Ausgaben',padding=(10,8));left.pack(side='left',anchor='n',padx=(0,12))
+        left=ttk.LabelFrame(body,text='Ausgaben',style='SettingsGroup.TLabelframe',padding=(10,8));left.pack(side='left',anchor='n',padx=(0,12))
         list_panel=ttk.Frame(left);list_panel.pack(fill='x')
         tree=ttk.Treeview(list_panel,show='tree',selectmode='browse',height=min(6,max(2,len(profiles))))
         tree.column('#0',width=192,minwidth=150,stretch=True)
@@ -544,20 +546,20 @@ class DisplayTools:
         ttk.Button(left,text='Gespeicherte Ausgabe öffnen',command=lambda:self.guarded(open_saved)).pack(fill='x',pady=(8,3))
         ttk.Button(left,text='+ Ausgabe hinzufügen',command=lambda:self.guarded(add_output)).pack(fill='x',pady=(0,3))
         ttk.Button(left,text='Ausgabe entfernen',style='Danger.TButton',command=lambda:self.guarded(remove_output)).pack(fill='x')
-        right=ttk.LabelFrame(body,text='Ausgewählte Ausgabe',padding=(12,8));right.pack(side='left',fill='x',expand=True,anchor='n')
+        right=ttk.LabelFrame(body,text='Ausgewählte Ausgabe',style='SettingsGroup.TLabelframe',padding=(12,8));right.pack(side='left',fill='x',expand=True,anchor='n')
         name=tk.StringVar(master=w);default=tk.BooleanVar(master=w);geometry=tk.StringVar(master=w);background=tk.StringVar(master=w)
         field_width=36
-        ttk.Label(right,text='Anzeigename',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+        ttk.Label(right,text='Anzeigename',style='SettingsField.TLabel').pack(anchor='w')
         ttk.Entry(right,textvariable=name,width=field_width).pack(anchor='w',pady=(3,8))
-        ttk.Label(right,text='Zugeordneter Bildschirm',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+        ttk.Label(right,text='Zugeordneter Bildschirm',style='SettingsField.TLabel').pack(anchor='w')
         combo=ttk.Combobox(right,state='readonly',width=field_width);combo.pack(anchor='w',pady=(3,2))
         screen_detail=ttk.Label(right,style='DialogMuted.TLabel',wraplength=330,justify='left')
         manual=ttk.Frame(right)
-        ttk.Label(manual,text='Manuelle Fensterposition',font=('TkDefaultFont',10,'bold')).pack(anchor='w',pady=(4,3))
+        ttk.Label(manual,text='Manuelle Fensterposition',style='SettingsField.TLabel').pack(anchor='w',pady=(4,3))
         ttk.Entry(manual,textvariable=geometry,width=22).pack(anchor='w')
         default_check=ttk.Checkbutton(right,text='Standardmäßig für neue Positionen verwenden',variable=default)
         default_check.pack(anchor='w',pady=(4,5))
-        ttk.Label(right,text='Hintergrund für Textfolien',font=('TkDefaultFont',10,'bold')).pack(anchor='w')
+        ttk.Label(right,text='Hintergrund für Textfolien',style='SettingsField.TLabel').pack(anchor='w')
         ttk.Combobox(right,textvariable=background,values=list(BACKGROUND_MODES.values()),state='readonly',width=field_width).pack(anchor='w',pady=(3,3))
         ttk.Label(right,text='Randlos füllt die Ausgabe. Nur Schrift blendet dekorative Hintergründe aus. Bilder, Videos und PowerPoint bleiben unverändert.',style='DialogMuted.TLabel',wraplength=330,justify='left').pack(anchor='w')
         def update_manual_position(event=None):
