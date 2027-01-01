@@ -1,4 +1,4 @@
-"""Worship Studio 0.17.50 preview. Independent offline desktop implementation."""
+"""Worship Studio 0.17.51 preview. Independent offline desktop implementation."""
 from temporary_storage import working_home
 # PyInstaller reuses the app executable for multiprocessing workers and the
 # resource tracker. Divert those invocations before importing Tk or any
@@ -201,7 +201,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             if not isinstance(self.rows,list):self.rows=[]
             storage_warning='Temporäre Dateien konnten nicht vollständig bereinigt werden: '+str(exc)
         migrate_combinations(self.rows); normalize_plan_versions(self.db,self.rows); self.slides=[]; self.windows={}; self.cam=None; self.cam_stop=None; self.job=None; self.images={}; self.combo_session=None; self.media_playback=None; self.media_outputs=[]; self.audio_session=None; self.audio_owner=None; self.audio_track=None; self.audio_selected=None
-        r.title('Worship Studio 0.17.50 – Testversion')
+        r.title('Worship Studio 0.17.51 – Testversion')
         self.version=tk.StringVar(value=default_version(self.db,self.cfg.get('version',''))); self.theme=tk.StringVar(value='Dunkel'); self.status=tk.StringVar(value='Bereit')
         self.output_profiles=load_outputs(self.cfg)
         self.targets={p['id']:tk.BooleanVar(value=p['default']) for p in self.output_profiles}
