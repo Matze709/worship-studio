@@ -391,7 +391,7 @@ class DisplayTools:
                 ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
                 ('▣','Folienschaltung','Ein-Klick- oder Doppelklick-Liveschaltung festlegen.',lambda:self.slide_switch_settings(w)),
-                ('⌨','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
+                ('keyboard','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
             ('Lieder',[
                 ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
@@ -449,9 +449,9 @@ class DisplayTools:
                     count+=1
                     card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
                     card.pack(fill='x',pady=(0,10))
-                    if symbol in ('calendar','book'):
+                    if symbol in ('calendar','book','keyboard'):
                         icon=tk.Canvas(card,bg=surface,highlightthickness=0,width=44,height=32)
-                        draw_toolbar_icon(icon,symbol,22,16,ink,size=24)
+                        draw_toolbar_icon(icon,symbol,22,16,ink,size=30 if symbol=='keyboard' else 24)
                     else:
                         icon=tk.Label(card,text=symbol,bg=surface,fg=ink,font=('TkDefaultFont',20,'bold'),width=3)
                     icon.pack(side='left',padx=(0,10))
