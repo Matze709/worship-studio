@@ -163,6 +163,15 @@ class SongSettingsFormTests(unittest.TestCase):
             panel.callbacks['<MouseWheel>'](wheel)
             self.assertEqual(len(panel.scroll_calls),1)
 
+    def test_short_typography_choices_do_not_stretch(self):
+        self.open()
+        for label in ('Schriftstärke','Textausrichtung'):
+            control=self.field(label,'Combobox')
+            self.assertEqual(control.kw['width'],12)
+            self.assertEqual(control.grid_options['sticky'],'w')
+            self.assertEqual(control.kw['state'],'readonly')
+        self.assertEqual(self.field('Schriftart','Combobox').grid_options['sticky'],'ew')
+
     def test_tabs_numeric_defaults_and_dependent_controls(self):
         self.open()
         notebook=next(x for x in self.widgets if x.kind=='Notebook')
