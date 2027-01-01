@@ -403,7 +403,8 @@ class DisplayTools:
                 ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
                 ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings)]),
             ('Verbindungen',[
-                ('↔','ChurchTools','Gemeinde verbinden, Login-Token und Bibelübersetzung für den Import festlegen.',self.churchtools_settings),
+                ('↔','ChurchTools','Gemeinde verbinden und Login-Token verwalten.',self.churchtools_settings),
+                ('⇩','ChurchTools-Import','Bibelstellen, Standardübersetzung, Event-Anhänge und Wochenplan festlegen.',lambda:self.churchtools_import_settings(w)),
                 ('▦','Wochenplan – Kalenderimport','ChurchTools-Kalender für den automatischen Wochenplan auswählen (ohne Geburtstage).',lambda:calendar_settings_dialog(self,w))]),
             ('Lizenz & Info',[
                 ('✓','Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),

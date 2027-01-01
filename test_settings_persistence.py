@@ -79,6 +79,36 @@ class SettingsPersistenceTests(unittest.TestCase):
                 self.assertEqual(app.cfg['churchtools_bible_version'],'Schlachter 2000')
         finally:db.close()
 
+    def test_churchtools_import_preferences_persist_and_keep_defaults(self):
+        import sqlite3
+        from app import App,churchtools_import_preferences
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.execute('CREATE TABLE verses(version,book,chapter,verse,text)')
+        db.executemany('INSERT INTO verses VALUES(?,?,?,?,?)',[(v,43,3,16,v) for v in ('Schlachter 2000','Luther 1912')])
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'settings.json'
+            app=SimpleNamespace(db=db,cfg={'churchtools_bible_version':'Schlachter 2000','unrelated':42})
+            app.prefs=lambda:save_settings(path,app.cfg)
+            self.assertEqual(churchtools_import_preferences(app.cfg,db,'Luther 1912'),(True,True,True,'Schlachter 2000'))
+            App.save_churchtools_import_preferences(app,False,True,False,'Luther 1912')
+            reloaded=load_settings(path)[0]
+            self.assertEqual(churchtools_import_preferences(reloaded,db,'Schlachter 2000'),(False,True,False,'Luther 1912'))
+            self.assertEqual(reloaded['unrelated'],42)
+            with self.assertRaises(ValueError):
+                App.save_churchtools_import_preferences(app,True,False,True,'Unbekannt')
+            self.assertEqual(app.cfg,reloaded)
+            app.prefs=Mock(side_effect=OSError('Test'))
+            with self.assertRaises(OSError):
+                App.save_churchtools_import_preferences(app,True,False,True,'Schlachter 2000')
+            self.assertEqual(app.cfg,reloaded)
+            db.execute('DELETE FROM verses')
+            app.prefs=lambda:save_settings(path,app.cfg)
+            self.assertEqual(churchtools_import_preferences(app.cfg,db,'Luther 1912'),(False,True,False,''))
+            App.save_churchtools_import_preferences(app,True,False,True,'')
+            self.assertEqual(churchtools_import_preferences(load_settings(path)[0],db,'Luther 1912'),(True,False,True,''))
+            self.assertEqual(app.cfg['churchtools_bible_version'],'Luther 1912')
+
     def test_recover_corrupt_settings_and_keep_original(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'settings.json';expected={'appearance':'dark','custom':[1,2,3]}

@@ -92,10 +92,7 @@ class AgendaInfoTests(unittest.TestCase):
                         yield child
                         yield from descendants(child)
                 from tkinter import ttk
-                selector=next(w for w in descendants(dialog) if isinstance(w,ttk.Combobox))
-                self.assertEqual(selector.get(),'Schlachter 2000')
-                self.assertEqual(set(selector['values']),{'Schlachter 2000','Luther 1912'})
-                selector.set('Luther 1912')
+                self.assertFalse(any(isinstance(w,(ttk.Combobox,ttk.Checkbutton)) for w in descendants(dialog)))
                 self.assertEqual(owner.cfg['churchtools_bible_version'],'Schlachter 2000')
                 canvas=next(w for w in descendants(dialog) if isinstance(w,tk.Canvas))
                 def labels():

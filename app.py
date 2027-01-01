@@ -39,6 +39,11 @@ ALIASES={x.casefold():i+1 for i,x in enumerate(BOOKS)}
 ALIASES.update({'joh':43,'röm':45,'römerbrief':45,'roemerbrief':45,'ps':19,'psalmen':19,'mt':40,'mk':41,'lk':42})
 THEMES={'Dunkel':['#101820','#ffffff'],'Hell':['#f3eee4','#242424'],'Blau':['#193b62','#ffffff'],'Grün':['#16483e','#ffffff'],'Violett':['#211938','#ffffff'],'Mitternacht':['#0e1223','#f7f5ff'],'Editorial':['#eee8df','#292536'],'Studio':['#122A35','#F7FBFA'],'Küstenlicht':['#E9F1EF','#173A40'],'Sandstein':['#E8DFD2','#382D26']}
 OUTPUTS=('Beamer','Stage','Zusatz')
+CT_IMPORT_FLAGS=('churchtools_import_sermon','churchtools_import_files','churchtools_import_weekly')
+
+def churchtools_import_preferences(cfg,db,current):
+    return (*[cfg.get(key,True) is not False for key in CT_IMPORT_FLAGS],
+            churchtools_default_version(db,cfg.get('churchtools_bible_version'),current))
 def paste(raw):
     lines=raw.strip().splitlines()
     if not lines: raise ValueError('Bitte Liedtext einfügen.')
@@ -360,7 +365,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from churchtools_client import ChurchTools
         from download_confirmation import approval_for
         import threading, queue, re
-        w=self.dialog_window('ChurchTools-Verbindung','Verbindung und Import-Standard festlegen.',(660,640))
+        w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Zugangsdaten verwalten.',(660,440))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         from churchtools_connection import load_connection,save_connection
         saved_url=self.cfg.get('churchtools_url','')
@@ -369,21 +374,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         except Exception:storage_error=True
         url=tk.StringVar(master=w,value=(getattr(self,'churchtools_url','') or saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
         token=tk.StringVar(master=w,value=(getattr(self,'churchtools_token','') or saved_token))
-        ttk.Label(f,text='BIBELSTELLEN-IMPORT',style='DialogSection.TLabel').pack(anchor='w')
-        versions=installed_versions(self.db)
-        translation=tk.StringVar(master=w,value=churchtools_default_version(self.db,self.cfg.get('churchtools_bible_version'),self.version.get()))
-        translation_row=ttk.Frame(f);translation_row.pack(fill='x',pady=(5,3))
-        ttk.Label(translation_row,text='Standardübersetzung').pack(side='left',padx=(0,8))
-        translation_box=ttk.Combobox(translation_row,textvariable=translation,values=versions,state='readonly' if versions else 'disabled')
-        translation_box.pack(side='left',fill='x',expand=True)
-        def save_translation_preference():
-            try:
-                self.save_churchtools_bible_version(translation.get())
-                info.set('Standardübersetzung für ChurchTools gespeichert.')
-            except Exception as exc:info.set('Standardübersetzung konnte nicht gespeichert werden: '+str(exc))
-        ttk.Button(translation_row,text='Speichern',command=save_translation_preference,state='normal' if versions else 'disabled').pack(side='left',padx=(8,0))
-        ttk.Label(f,text='Nur ohne Übersetzungsangabe in ChurchTools. Eine dort genannte Übersetzung bleibt erhalten.' if versions else 'Bitte zuerst unter Einstellungen → Bibelmodule eine Übersetzung installieren.',wraplength=570,style='DialogMuted.TLabel').pack(anchor='w',pady=(0,10))
-        ttk.Separator(f).pack(fill='x',pady=(0,10))
         ttk.Label(f,text='Gemeinde').pack(anchor='w')
         address=ttk.Frame(f);address.pack(fill='x')
         ttk.Label(address,text='https://').pack(side='left')
@@ -424,6 +414,46 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         button.pack(fill='x',pady=8)
         ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e',pady=(8,0))
 
+    def save_churchtools_import_preferences(self,sermon,files,weekly,translation):
+        versions=installed_versions(self.db)
+        if (versions or translation) and translation not in versions:
+            raise ValueError('Bitte eine installierte Bibelübersetzung auswählen.')
+        old=dict(self.cfg)
+        self.cfg.update(zip(CT_IMPORT_FLAGS,map(bool,(sermon,files,weekly))))
+        if translation:self.cfg['churchtools_bible_version']=translation
+        try:self.prefs()
+        except Exception:
+            self.cfg.clear();self.cfg.update(old)
+            raise
+
+    def churchtools_import_settings(self,parent=None):
+        w=self.dialog_window('ChurchTools-Import','Festlegen, welche Inhalte beim Ablaufimport übernommen werden.',(700,470),parent=parent)
+        f=ttk.Frame(w,padding=20);f.pack(fill='both',expand=True)
+        sermon,files,weekly,default=churchtools_import_preferences(self.cfg,self.db,self.version.get())
+        include_sermon=tk.BooleanVar(master=w,value=sermon)
+        include_files=tk.BooleanVar(master=w,value=files)
+        include_weekly=tk.BooleanVar(master=w,value=weekly)
+        versions=installed_versions(self.db)
+        translation=tk.StringVar(master=w,value=default)
+        ttk.Label(f,text='BIBELSTELLEN',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,8))
+        ttk.Label(f,text='Standardübersetzung (nur ohne Angabe)').pack(anchor='w')
+        ttk.Combobox(f,textvariable=translation,values=versions,state='readonly' if versions else 'disabled',width=52).pack(anchor='w',fill='x',pady=(4,4))
+        ttk.Label(f,text='Eine in ChurchTools angegebene Übersetzung bleibt erhalten.' if versions else 'Bitte zuerst unter Einstellungen → Bibliothek → Bibelmodule eine Übersetzung installieren.',
+                  style='DialogMuted.TLabel',wraplength=620,justify='left').pack(anchor='w')
+        ttk.Separator(f).pack(fill='x',pady=12)
+        ttk.Label(f,text='WEITERE INHALTE',style='DialogSection.TLabel').pack(anchor='w')
+        ttk.Checkbutton(f,text='Event-Anhänge mit importieren (am Ende des Ablaufs)',variable=include_files).pack(anchor='w',pady=(8,4))
+        ttk.Checkbutton(f,text='Wochenplan aus ausgewählten CT-Kalendern erstellen (Sonntage)',variable=include_weekly).pack(anchor='w',pady=4)
+        ttk.Label(f,text='Die Kalender kannst du separat unter Verbindungen → Wochenplan – Kalenderimport auswählen.',
+                  style='DialogMuted.TLabel',wraplength=620,justify='left').pack(anchor='w',pady=(4,12))
+        actions=ttk.Frame(f);actions.pack(side='bottom',fill='x')
+        def save():
+            self.save_churchtools_import_preferences(include_sermon.get(),include_files.get(),include_weekly.get(),translation.get())
+            w.destroy()
+        ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(actions,text='Speichern',command=lambda:self.guarded(save),style='Accent.TButton').pack(side='right')
+
     def churchtools_dialog(self):
         from churchtools_client import ChurchTools, agenda_rows, import_agenda_files, attachment_metadata
         from download_confirmation import approval_for,clean
@@ -433,7 +463,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from tkinter import font as tkfont
         import threading, queue, copy
         from urllib.error import HTTPError
-        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,840))
+        w=self.dialog_window('ChurchTools Import','Veranstaltung auswählen und Ablauf lokal übernehmen.',(920,680))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
         info=tk.StringVar(master=w,value='Verbindung wird hergestellt …')
         ttk.Label(f,textvariable=info).pack(anchor='w',pady=8)
@@ -586,16 +616,15 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         def take():
             if busy or selected is None or client is None:return
             event=events[selected]
-            with_files=include_files.get();with_sermon=include_sermon.get()
+            with_sermon,with_files,weekly_enabled,import_translation=churchtools_import_preferences(self.cfg,self.db,self.version.get())
             from churchtools_weekly import SETTINGS_KEY,event_local_date,imported_weekly_row
             try:event_date=event_local_date(event.get('startDate',''))
             except (ValueError,TypeError,OverflowError):event_date=None
-            with_weekly=include_weekly.get() and event_date is not None and event_date.weekday()==6
+            with_weekly=weekly_enabled and event_date is not None and event_date.weekday()==6
             calendar_settings=copy.deepcopy(self.cfg.get(SETTINGS_KEY))
             weekly_template=copy.deepcopy(self.cfg.get('templates',{}).get('weekly'))
-            import_translation=translation.get()
             if import_translation and import_translation not in installed_versions(self.db):
-                info.set('Bitte eine installierte Standardübersetzung wählen.');return
+                info.set('Bitte unter Einstellungen → Verbindungen → ChurchTools-Import eine installierte Standardübersetzung wählen.');return
             def loaded(data):
                 sermon_warnings=[]
                 if with_sermon and data.get('_sermon_warning'):sermon_warnings.append(data['_sermon_warning'])
@@ -661,18 +690,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 if with_files:background(list_attachments,start_files)
                 else:start_files(([],[]))
             background(lambda:client.agenda_with_sermon(event['id'],event.get('name'),preview=True) if with_sermon else client.agenda_preview(event['id']),loaded,missing_agenda=True)
-        include_sermon=tk.BooleanVar(master=w,value=True)
-        ttk.Checkbutton(f,text='Bibelstellen aus der Spalte Predigt übernehmen',variable=include_sermon).pack(anchor='w',pady=(8,0))
-        versions=installed_versions(self.db)
-        translation=tk.StringVar(master=w,value=churchtools_default_version(self.db,self.cfg.get('churchtools_bible_version'),self.version.get()))
-        translation_row=ttk.Frame(f);translation_row.pack(fill='x',pady=(7,0))
-        ttk.Label(translation_row,text='Standardübersetzung (nur ohne Angabe)').pack(side='left',padx=(0,10))
-        ttk.Combobox(translation_row,textvariable=translation,values=versions,state='readonly' if versions else 'disabled').pack(side='left',fill='x',expand=True)
-        if not versions:ttk.Label(f,text='Keine Bibelübersetzung installiert.',style='DialogMuted.TLabel').pack(anchor='w')
-        include_files=tk.BooleanVar(master=w,value=True)
-        ttk.Checkbutton(f,text='Event-Anhänge mit importieren (am Ende des Ablaufs)',variable=include_files).pack(anchor='w',pady=(12,0))
-        include_weekly=tk.BooleanVar(master=w,value=True)
-        ttk.Checkbutton(f,text='Wochenplan aus ausgewählten CT-Kalendern erstellen (Sonntage)',variable=include_weekly).pack(anchor='w',pady=(5,0))
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
         ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))

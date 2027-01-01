@@ -130,6 +130,10 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
             choose(SimpleNamespace(widget=category))
             self.assertTrue(any(item.options.get('text')=='ChurchTools' for item in widgets))
+            card=next(item for item in widgets if item.options.get('text')=='ChurchTools-Import')
+            open_import=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
+            open_import(SimpleNamespace(widget=card))
+            a.churchtools_import_settings.assert_called_once_with(w)
             card=next(item for item in widgets if item.options.get('text')=='Wochenplan – Kalenderimport')
             open_calendar=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
             open_calendar(SimpleNamespace(widget=card))
@@ -170,5 +174,6 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             App.churchtools_settings(a)
         labels=[item.options.get('text') for item in widgets]
         self.assertIn('Verbindung testen & speichern',labels)
+        self.assertFalse(any('Standardübersetzung' in label for label in labels if isinstance(label,str)))
         self.assertFalse(any('Kalender' in label for label in labels if isinstance(label,str)))
         self.assertEqual(a.cfg[SETTINGS_KEY],saved)
