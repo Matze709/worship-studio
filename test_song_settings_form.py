@@ -117,6 +117,7 @@ class SongSettingsFormTests(unittest.TestCase):
         self.open()
         notebook=next(x for x in self.widgets if x.kind=='Notebook')
         self.assertEqual(notebook.kw['style'],'Workspace.TNotebook')
+        self.assertFalse(any(x.kw.get('text') in ('ABLAUFPRÜFUNG','Hinweis bei mehr als') for x in self.widgets))
         self.assertEqual([x[1]['text'] for x in notebook.tabs],['Schrift','Titel','Nächste Folie','Erweitert'])
         self.assertEqual([self.size(label).get() for label in ('Minimale Liedtextgröße','Maximale Liedtextgröße','Titel-/Überschriftgröße','Schriftgröße','Größe der Angaben')],[24,48,16,20,14])
         self.assertEqual(sum(x.kind=='Label' and x.kw.get('text')=='Vorschautextfarbe' for x in self.widgets),1)

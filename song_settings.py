@@ -13,13 +13,12 @@ DEFAULT_SONG_STYLE = {
     'header_size': 16, 'weight': 'normal', 'align': 'center',
     'margin': 8.5, 'line_spacing': 100, 'fit': True, 'uniform_size': True,
     'shadow': False, 'outline': False, 'credits': 'never', 'credit_size': 14,
-    'line_warning': 0,
 }
 CHOICES = {'title': ('never','first','always'), 'section': ('inherit','on','off'),
            'weight': ('normal','bold'), 'align': ('left','center','right'),
            'credits': ('never','first','last','always')}
 RANGES = {'size': (12,120), 'min_size': (12,120), 'header_size': (8,60), 'margin': (3,24),
-          'line_spacing': (100,180), 'credit_size': (8,36), 'line_warning': (0,6)}
+          'line_spacing': (100,180), 'credit_size': (8,36)}
 BOOLS = ('fit','shadow','outline','uniform_size')
 
 def _number(value,low,high,integer=True):
@@ -203,9 +202,9 @@ def song_payload(cfg,row,slides,index,head,body,bg,fg,output,legacy_header,legac
         if title:heading.append(title)
     if section and head:heading.append(head)
     footer=next_slide_payload(slides,index,style['next'])
-    # Next-slide-only and line-warning-only edits must not change the rest of
+    # Next-slide-only edits must not change the rest of
     # the legacy type layout or add a meaningless footer to a final slide.
-    if any(k not in ('next','line_warning','text_color') for k in patch):
+    if any(k not in ('next','text_color') for k in patch):
         render={key:style[key] for key in ('header_size','weight','align','margin','line_spacing','fit','shadow','outline','credit_size')}
         if _visible(style['credits'],index,len(slides)):
             render['credit_text']=song_credits(row)
@@ -234,32 +233,6 @@ def without_next_slide(payload):
         footer={k:footer[k] for k in ('song_style','song_text_color','song_min_size','bible_font_sizes') if k in footer}
     else:footer=''
     return (*payload[:-1],footer or '')
-
-def song_line_warnings(rows,cfg,profiles):
-    """Warn about long source slides, without repaginating the plan or changing
-    verse indices (which may be bound to images in the image-direction editor).
-    """
-    from importer import section_pages, section_key, normalize_song_sections
-    from output_profiles import selected_outputs
-    from image_direction_tools import direction_active_outputs
-    warnings=[]
-    for i,container in enumerate(rows):
-        row=container.get('content',{}) if container.get('kind')=='combination' else container
-        if row.get('kind')!='song' or not row.get('song'):continue
-        try:
-            data=normalize_song_sections(row['song']);parts={section_key(p['label']):p['text'] for p in data['sections']}
-            longest=max((len(page.splitlines()) for key in data['order'] for page in section_pages(parts[section_key(key)])),default=0)
-        except (KeyError,TypeError,AttributeError,ValueError):
-            # The general preflight already reports missing/invalid song data.
-            continue
-        ids=direction_active_outputs(container,selected_outputs(container,profiles))
-        for p in profiles:
-            if p['id'] not in ids:continue
-            maximum=resolve_song_style(cfg,row,p['id'])['line_warning']
-            if maximum and longest>maximum:
-                warnings.append((i,f"{p['name']}: Liedfolie mit {longest} Textzeilen (gewünschtes Maximum: {maximum}). Bitte ggf. im Liededitor aufteilen."))
-    return warnings
-
 
 def song_font_warnings(canvas,rows,cfg,profiles,legacy_font,legacy_size,headers):
     """Check actual configured ranges without changing slide order or routing."""
@@ -301,5 +274,4 @@ def multiple_song_styles(cfg,row,profiles):
     if row.get('kind')!='song' or len(profiles)<2:return False
     if not (cfg.get('song_settings') or row.get('song_settings')):return False
     effective=[resolve_song_style(cfg,row,p['id']) for p in profiles]
-    for style in effective:style.pop('line_warning',None)
     return any(style!=effective[0] for style in effective[1:])

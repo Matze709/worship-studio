@@ -201,9 +201,6 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     section(extra,'LIEDANGABEN')
     choice(extra,'credits','Copyright / CCLI anzeigen',{'Nie':'never','Erste Folie':'first','Letzte Folie':'last','Jede Folie':'always'})
     pixel_size(extra,'credit_size','Größe der Angaben',8,36)
-    section(extra,'ABLAUFPRÜFUNG')
-    choice(extra,'line_warning','Hinweis bei mehr als',{'Aus':0,**{f'{i} '+('Zeile' if i==1 else 'Zeilen'):i for i in range(1,7)}})
-    hint(extra,'Der Hinweis meldet zu lange Folien, ohne Folienumbrüche oder Bildregie zu verändern.')
     for body,wheel in scroll_handlers.items():protect_scroll_tree(body,wheel)
     limits={'size':(12,120),'min_size':(12,120),'header_size':(8,60),'margin':(3,24),'line_spacing':(100,180),'credit_size':(8,36),
             'next.size':(12,90),'next.x':(0,100),'next.y':(0,100)}

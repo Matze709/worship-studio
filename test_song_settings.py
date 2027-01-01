@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 from song_settings import (song_patch, song_settings, resolve_song_style, set_scope,
-                           song_payload, without_next_slide, style_diff, multiple_song_styles, song_line_warnings,
+                           song_payload, without_next_slide, style_diff, multiple_song_styles,
                            overlay_text_color,set_section_scope,scope_patch,
                            PIXEL_SIZE_FIELDS,dialog_pixel_value,dialog_scope_patch)
 from output_layouts import next_slide_text
@@ -103,7 +103,7 @@ class SongSettingsTests(unittest.TestCase):
 
     def test_dialog_preserves_untouched_output_and_advanced_values(self):
         parent=resolve_song_style({}, {})
-        previous={'size':0,'margin':8.5,'line_warning':0,'uniform_size':True,
+        previous={'size':0,'margin':8.5,'uniform_size':True,
                   'section':'inherit','next':{'x':.5,'size':20,'background_color':'#263F4B'}}
         values=copy.deepcopy(parent);values['size']=48;values['next']['x']=.61
         result=dialog_scope_patch(previous,values,parent,{'next.x'})
@@ -247,12 +247,18 @@ class SongSettingsTests(unittest.TestCase):
         self.assertEqual(a.cfg['song_settings'],{'global':{'size':53}})
         a.preview_slide.assert_not_called()
 
-    def test_line_warning_does_not_change_folien_or_image_direction(self):
-        cfg={'song_settings':{'outputs':{'Stage':{'line_warning':1}}}}
+    def test_retired_line_warning_is_ignored_in_old_settings(self):
+        cfg={'song_settings':{'global':{'line_warning':2,'size':48},
+                              'outputs':{'Stage':{'line_warning':1}}}}
         row=copy.deepcopy(ROW);row['image_direction']={'1':'path'}
+        row['song_settings']={'global':{'line_warning':3},'outputs':{'Beamer':{'line_warning':4}}}
         before=copy.deepcopy(row)
-        warnings=song_line_warnings([row],cfg,load_outputs({}))
-        self.assertEqual(len(warnings),1);self.assertIn('Stage',warnings[0][1]);self.assertEqual(row,before)
+        self.assertEqual(song_settings(cfg['song_settings']),{'global':{'size':48}})
+        self.assertEqual(song_settings(row['song_settings']),{})
+        self.assertNotIn('line_warning',resolve_song_style(cfg,row,'Stage'))
+        self.assertEqual(payload(cfg,row),payload({'song_settings':{'global':{'size':48}}},row))
+        self.assertFalse(multiple_song_styles(cfg,row,load_outputs({})))
+        self.assertEqual(row,before)
 
     def test_native_canvas_with_alignment_header_credits_and_effects(self):
         import tkinter as tk

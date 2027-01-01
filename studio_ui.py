@@ -1119,8 +1119,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
     def preflight(self):
         w=self.dialog_window('Ablaufprüfung','Prüfe fehlende Inhalte vor dem Gottesdienst.',(740,480))
         issues=check_plan(self.rows,self.resolve_bible,self.section_key,self.output_profiles)
-        from song_settings import song_line_warnings,song_font_warnings
-        issues.extend(song_line_warnings(self.rows,self.cfg,self.output_profiles))
+        from song_settings import song_font_warnings
         issues.extend(song_font_warnings(w,self.rows,self.cfg,self.output_profiles,self.font.get(),self.size.get(),{k:v.get() for k,v in self.headers.items()}))
         h=tk.Label(w,text=f'{len(issues)} Hinweise bei {len(self.rows)} Positionen',font=('TkDefaultFont',15,'bold'),bg=PANEL,fg=INK)
         h.pack(anchor='w',padx=14,pady=12)
