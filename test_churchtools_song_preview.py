@@ -194,25 +194,28 @@ class PreviewTests(unittest.TestCase):
             self.assertGreater(len(circle.angles),1)
             pump()
             self.assertFalse(indicator.placed)
-            # A network error stops the animation; a retry starts it again.
+            # Reloads retain the existing catalog without an overlay, including errors.
             refresh=next(x for x in widgets if isinstance(x,Button) and x.kw.get('text')=='Aktualisieren')
             client.songs.side_effect=TimeoutError()
             refresh.kw['command']()
-            self.assertTrue(indicator.placed)
+            self.assertFalse(indicator.placed)
             pump()
             self.assertFalse(indicator.placed)
             warning.assert_called_once();warning.reset_mock()
             client.songs.side_effect=None
             refresh.kw['command']()
-            self.assertTrue(indicator.placed)
+            self.assertFalse(indicator.placed)
             # A still-running remote query must not cover the local library.
             source=next(x for x in widgets if x.kw.get('source_switch'))
             source.choose(1)
             self.assertFalse(indicator.placed)
             source.choose(0)
-            self.assertTrue(indicator.placed)
+            self.assertFalse(indicator.placed)
             pump()
             self.assertFalse(indicator.placed)
+            calls=client.songs.call_count
+            source.choose(1);source.choose(0);pump()
+            self.assertEqual(client.songs.call_count,calls)
             table=next(x for x in widgets if isinstance(x,Table))
             pane=next(x for x in widgets if isinstance(x,Text))
             self.assertEqual(len(table.rows),3)
@@ -237,13 +240,26 @@ class PreviewTests(unittest.TestCase):
             pump()
             self.assertEqual(a.append.call_args.args[0]['song']['sections'][0]['text'],'Text A')
             a.store.assert_not_called();self.assertTrue(w.destroyed)
-            # Closing the dialog mid-load cancels both scheduled callbacks.
+            # Reopening uses the completed session cache, not a new query.
+            calls=client.songs.call_count
             w2=Widget();a.dialog_window.return_value=w2
             App.library(a)
             indicator2=next(x for x in reversed(widgets) if x.kw.get('name')=='catalog_loading')
-            self.assertTrue(indicator2.placed)
+            table2=next(x for x in reversed(widgets) if isinstance(x,Table))
+            self.assertFalse(indicator2.placed)
+            self.assertEqual(len(table2.rows),3)
+            self.assertEqual(client.songs.call_count,calls)
+            self.assertFalse(jobs)
+            w2.destroy()
+            # A changed account must never reuse the previous list.
+            a.churchtools_token='different-token'
+            w3=Widget();a.dialog_window.return_value=w3
+            App.library(a)
+            indicator3=next(x for x in reversed(widgets) if x.kw.get('name')=='catalog_loading')
+            self.assertTrue(indicator3.placed)
             self.assertTrue(jobs)
-            indicator2.destroy();w2.destroy()
+            # Closing mid-load cancels both scheduled callbacks.
+            indicator3.destroy();w3.destroy()
             self.assertFalse(jobs)
 
     def test_native_library_selection_loads_latest_and_uses_cache(self):

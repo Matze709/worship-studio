@@ -2370,7 +2370,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ttk.Label(top,text='QUELLE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
         from workspace_style import SourceSwitch,LoadingIndicator
         sources=SourceSwitch(top,source,('ChurchTools','Lokale Lieder'),lambda:switch(),self.ui_palette);sources.pack(side='left')
-        ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='right')
+        ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(lambda:sync(force=True))).pack(side='right')
         folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
         ttk.Label(folderbar,text='Pfad:',style='DialogMuted.TLabel').pack(side='left',padx=(0,6))
         ttk.Label(folderbar,textvariable=folder,style='DialogMuted.TLabel',wraplength=430).pack(side='left',fill='x',expand=True)
@@ -2400,6 +2400,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
         preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
         data=[];catalog=[];cache={};client=None;busy=False;catalog_loading=False
+        catalog_loaded=False;catalog_identity=None
         file_options={};preview_errors={};preview_labels={};arrangement_picker=None
         requests=PreviewRequests();preview_job=None;poll_job=None
         def cancel_preview_timer():
@@ -2458,13 +2459,15 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     get_song(done,force=force);return
             schedule_preview()
         def update_catalog_indicator():
-            if catalog_loading and source.get()=='ChurchTools':
+            if catalog_loading and source.get()=='ChurchTools' and not catalog_loaded:
                 count_text.set('Lädt …')
                 info.set('ChurchTools wird abgefragt …')
                 loader.show()
             else:
                 loader.hide()
                 count_text.set(f'{len(data)} Lieder')
+                if catalog_loading and source.get()=='ChurchTools':
+                    info.set('ChurchTools wird aktualisiert …')
         def refresh(*args):
             data.clear();table.delete(*table.get_children())
             if source.get()=='ChurchTools':
@@ -2514,17 +2517,37 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                         if not requests.closed:update_catalog_indicator()
                     resume_preview()
             threading.Thread(target=worker,daemon=True).start();poll_job=w.after(80,poll)
-        def sync():
-            nonlocal client
+        def sync(force=False):
+            nonlocal client,catalog_identity,catalog_loaded
             if busy:return
             if source.get()=='ChurchTools':
                 address=getattr(self,'churchtools_url','');secret=getattr(self,'churchtools_token','')
                 if not address or not secret:address,secret=load_connection(HOME,self.cfg.get('churchtools_url',''))
                 if not address or not secret:
-                    info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
-                client=ChurchTools(address,secret)
+                    self._ct_song_catalog=None
+                    catalog.clear();catalog_loaded=False;catalog_identity=None;client=None
+                    cache.clear();file_options.clear();preview_errors.clear();preview_labels.clear()
+                    refresh();info.set('Bitte zuerst unter Einstellungen → ChurchTools verbinden.');return
+                # Session-only cache, scoped to the specific connection and
+                # credentials. Never write the song list or token to settings.
+                import hashlib
+                identity=(address.rstrip('/'),hashlib.sha256(secret.encode('utf-8')).digest())
+                if catalog_identity!=identity:
+                    catalog_identity=identity;client=ChurchTools(address,secret)
+                    cache.clear();file_options.clear();preview_errors.clear();preview_labels.clear()
+                    saved=getattr(self,'_ct_song_catalog',None)
+                    catalog_loaded=isinstance(saved,tuple) and len(saved)==2 and saved[0]==identity
+                    catalog[:]=saved[1] if catalog_loaded else []
+                    if not catalog_loaded:self._ct_song_catalog=None
+                    refresh()
+                if catalog_loaded and not force:
+                    info.set(f'{len(catalog)} ChurchTools-Lieder geladen · bei Bedarf aktualisieren.')
+                    return
                 def loaded(items):
-                    catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();preview_labels.clear();refresh()
+                    nonlocal catalog_loaded
+                    catalog[:]=items;catalog_loaded=True
+                    self._ct_song_catalog=(identity,list(catalog))
+                    cache.clear();file_options.clear();preview_errors.clear();preview_labels.clear();refresh()
                     if source.get()=='ChurchTools':info.set(f'{len(items)} ChurchTools-Lieder geladen.')
                 background(client.songs,loaded,catalog_request=True)
             else:
