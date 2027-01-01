@@ -70,16 +70,35 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     scroll_handlers={}
     def scroll_tab(name):
         frame=ttk.Frame(tabs);tabs.add(frame,text=name)
+        frame.columnconfigure(0,weight=1);frame.rowconfigure(0,weight=1)
         panel=tk.Canvas(frame,bg=app.ui_palette['panel'],highlightthickness=0,borderwidth=0,width=330)
-        bar=ttk.Scrollbar(frame,orient='vertical',command=panel.yview);bar.pack(side='right',fill='y')
-        panel.pack(side='left',fill='both',expand=True);panel.configure(yscrollcommand=bar.set)
+        bar=ttk.Scrollbar(frame,orient='vertical',command=panel.yview)
+        panel.grid(row=0,column=0,sticky='nsew');panel.configure(yscrollcommand=bar.set)
         body=ttk.Frame(panel,padding=(8,8,10,8));wi=panel.create_window(0,0,window=body,anchor='nw')
         body.columnconfigure(1,weight=1)
-        body.bind('<Configure>',lambda e:panel.configure(scrollregion=panel.bbox('all')))
-        panel.bind('<Configure>',lambda e:panel.itemconfigure(wi,width=e.width))
+        overflow=False
+        def sync_scroll(e=None):
+            nonlocal overflow
+            width,height=panel.winfo_width(),panel.winfo_height()
+            if width<=1 or height<=1:return
+            content_height=body.winfo_reqheight()
+            needed=content_height>height
+            # A matching viewport-sized scrollregion prevents blank-space
+            # scrolling when the tab's natural content is shorter than it.
+            panel.configure(scrollregion=(0,0,width,max(content_height,height)))
+            if needed!=overflow:
+                overflow=needed
+                if overflow:bar.grid(row=0,column=1,sticky='ns')
+                else:bar.grid_remove()
+            if not overflow:panel.yview_moveto(0)
+        def resize(e):
+            panel.itemconfigure(wi,width=e.width);sync_scroll()
+        body.bind('<Configure>',sync_scroll)
+        panel.bind('<Configure>',resize)
+        panel.bind('<Map>',sync_scroll)
         def wheel(e):
             step=wheel_step(e)
-            if step:panel.yview_scroll(step,'units')
+            if overflow and step:panel.yview_scroll(step,'units')
         protect_wheel(panel,wheel);scroll_handlers[body]=wheel
         return frame,body
     style_tab,sty=scroll_tab('Schrift');title_tab,titles=scroll_tab('Titel');next_tab,nxt=scroll_tab('Nächste Folie');extra_tab,extra=scroll_tab('Erweitert')

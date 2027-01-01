@@ -25,6 +25,7 @@ class SongSettingsFormTests(unittest.TestCase):
             def __init__(self,master=None,**kw):
                 self.master=master;self.kw=kw;self.callbacks={};self.children=[];self.flags=set();self.destroyed=False
                 self.kind=type(self).__name__;self.grid_options={};self.tabs=[];self.selection=None
+                self.requested_height=300;self.viewport_height=540;self.scroll_calls=[];self.scroll_position=None
                 if master is not None:master.children.append(self)
                 owner.widgets.append(self)
             def __getattr__(self,name):return lambda *args,**kwargs:None
@@ -32,11 +33,15 @@ class SongSettingsFormTests(unittest.TestCase):
             def cget(self,key):return self.kw.get(key,'')
             def bind(self,event,callback,**kw):self.callbacks[event]=callback
             def grid(self,**kw):self.grid_options=kw
+            def grid_remove(self):self.grid_options={}
             def grid_info(self):return self.grid_options
             def winfo_children(self):return self.children
             def winfo_exists(self):return not self.destroyed
             def winfo_width(self):return 960
-            def winfo_height(self):return 540
+            def winfo_height(self):return self.viewport_height
+            def winfo_reqheight(self):return self.requested_height
+            def yview_scroll(self,*args):self.scroll_calls.append(args)
+            def yview_moveto(self,value):self.scroll_position=value
             def winfo_screenwidth(self):return 1440
             def winfo_screenheight(self):return 900
             def state(self,flags=None):
@@ -112,6 +117,34 @@ class SongSettingsFormTests(unittest.TestCase):
                 self.assertEqual(control.callbacks[sequence](event),'break')
                 self.assertEqual(control.get(),old)
         self.assertEqual(self.field('Seitenrand (%)','Spinbox').callbacks['<MouseWheel>'](SimpleNamespace(delta=-120)),'break')
+
+    def test_scrollbar_only_when_tab_content_overflows_and_reset_on_resize(self):
+        self.open()
+        notebook=next(x for x in self.widgets if x.kind=='Notebook')
+        wheel=SimpleNamespace(delta=-120)
+        for frame,_ in notebook.tabs:
+            panel=next(x for x in frame.children if x.kind=='Widget')
+            bar=next(x for x in frame.children if x.kind=='Scrollbar')
+            body=panel.children[0]
+            body.requested_height=300
+            panel.callbacks['<Map>'](SimpleNamespace())
+            self.assertEqual(panel.kw['scrollregion'],(0,0,960,540))
+            self.assertFalse(bar.grid_options)
+            self.assertEqual(panel.callbacks['<MouseWheel>'](wheel),'break')
+            self.assertFalse(panel.scroll_calls)
+            panel.viewport_height=200
+            panel.callbacks['<Configure>'](SimpleNamespace(width=960,height=200))
+            self.assertTrue(bar.grid_options)
+            self.assertEqual(panel.kw['scrollregion'],(0,0,960,300))
+            panel.callbacks['<MouseWheel>'](wheel)
+            self.assertEqual(panel.scroll_calls,[(1,'units')])
+            panel.viewport_height=540
+            panel.scroll_position=.5
+            panel.callbacks['<Configure>'](SimpleNamespace(width=960,height=540))
+            self.assertFalse(bar.grid_options)
+            self.assertEqual(panel.scroll_position,0)
+            panel.callbacks['<MouseWheel>'](wheel)
+            self.assertEqual(len(panel.scroll_calls),1)
 
     def test_tabs_numeric_defaults_and_dependent_controls(self):
         self.open()
