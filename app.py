@@ -842,6 +842,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
     def bible_font_settings(self):
         from slide_layout import bible_font_sizes,validate_bible_font_sizes,BIBLE_ALIGNMENTS,bible_alignment
         from font_size_controls import protect_wheel
+        from workspace_style import OutputTabs,TEXT_ALIGNMENT_ICONS
         from tkinter import font as tkfont, colorchooser
         w=self.dialog_window('Bibel-Darstellung','Schrift und Farben für Bibelverse auf allen Ausgaben festlegen.',(1000,650))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
@@ -868,10 +869,16 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         families={name for name in tkfont.families(w) if not name.startswith('@')}
         families.add(self.font.get())
         if font_choice():families.add(font_choice())
-        for label,var,choices in (('Minimale Schriftgröße (px)',minimum,None),('Maximale Schriftgröße (px)',maximum,None),('Schriftart',family,(design_font,*sorted(families,key=str.casefold))),('Textausrichtung',align,tuple(BIBLE_ALIGNMENTS))):
+        for label,var,choices in (('Minimale Schriftgröße (px)',minimum,None),('Maximale Schriftgröße (px)',maximum,None),('Schriftart',family,(design_font,*sorted(families,key=str.casefold)))):
             ttk.Label(controls,text=label).pack(anchor='w',pady=(8,2))
             if choices is not None:protect_wheel(ttk.Combobox(controls,textvariable=var,values=choices,width=24,state='readonly')).pack(fill='x')
             else:font_size_dropdown(controls,var,12,120,width=24).pack(fill='x')
+        ttk.Label(controls,text='Textausrichtung').pack(anchor='w',pady=(8,2))
+        alignment_row=ttk.Frame(controls);alignment_row.pack(anchor='w')
+        alignment_tabs=OutputTabs(alignment_row,align,[(label,label) for label in BIBLE_ALIGNMENTS],lambda:None,self.ui_palette,
+                                  icons={label:TEXT_ALIGNMENT_ICONS[value] for label,value in BIBLE_ALIGNMENTS.items()})
+        protect_wheel(alignment_tabs).pack(side='left')
+        ttk.Label(alignment_row,textvariable=align,style='DialogMuted.TLabel').pack(side='left',padx=(8,0))
         def choose(var,default):
             color=colorchooser.askcolor(color=var.get() or default,parent=w)[1]
             if color:var.set(color)

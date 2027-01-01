@@ -404,6 +404,10 @@ def output_tab_rows(widths,available,gap=4):
     return rows
 
 
+TEXT_WEIGHT_ICONS={'Normal':'text_normal','Fett':'text_bold'}
+TEXT_ALIGNMENT_ICONS={'left':'align_left','center':'align_center','right':'align_right'}
+
+
 class OutputTabs(tk.Canvas):
     """Responsive segmented output selector with keyboard navigation."""
     def __init__(self,parent,variable,options,command,p,*,icons=None):

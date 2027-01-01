@@ -12,6 +12,22 @@ from app import App
 
 
 class CountdownLayoutTests(unittest.TestCase):
+    def test_weight_icon_buttons_preserve_boolean_and_reset(self):
+        import tkinter as tk
+        from countdown_dialog import countdown_weight_buttons
+        from workspace_style import palette
+        root=tk.Tcl();bold=tk.BooleanVar(master=root,value=True)
+        with patch('countdown_dialog.OutputTabs') as tabs:
+            control,weight=countdown_weight_buttons(root,bold,palette('light'))
+            self.assertEqual(tabs.call_args.kwargs['icons'],{'Normal':'text_normal','Fett':'text_bold'})
+            self.assertEqual(weight.get(),'Fett')
+            weight.set('Normal');tabs.call_args.args[3]()
+            self.assertFalse(bold.get())
+            bold.set(True);self.assertEqual(weight.get(),'Fett')
+            cleanup=control.bind.call_args.args[1]
+            cleanup(Mock(widget=control))
+            bold.set(False);self.assertEqual(weight.get(),'Fett')
+
     def test_defaults_roundtrip_and_time_edit(self):
         self.assertEqual(countdown_layout(),DEFAULT_COUNTDOWN_LAYOUT)
         style=countdown_layout({'size':158,'x':22,'y':76,'bold':True,'color':'#FFCC00',

@@ -5,6 +5,36 @@ import tkinter as tk
 from font_size_controls import font_size_dropdown
 from tkinter import ttk, font as tkfont
 from importer import normalize_text
+from workspace_style import OutputTabs,TEXT_WEIGHT_ICONS
+
+
+def note_weight_selection(text,styles):
+    """The selected text (or whole note) may have uniform or mixed weight."""
+    bounds=text.tag_ranges('sel')
+    a,b=(bounds[0],bounds[1]) if bounds else ('1.0','end-1c')
+    if not text.compare(a,'<',b):return 'Normal'
+    total=(text.count(a,b,'chars') or (0,))[0]
+    bold=0
+    for tag,style in styles.items():
+        if not style.get('bold'):continue
+        ranges=text.tag_ranges(tag)
+        for start,end in zip(ranges[::2],ranges[1::2]):
+            if text.compare(start,'<',a):start=a
+            if text.compare(end,'>',b):end=b
+            if text.compare(start,'<',end):bold+=(text.count(start,end,'chars') or (0,))[0]
+    return 'Normal' if not bold else 'Fett' if bold==total else 'Gemischt'
+
+
+def note_weight_buttons(parent,text,styles,p,apply):
+    """Use the same compact typography buttons for selection formatting."""
+    value=tk.StringVar(master=parent,value=note_weight_selection(text,styles))
+    def sync(*args):value.set(note_weight_selection(text,styles))
+    def choose():
+        apply(value.get()=='Fett');sync()
+    control=OutputTabs(parent,value,[(label,label) for label in TEXT_WEIGHT_ICONS],choose,p,icons=TEXT_WEIGHT_ICONS)
+    for event in ('<<Selection>>','<KeyRelease>','<ButtonRelease-1>','<FocusIn>'):
+        text.bind(event,sync,add='+')
+    return control,sync
 
 def normalize_runs(runs, text='', size=48):
     result=[]
@@ -118,7 +148,7 @@ class RichNoteTools:
                 idx=nxt
             for tag in styles:text.tag_remove(tag,a,b)
             for start,end,tag in positions:text.tag_add(tag,start,end)
-            text.focus_set()
+            text.focus_set();sync_weight()
         def apply_size(e=None):
             try:
                 n=int(size.get())
@@ -127,7 +157,9 @@ class RichNoteTools:
                 from tkinter import messagebox
                 messagebox.showerror('Schriftgröße','Bitte 12 bis 120 eingeben.',parent=w);return
             format_text('size',n)
-        for label,key in [('Fett','bold'),('Kursiv','italic'),('Unterstrichen','underline'),('Durchgestrichen','strike')]:
+        weight_control,sync_weight=note_weight_buttons(toolbar,text,styles,p,lambda value:format_text('bold',value))
+        weight_control.pack(side='left',padx=(0,5))
+        for label,key in [('Kursiv','italic'),('Unterstrichen','underline'),('Durchgestrichen','strike')]:
             ttk.Button(toolbar,text=label,command=lambda k=key:format_text(k)).pack(side='left',padx=(0,5))
         ttk.Label(toolbar,text='Größe').pack(side='left',padx=(8,4))
         combo=font_size_dropdown(toolbar,size,12,120,width=5);combo.pack(side='left')
@@ -159,7 +191,7 @@ class InlineNoteEditor(ttk.Frame):
         self.app=app;self.row=None;self.loading=False;self.styles={};self.fonts={}
         ttk.Label(self,text='TEXT DIREKT BEARBEITEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,5))
         toolbar=ttk.Frame(self);toolbar.pack(fill='x',pady=(0,5))
-        for label,key in [('Fett','bold'),('Kursiv','italic'),('Unterstr.','underline'),('Durchgestr.','strike')]:
+        for label,key in [('Kursiv','italic'),('Unterstr.','underline'),('Durchgestr.','strike')]:
             ttk.Button(toolbar,text=label,command=lambda k=key:self.format(k)).pack(side='left',padx=(0,3))
         sizes=ttk.Frame(self);sizes.pack(fill='x',pady=(0,5))
         ttk.Label(sizes,text='Schriftgröße').pack(side='left',padx=(0,5))
@@ -177,6 +209,8 @@ class InlineNoteEditor(ttk.Frame):
                           highlightbackground=p['edge'])
         scroll=ttk.Scrollbar(holder,command=self.text.yview);scroll.pack(side='right',fill='y')
         self.text.pack(side='left',fill='both',expand=True);self.text.configure(yscrollcommand=scroll.set)
+        weight_control,self.sync_weight=note_weight_buttons(toolbar,self.text,self.styles,p,lambda value:self.format('bold',value))
+        weight_control.pack(side='left',padx=(0,3),before=toolbar.winfo_children()[0])
         self.text.bind('<<Modified>>',self.modified)
         for key,style in [('b','bold'),('i','italic'),('u','underline')]:
             for modifier in ('Control','Command') if __import__('sys').platform=='darwin' else ('Control',):
@@ -228,7 +262,7 @@ class InlineNoteEditor(ttk.Frame):
                 for run in normalize_runs(row.get('rich_runs'),row.get('body',row.get('title','')),self.app.size.get()):
                     self.text.insert('end',run['text'],self.tag_for(run))
             self.text.edit_reset();self.text.edit_modified(False)
-            self.size.set(str(self.app.size.get()));self.set_dirty(False)
+            self.size.set(str(self.app.size.get()));self.set_dirty(False);self.sync_weight()
         finally:self.loading=False
 
     def select_row(self,row):
@@ -252,7 +286,7 @@ class InlineNoteEditor(ttk.Frame):
             idx=nxt
         for tag in self.styles:self.text.tag_remove(tag,a,b)
         for start,end,tag in runs:self.text.tag_add(tag,start,end)
-        self.set_dirty(True);self.text.focus_set()
+        self.set_dirty(True);self.text.focus_set();self.sync_weight()
         return 'break'
 
     def apply_size(self,event=None):
@@ -272,7 +306,7 @@ class InlineNoteEditor(ttk.Frame):
         for n in range(last,line-1,-1):
             idx=f'{n}.0'
             if not text.get(idx,idx+'+2c').startswith('• '):text.insert(idx,'• ',self.tag_for(self.style_at(idx)))
-        self.set_dirty(True);text.focus_set()
+        self.set_dirty(True);text.focus_set();self.sync_weight()
 
     def value(self):
         body=self.text.get('1.0','end-1c')

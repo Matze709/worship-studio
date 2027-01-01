@@ -8,7 +8,7 @@ from song_settings import (song_settings, resolve_song_style, set_scope,
                            PIXEL_SIZE_FIELDS,dialog_field_value,dialog_pixel_value,dialog_scope_patch)
 from slide_layout import output_preview_rects, draw_text_region
 from output_layouts import draw_clock
-from workspace_style import OutputTabs
+from workspace_style import OutputTabs, TEXT_WEIGHT_ICONS, TEXT_ALIGNMENT_ICONS
 from font_size_controls import font_size_dropdown, protect_wheel, protect_scroll_tree, wheel_step
 
 DEMO_ROW={'kind':'song','title':'Beispiellied','song':{'metadata':{'Title':'Beispiellied','Author':'Beispielautor','CCLI':'Beispiel'}}}
@@ -179,8 +179,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     pixel_size(sty,'min_size','Minimale Liedtextgröße',12,120)
     pixel_size(sty,'size','Maximale Liedtextgröße',12,120)
     color(sty,'text_color','Liedtextfarbe',design=True)
-    choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'},icons={'Normal':'text_normal','Fett':'text_bold'})
-    choice(sty,'align','Textausrichtung',{'Links':'left','Mittig':'center','Rechts':'right'},icons={'Links':'align_left','Mittig':'align_center','Rechts':'align_right'})
+    choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'},icons=TEXT_WEIGHT_ICONS)
+    align_options={'Links':'left','Mittig':'center','Rechts':'right'}
+    choice(sty,'align','Textausrichtung',align_options,icons={label:TEXT_ALIGNMENT_ICONS[value] for label,value in align_options.items()})
     section(sty,'TEXT ANPASSEN')
     check(sty,'fit','Text automatisch verkleinern, falls nötig')
     check(sty,'uniform_size','Gleiche Schriftgröße für alle Liedfolien')
