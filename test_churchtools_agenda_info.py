@@ -56,6 +56,15 @@ class AgendaInfoTests(unittest.TestCase):
             client.agenda_preview.assert_called_once_with(1)
         finally:release.set()
 
+    def test_refresh_icon_has_transparent_background_and_visible_strokes(self):
+        from workspace_style import refresh_icon_image,palette
+        for mode in ('light','dark'):
+            icon=refresh_icon_image(palette(mode)['ink'])
+            self.assertEqual(icon.size,(22,22))
+            alpha=icon.getchannel('A')
+            self.assertEqual(alpha.getpixel((0,0)),0)
+            self.assertEqual(alpha.getextrema(),(0,255))
+
     def test_event_picker_shows_metadata_in_correct_row(self):
         import time
         import tkinter as tk
@@ -94,6 +103,11 @@ class AgendaInfoTests(unittest.TestCase):
                 from tkinter import ttk
                 self.assertFalse(any(isinstance(w,(ttk.Combobox,ttk.Checkbutton)) for w in descendants(dialog)))
                 self.assertEqual(owner.cfg['churchtools_bible_version'],'Schlachter 2000')
+                refresh=next(w for w in descendants(dialog) if isinstance(w,ttk.Button) and w.cget('text')=='Aktualisieren')
+                search=next(w for w in descendants(dialog) if isinstance(w,ttk.Entry))
+                self.assertIs(refresh.master,search.master)
+                self.assertEqual(str(refresh.cget('compound')),'image')
+                self.assertTrue(refresh.cget('image'))
                 canvas=next(w for w in descendants(dialog) if isinstance(w,tk.Canvas))
                 def labels():
                     return [(canvas.itemcget(i,'text'),canvas.coords(i)[1])
@@ -113,6 +127,17 @@ class AgendaInfoTests(unittest.TestCase):
                 self.assertLess(texts['Gottesdienst'],texts[expected])
                 self.assertLess(texts[expected],texts['Gebetsabend'])
                 self.assertGreater(texts['Letzte Änderung: nicht verfügbar'],texts['Gebetsabend'])
+                self.assertLess(refresh.winfo_rooty(),canvas.winfo_rooty())
+                self.assertGreater(refresh.winfo_rootx(),search.winfo_rootx())
+                self.assertFalse(refresh.instate(['disabled']))
+                refresh.invoke()
+                deadline=time.monotonic()+3
+                while time.monotonic()<deadline:
+                    root.update()
+                    if client.events.call_count>=2 and not refresh.instate(['disabled']):break
+                    time.sleep(.02)
+                self.assertEqual(client.events.call_count,2)
+                self.assertFalse(refresh.instate(['disabled']))
                 client.download_file.assert_not_called()
         finally:root.destroy()
 

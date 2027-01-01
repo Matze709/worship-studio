@@ -99,6 +99,19 @@ def draw_playback_label(canvas,x,y,max_width,font,track,foreground):
     name=ellipsis(str(track.get('title') or 'Audiodatei'),font,max_width-width-8)
     if name:canvas.create_text(x+width+8,y,text=name,anchor='w',fill=foreground,font=font,tags=('playback-track-name',))
 
+def refresh_icon_image(color,size=22):
+    """Antialiased refresh graphic for native icon-only buttons."""
+    from PIL import Image,ImageDraw
+    scale=size*3/24
+    im=Image.new('RGBA',(size*3,size*3))
+    d=ImageDraw.Draw(im)
+    xy=lambda *points:tuple(round(v*scale) for v in points)
+    width=max(1,round(2*scale))
+    d.arc(xy(4,4,20,20),start=40,end=315,fill=color,width=width)
+    d.line([xy(20,3),xy(20,9),xy(14,9)],fill=color,width=width,joint='curve')
+    return im.resize((size,size),Image.Resampling.LANCZOS)
+
+
 # Small, resolution-independent line icons for operator controls.
 def draw_toolbar_icon(canvas,name,x,y,color,size=18):
     scale=size/24

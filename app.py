@@ -459,7 +459,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         from download_confirmation import approval_for,clean
         from presentation_import import import_presentation,choose_presentation_mode
         from churchtools_agenda_info import AgendaInfoLoader
-        from workspace_style import ellipsis
+        from workspace_style import ellipsis,refresh_icon_image
+        from PIL import ImageTk
         from tkinter import font as tkfont
         import threading, queue, copy
         from urllib.error import HTTPError
@@ -562,7 +563,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         def background(work,done,missing_agenda=False):
             nonlocal busy
             if busy:return
-            busy=True;info.set('ChurchTools wird abgefragt …')
+            busy=True;refresh_button.state(['disabled']);info.set('ChurchTools wird abgefragt …')
             q=queue.Queue()
             def worker():
                 try:q.put((True,work()))
@@ -572,7 +573,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 if not w.winfo_exists():return
                 try:ok,value=q.get_nowait()
                 except queue.Empty:w.after(100,poll);return
-                busy=False
+                busy=False;refresh_button.state(['!disabled'])
                 if ok:self.guarded(lambda:done(value))
                 elif missing_agenda and isinstance(value,HTTPError) and value.code==404:
                     info.set('Kein Ablaufplan vorhanden')
@@ -691,7 +692,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 else:start_files(([],[]))
             background(lambda:client.agenda_with_sermon(event['id'],event.get('name'),preview=True) if with_sermon else client.agenda_preview(event['id']),loaded,missing_agenda=True)
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
-        ttk.Button(actions,text='Aktualisieren',command=connect).pack(side='left')
+        # Keep a native, keyboard-operable button with a meaningful text label,
+        # while displaying only the refresh graphic next to the search.
+        refresh_photo=ImageTk.PhotoImage(refresh_icon_image(ink),master=w)
+        refresh_disabled=ImageTk.PhotoImage(refresh_icon_image(muted),master=w)
+        refresh_button=ttk.Button(bar,text='Aktualisieren',image=(refresh_photo,'disabled',refresh_disabled),
+                                  compound='image',width=0,command=connect)
+        refresh_button.photos=(refresh_photo,refresh_disabled)
+        refresh_button.pack(side='right',padx=(8,0))
         ttk.Button(actions,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(actions,text='Ablauf übernehmen',command=take,style='Accent.TButton').pack(side='right')
         listing.bind('<Double-1>',lambda event:(choose(event),take()))
