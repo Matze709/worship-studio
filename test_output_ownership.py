@@ -15,6 +15,20 @@ class OutputOwnershipTests(unittest.TestCase):
         a.live=Mock();a.live_name=Mock();a.output_clock_layout=Mock()
         return a
 
+    def test_info_explains_controls_without_changing_output_state(self):
+        from studio_ui import StudioUI
+        from output_ownership import OUTPUT_CONTROL_HELP
+        a=self.make()
+        with patch('studio_ui.mb.showinfo') as info:
+            StudioUI.output_control_info(a)
+        info.assert_called_once_with('Ausgabesteuerung',OUTPUT_CONTROL_HELP,parent=a.r)
+        self.assertIn('Übernehmen:',OUTPUT_CONTROL_HELP)
+        self.assertIn('Freigeben:',OUTPUT_CONTROL_HELP)
+        self.assertIn('Dein Ablauf bleibt',OUTPUT_CONTROL_HELP)
+        self.assertFalse(a.outputs_released)
+        a.stop_native.assert_not_called()
+        for w,_ in a.windows.values():w.withdraw.assert_not_called()
+
     def test_only_unique_non_primary_assigned_outputs_open(self):
         profiles=[{'id':k} for k in ('Beamer','Stage','Other','Duplicate','Manual','Primary','Missing')]
         assignments={'Beamer':'a','Stage':'b','Other':'c','Duplicate':'c','Primary':'d','Missing':'notconnected'}

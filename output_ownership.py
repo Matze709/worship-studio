@@ -4,6 +4,16 @@ from display_tools import list_displays
 OUTPUT_CONTROL_DEFAULTS={'startup_open':True,'startup_black':True,'topmost':True,'keep_minimized':True}
 
 
+OUTPUT_CONTROL_HELP=(
+    'Übernehmen: Worship Studio öffnet die zugeordneten Ausgabefenster '
+    'oder holt sie wieder in den Vordergrund. Beamer und Stagemonitor stehen wieder für die Präsentation bereit.\n\n'
+    'Freigeben: Die Ausgabefenster werden ausgeblendet. Dadurch kannst du auf den '
+    'Bildschirmen den Desktop oder andere Programme anzeigen.\n\n'
+    'Zum Weiterpräsentieren einfach wieder auf „Übernehmen“ klicken. '
+    'Dein Ablauf bleibt dabei erhalten.'
+)
+
+
 def output_control(cfg):
     raw=cfg.get('output_control',{})
     if not isinstance(raw,dict):raw={}

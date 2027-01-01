@@ -152,6 +152,8 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         rect(7,4,10,20);rect(14,4,17,20)
     elif name=='stop':
         rect(5,5,19,19)
+    elif name=='info':
+        oval(3,3,21,21);oval(11,7,13,9,filled=True);line(12,12,12,17)
 
 
 class Action(tk.Canvas):
@@ -184,9 +186,13 @@ class Action(tk.Canvas):
         if not self.enabled:bg=p['well'];fg=p['muted']
         elif self.variant=='primary':bg=p['active'] if self.hover else p['accent'];fg=p['white']
         elif self.variant=='danger':bg=p['danger_hover'] if self.hover else p['danger'];fg=p['red']
+        elif self.variant=='outline':bg=p['raised'] if self.hover else p['panel'];fg=p['ink']
         else:bg=p['raised'] if self.hover else p['well'];fg=p['ink']
-        rounded(self,2,2,w-2,h-2,9,fill=bg,outline=p['accent'] if self.focused else bg,width=2 if self.focused else 1)
-        if self.icon:
+        edge=p['accent'] if self.focused else p['edge'] if self.variant=='outline' else bg
+        rounded(self,2,2,w-2,h-2,9,fill=bg,outline=edge,width=2 if self.focused else 1)
+        if self.icon and not self.text:
+            draw_toolbar_icon(self,self.icon,w/2,h/2,fg)
+        elif self.icon:
             left=(w-self.f.measure(self.text)-24)/2
             draw_toolbar_icon(self,self.icon,left+9,h/2,fg)
             self.create_text(left+24,h/2,text=self.text,fill=fg,font=self.f,anchor='w')

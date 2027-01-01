@@ -636,12 +636,17 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         self.live_status_label=tk.Label(live_info,textvariable=self.live_name,bg=PANEL,fg=MUTED,anchor='w',wraplength=240,justify='left');self.live_status_label.pack(anchor='w')
         self.live_format_text=tk.StringVar(master=self.r,value='')
         tk.Label(live_info,textvariable=self.live_format_text,bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
-        output_actions=tk.Frame(live_info,bg=PANEL);output_actions.pack(fill='x',pady=(5,2))
-        tk.Label(output_actions,text='Ausgaben',bg=PANEL,fg=MUTED,font=('TkDefaultFont',9)).pack(anchor='w')
-        output_buttons=tk.Frame(output_actions,bg=PANEL);output_buttons.pack(fill='x')
-        Action(output_buttons,'Übernehmen',lambda:self.guarded(self.take_outputs),p,width=110,height=32).pack(side='left',padx=(0,4))
-        self.output_release_button=Action(output_buttons,'Freigeben',lambda:self.guarded(self.release_outputs),p,width=101,height=32)
-        self.output_release_button.pack(side='left')
+        output_actions=tk.Frame(live_info,bg=p['well'],highlightbackground=p['edge'],highlightthickness=1,padx=8,pady=6)
+        output_actions.pack(fill='x',pady=(7,2))
+        output_heading=tk.Frame(output_actions,bg=p['well']);output_heading.pack(fill='x')
+        tk.Label(output_heading,text='Ausgabesteuerung',bg=p['well'],fg=INK,font=('TkDefaultFont',10,'bold')).pack(side='left')
+        self.output_info_button=Action(output_heading,'',self.output_control_info,p,width=28,height=28,icon='info')
+        self.output_info_button.pack(side='right')
+        output_buttons=tk.Frame(output_actions,bg=p['well']);output_buttons.pack(fill='x',pady=(4,0))
+        self.output_take_button=Action(output_buttons,'Übernehmen',lambda:self.guarded(self.take_outputs),p,'primary',width=110,height=34)
+        self.output_take_button.pack(side='left',fill='x',expand=True,padx=(0,4))
+        self.output_release_button=Action(output_buttons,'Freigeben',lambda:self.guarded(self.release_outputs),p,'outline',width=101,height=34)
+        self.output_release_button.pack(side='left',fill='x',expand=True)
         self.media_controls=ttk.Frame(live_info)
         self.media_controls.columnconfigure(0,weight=1)
         media_buttons=ttk.Frame(self.media_controls);media_buttons.pack(fill='x')
@@ -710,6 +715,10 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             if tabs.tab(workspace,'state')!='hidden':tabs.hide(workspace)
         self.bible_editor_dock.sync_developer_visibility()
         if not enabled['song_ai']:self.clear_song_follow_status()
+
+    def output_control_info(self):
+        from output_ownership import OUTPUT_CONTROL_HELP
+        mb.showinfo('Ausgabesteuerung',OUTPUT_CONTROL_HELP,parent=self.r)
 
     def apply_appearance_style(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET

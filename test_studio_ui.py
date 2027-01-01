@@ -1115,6 +1115,16 @@ class StudioFeatures(unittest.TestCase):
                     self.assertEqual(int(a.live_status_label.master.grid_info()['row']),5)
                     self.assertIs(a.audio_controls.master,a.parts.master)
                     self.assertIs(a.media_controls.master,a.live_status_label.master)
+                    self.assertEqual(a.output_take_button.variant,'primary')
+                    self.assertEqual(a.output_release_button.variant,'outline')
+                    self.assertEqual(a.output_info_button.icon,'info')
+                    with patch.object(app.mb,'showinfo') as info:
+                        a.output_info_button.invoke()
+                        self.assertEqual(info.call_args.args[0],'Ausgabesteuerung')
+                    with patch.object(a,'take_outputs') as take,patch.object(a,'release_outputs') as release:
+                        a.output_take_button.invoke()
+                        a.output_release_button.invoke()
+                        take.assert_called_once();release.assert_called_once()
                     for variable,grid_row in ((a.preview_format_text,0),(a.output_summary,2),(a.live_monitor_title,3)):
                         label=next(w for w in monitor.winfo_children() if isinstance(w,tk.Label) and str(w.cget('textvariable'))==str(variable))
                         self.assertEqual(int(label.grid_info()['row']),grid_row)
