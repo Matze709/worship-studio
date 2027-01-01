@@ -250,7 +250,11 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(len(table2.rows),3)
             self.assertEqual(client.songs.call_count,calls)
             self.assertFalse(jobs)
-            w2.destroy()
+            a.append.reset_mock()
+            close=next(x for x in reversed(widgets) if isinstance(x,Button) and x.kw.get('text')=='Schließen')
+            close.kw['command']()
+            self.assertTrue(w2.destroyed)
+            a.append.assert_not_called()
             # A changed account must never reuse the previous list.
             a.churchtools_token='different-token'
             w3=Widget();a.dialog_window.return_value=w3
@@ -321,6 +325,14 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(a.append.call_args.args[0]['song']['sections'][0]['text'],'Text B')
             a.store.assert_not_called();warning.assert_not_called();confirm.assert_not_called()
             self.assertFalse(w.winfo_exists())
+            a.append.reset_mock()
+            App.library(a)
+            w=root.winfo_children()[-1];items=list(walk(w));root.update()
+            close=next(x for x in items if isinstance(x,ttk.Button) and x.cget('text')=='Schließen')
+            add=next(x for x in items if isinstance(x,ttk.Button) and x.cget('text')=='Zum Ablauf hinzufügen')
+            self.assertGreater(close.winfo_x(),add.winfo_x())
+            close.invoke()
+            self.assertFalse(w.winfo_exists());a.append.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

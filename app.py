@@ -2673,7 +2673,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         buttons=ttk.Frame(f);buttons.pack(fill='x',pady=(12,0))
         ttk.Button(buttons,text='SNG importieren',command=lambda:self.guarded(imp)).pack(side='left')
         ttk.Button(buttons,text='Liedtext neu laden',command=lambda:get_song(lambda title,parsed:selected(),force=True)).pack(side='left',padx=6)
-        if assigning:ttk.Button(buttons,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
+        ttk.Button(buttons,text='Abbrechen' if assigning else 'Schließen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(buttons,text=action,style='Accent.TButton',command=add).pack(side='right')
         ttk.Button(buttons,text='Lied bearbeiten',command=edit).pack(side='right',padx=8)
         table.bind('<<TreeviewSelect>>',selected);table.bind('<Double-Button-1>',lambda e:add())
