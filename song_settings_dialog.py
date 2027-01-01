@@ -105,11 +105,18 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     counters={}
     def slot(body):
         n=counters.get(body,0);counters[body]=n+1;return n
-    def choice(body,key,label,options,compact=False):
+    def choice(body,key,label,options,icons=None):
         n=slot(body);v=tk.StringVar(master=w);fields[key]=v;choices[key]=dict(options);labels[key]=label
         ttk.Label(body,text=label,wraplength=180).grid(row=n,column=0,sticky='w',pady=4,padx=(0,6))
-        control=ttk.Combobox(body,textvariable=v,values=list(options),state='readonly',width=12 if compact else 18)
-        control.grid(row=n,column=1,sticky='w' if compact else 'ew',pady=4);controls_by_field[key]=[control]
+        if icons:
+            controls=ttk.Frame(body);controls.grid(row=n,column=1,sticky='w',pady=4)
+            control=OutputTabs(controls,v,[(name,name) for name in options],lambda:None,app.ui_palette,icons=icons)
+            control.pack(side='left')
+            ttk.Label(controls,textvariable=v,style='DialogMuted.TLabel').pack(side='left',padx=(8,0))
+        else:
+            control=ttk.Combobox(body,textvariable=v,values=list(options),state='readonly',width=18)
+            control.grid(row=n,column=1,sticky='ew',pady=4)
+        controls_by_field[key]=[control]
     def spin(body,key,label,low,high,step=1):
         n=slot(body);v=tk.StringVar(master=w);fields[key]=v;labels[key]=label
         ttk.Label(body,text=label,wraplength=180).grid(row=n,column=0,sticky='w',pady=4,padx=(0,6))
@@ -172,8 +179,8 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     pixel_size(sty,'min_size','Minimale Liedtextgröße',12,120)
     pixel_size(sty,'size','Maximale Liedtextgröße',12,120)
     color(sty,'text_color','Liedtextfarbe',design=True)
-    choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'},compact=True)
-    choice(sty,'align','Textausrichtung',{'Links':'left','Mittig':'center','Rechts':'right'},compact=True)
+    choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'},icons={'Normal':'text_normal','Fett':'text_bold'})
+    choice(sty,'align','Textausrichtung',{'Links':'left','Mittig':'center','Rechts':'right'},icons={'Links':'align_left','Mittig':'align_center','Rechts':'align_right'})
     section(sty,'TEXT ANPASSEN')
     check(sty,'fit','Text automatisch verkleinern, falls nötig')
     check(sty,'uniform_size','Gleiche Schriftgröße für alle Liedfolien')

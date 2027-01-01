@@ -829,6 +829,21 @@ class StudioFeatures(unittest.TestCase):
             self.assertEqual(callback.call_count,2)
         finally:root.destroy()
 
+    def test_typography_icons_have_distinct_geometry(self):
+        from workspace_style import draw_toolbar_icon
+        def lines(name):
+            canvas=Mock()
+            draw_toolbar_icon(canvas,name,12,12,'#FFFFFF',24)
+            return canvas.create_line.call_args_list
+        normal,bold=lines('text_normal'),lines('text_bold')
+        self.assertEqual(len(normal),2)
+        self.assertEqual(normal[0].args,bold[0].args)
+        self.assertLess(normal[0].kwargs['width'],bold[0].kwargs['width'])
+        for name,expected in (('align_left',(3,14)),('align_center',(6.5,17.5)),('align_right',(10,21))):
+            strokes=lines(name)
+            self.assertEqual(len(strokes),4)
+            self.assertEqual((strokes[1].args[0],strokes[1].args[2]),expected)
+
     def test_workspace_tab_style_overrides_clam_selected_padding(self):
         for mode in ('light','dark'):
             a=Mock();a.appearance=mode;a.ui_palette={}

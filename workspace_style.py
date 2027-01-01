@@ -236,6 +236,15 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         rect(7,4,10,20);rect(14,4,17,20)
     elif name=='stop':
         rect(5,5,19,19)
+    elif name in ('text_normal','text_bold'):
+        # A regular or bold A, drawn with the same geometry for comparison.
+        thickness=max(1.3,(3.4 if name=='text_bold' else 1.65)*scale)
+        for points in ((4,20,12,4,20,20),(7.5,13.5,16.5,13.5)):
+            canvas.create_line(*coords(points),fill=color,width=thickness,capstyle='round',joinstyle='round')
+    elif name in ('align_left','align_center','align_right'):
+        for y,length in ((5,18),(10,11),(15,18),(20,11)):
+            start=3 if name=='align_left' else 21-length if name=='align_right' else 12-length/2
+            line(start,y,start+length,y)
     elif name=='info':
         oval(3,3,21,21)
         # A filled dot needs no outline: the extra stroke made it much
@@ -397,11 +406,12 @@ def output_tab_rows(widths,available,gap=4):
 
 class OutputTabs(tk.Canvas):
     """Responsive segmented output selector with keyboard navigation."""
-    def __init__(self,parent,variable,options,command,p):
+    def __init__(self,parent,variable,options,command,p,*,icons=None):
         super().__init__(parent,bg=p['panel'],highlightthickness=0,height=38,takefocus=True,cursor='hand2')
         self.variable=variable;self.options=tuple(options);self.command=command;self.p=p
         self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold')
-        self.widths=[max(72,self.f.measure(label)+28) for _,label in self.options]
+        self.icons=dict(icons or {})
+        self.widths=[36 if value in self.icons else max(72,self.f.measure(label)+28) for value,label in self.options]
         self.configure(width=min(440,sum(self.widths)+4*len(self.widths)+8))
         self.focused=False;self.hitboxes=[];self.last_height=38
         self.trace=variable.trace_add('write',lambda *args:self.draw())
@@ -452,7 +462,9 @@ class OutputTabs(tk.Canvas):
             for i,w in row:
                 value,label=self.options[i];active=value==selected
                 if active:rounded(self,x,y+3,x+w,y+31,7,fill=p['active'],outline='')
-                self.create_text(x+w/2,y+17,text=ellipsis(label,self.f,w-12),font=self.f,fill=p['white'] if active else p['ink'])
+                fg=p['white'] if active else p['ink']
+                if value in self.icons:draw_toolbar_icon(self,self.icons[value],x+w/2,y+17,fg,size=20)
+                else:self.create_text(x+w/2,y+17,text=ellipsis(label,self.f,w-12),font=self.f,fill=fg)
                 self.hitboxes.append((i,x,y,w,34));x+=w+4
 
 

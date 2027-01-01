@@ -81,8 +81,8 @@ class SongSettingsFormTests(unittest.TestCase):
             def get(self):return self.kw['textvariable'].get()
             def invoke(self):return self.kw['command']()
         class OutputTabs(Widget):
-            def __init__(self,parent,variable,options,command,p):
-                super().__init__(parent,textvariable=variable,values=[v for v,_ in options],command=command)
+            def __init__(self,parent,variable,options,command,p,*,icons=None):
+                super().__init__(parent,textvariable=variable,values=[v for v,_ in options],command=command,icons=icons)
             def choose(self,index):
                 self.set(self.kw['values'][index]);self.invoke()
         self.stack.enter_context(patch('song_settings_dialog.OutputTabs',OutputTabs))
@@ -163,14 +163,22 @@ class SongSettingsFormTests(unittest.TestCase):
             panel.callbacks['<MouseWheel>'](wheel)
             self.assertEqual(len(panel.scroll_calls),1)
 
-    def test_short_typography_choices_do_not_stretch(self):
+    def test_typography_icon_buttons_select_and_save_by_scope(self):
         self.open()
-        for label in ('Schriftstärke','Textausrichtung'):
-            control=self.field(label,'Combobox')
-            self.assertEqual(control.kw['width'],12)
-            self.assertEqual(control.grid_options['sticky'],'w')
-            self.assertEqual(control.kw['state'],'readonly')
+        weight=self.field('Schriftstärke','OutputTabs')
+        align=self.field('Textausrichtung','OutputTabs')
+        self.assertEqual(weight.kw['icons'],{'Normal':'text_normal','Fett':'text_bold'})
+        self.assertEqual(align.kw['icons'],{'Links':'align_left','Mittig':'align_center','Rechts':'align_right'})
+        for control in (weight,align):
+            self.assertEqual(control.master.grid_options['sticky'],'w')
+            self.assertEqual(control.callbacks['<MouseWheel>'](SimpleNamespace(delta=-120)),'break')
         self.assertEqual(self.field('Schriftart','Combobox').grid_options['sticky'],'ew')
+        weight.choose(1);align.choose(0)
+        self.switch('Ausgabe: Stage')
+        self.assertEqual((weight.get(),align.get()),('Fett','Links'))
+        align.choose(2)
+        self.button('Speichern').invoke()
+        self.app.save_song_settings.assert_called_once_with({'global':{'weight':'bold','align':'left'},'outputs':{'Stage':{'align':'right'}}},None)
 
     def test_tabs_numeric_defaults_and_dependent_controls(self):
         self.open()
@@ -192,7 +200,7 @@ class SongSettingsFormTests(unittest.TestCase):
 
     def test_output_scope_and_preview_have_separate_selectors(self):
         self.open()
-        tabs=[x for x in self.widgets if x.kind=='OutputTabs']
+        tabs=[x for x in self.widgets if x.kind=='OutputTabs' and not x.kw.get('icons')]
         self.assertEqual(len(tabs),2)
         self.assertEqual(tabs[0].get(),'Standard · alle Ausgaben')
         self.assertEqual(tabs[1].get(),'Beamer')
