@@ -1,6 +1,7 @@
 """Non-destructive editing of a countdown with immediate slide preview."""
 from temporary_storage import working_home
 from pathlib import Path
+from font_size_controls import font_size_dropdown, protect_wheel, protect_scroll_tree, wheel_step
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb, font as tkfont
 
@@ -50,12 +51,10 @@ def open_countdown_dialog(app,row=None):
     right.bind('<Configure>',lambda e:scroll.configure(scrollregion=scroll.bbox('all')))
     scroll.bind('<Configure>',lambda e:scroll.itemconfigure(window,width=e.width))
     def wheel(e):
-        delta=getattr(e,'delta',0)
-        step=-1 if delta>0 or getattr(e,'num',0)==4 else 1
-        scroll.yview_scroll(step*2,'units')
+        step=wheel_step(e)
+        if step:scroll.yview_scroll(step*2,'units')
     # Bind only widgets within the scrolling pane (not the whole application).
-    right.bind('<MouseWheel>',wheel);scroll.bind('<MouseWheel>',wheel)
-    right.bind('<Button-4>',wheel);right.bind('<Button-5>',wheel)
+    protect_wheel(scroll,wheel)
 
     values={key:(tk.BooleanVar(master=w,value=value) if isinstance(value,bool) else
                  tk.StringVar(master=w,value=str(value))) for key,value in initial.items()}
@@ -139,7 +138,8 @@ def open_countdown_dialog(app,row=None):
         line=ttk.Frame(parent);line.pack(fill='x',pady=3)
         ttk.Label(line,text=label).pack(side='left')
         lo,hi=NUMERIC_FIELDS[key]
-        ttk.Spinbox(line,from_=lo,to=hi,increment=1 if key!='size' else 2,textvariable=values[key],width=7).pack(side='right')
+        control=font_size_dropdown(line,values[key],lo,hi,width=7) if key=='size' else ttk.Spinbox(line,from_=lo,to=hi,increment=1,textvariable=values[key],width=7)
+        control.pack(side='right')
     numeric(images,'Abdunklung (%)','dim')
 
     def color_control(parent,label,key):
@@ -176,12 +176,7 @@ def open_countdown_dialog(app,row=None):
         values['x'].set(str(round(max(0,min(100,100*(e.x-x)/pw)))))
         values['y'].set(str(round(max(0,min(100,100*(e.y-y)/ph)))))
     preview.bind('<Button-1>',drag);preview.bind('<B1-Motion>',drag)
-    def bind_scrolling(widget):
-        for child in widget.winfo_children():
-            if not isinstance(child,(ttk.Spinbox,ttk.Combobox)):
-                for sequence in ('<MouseWheel>','<Button-4>','<Button-5>'):child.bind(sequence,wheel,add='+')
-            bind_scrolling(child)
-    bind_scrolling(right)
+    protect_scroll_tree(right,wheel)
     for var in (mode,duration,target,fit,font_choice,*values.values()):var.trace_add('write',schedule)
 
     def save():

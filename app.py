@@ -8,6 +8,7 @@ if __name__ == '__main__':
     multiprocessing.freeze_support()
 
 import tkinter as tk
+from font_size_controls import font_size_dropdown
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, time, xml.etree.ElementTree as ET
 from pathlib import Path
@@ -856,7 +857,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             sample.text_slide('Bibeltext · Beispiel','Ein kurzer Beispielvers.',bg.get() or self.bg.get(),fg.get() or self.fg.get(),family.get() or self.font.get(),values['max'],'bible_reference',{'bible_font_sizes':values})
         for label,var,choices in (('Minimale Schriftgröße (px)',minimum,BIBLE_FONT_SIZES),('Maximale Schriftgröße (px)',maximum,BIBLE_FONT_SIZES),('Schriftart (leer = Design)',family,('',*sorted(set(tkfont.families(w)),key=str.casefold)))):
             ttk.Label(controls,text=label).pack(anchor='w',pady=(8,2))
-            ttk.Combobox(controls,textvariable=var,values=choices,width=24).pack(fill='x')
+            if var is family:ttk.Combobox(controls,textvariable=var,values=choices,width=24).pack(fill='x')
+            else:font_size_dropdown(controls,var,12,120,width=24).pack(fill='x')
         def choose(var,default):
             color=colorchooser.askcolor(color=var.get() or default,parent=w)[1]
             if color:var.set(color)
@@ -2212,7 +2214,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         fonts.pack(side='right',fill='x',expand=True)
         line=ttk.Frame(f);line.pack(fill='x',pady=5)
         ttk.Label(line,text='Maximale Schriftgröße').pack(side='left')
-        ttk.Spinbox(line,textvariable=size,from_=18,to=90,width=20).pack(side='right')
+        font_size_dropdown(line,size,18,90,width=20).pack(side='right')
         ttk.Label(f,text='Die Liste enthält die auf diesem Computer verfügbaren Schriftarten. Die Vorschau aktualisiert sich sofort.',style='DialogMuted.TLabel',wraplength=520).pack(anchor='w',pady=(8,0))
         def apply():
             n=int(size.get())

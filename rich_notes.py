@@ -2,6 +2,7 @@
 import copy
 import re
 import tkinter as tk
+from font_size_controls import font_size_dropdown
 from tkinter import ttk, font as tkfont
 from importer import normalize_text
 
@@ -129,7 +130,7 @@ class RichNoteTools:
         for label,key in [('Fett','bold'),('Kursiv','italic'),('Unterstrichen','underline'),('Durchgestrichen','strike')]:
             ttk.Button(toolbar,text=label,command=lambda k=key:format_text(k)).pack(side='left',padx=(0,5))
         ttk.Label(toolbar,text='Größe').pack(side='left',padx=(8,4))
-        combo=ttk.Combobox(toolbar,textvariable=size,values=[18,24,32,40,48,56,64,80,96,120],width=5);combo.pack(side='left')
+        combo=font_size_dropdown(toolbar,size,12,120,width=5);combo.pack(side='left')
         combo.bind('<<ComboboxSelected>>',apply_size);combo.bind('<Return>',apply_size)
         ttk.Button(toolbar,text='Anwenden',command=apply_size).pack(side='left',padx=5)
         ttk.Label(f,text='Text markieren, um nur die Auswahl zu formatieren. Ohne Markierung gilt die Formatierung für den gesamten Text.',style='DialogMuted.TLabel',wraplength=700).pack(anchor='w',pady=8)
@@ -163,7 +164,7 @@ class InlineNoteEditor(ttk.Frame):
         sizes=ttk.Frame(self);sizes.pack(fill='x',pady=(0,5))
         ttk.Label(sizes,text='Schriftgröße').pack(side='left',padx=(0,5))
         self.size=tk.StringVar(master=self,value=str(app.size.get()))
-        box=ttk.Combobox(sizes,textvariable=self.size,values=(18,24,32,40,48,56,64,80,96,120),width=5)
+        box=font_size_dropdown(sizes,self.size,12,120,width=5)
         box.pack(side='left')
         box.bind('<<ComboboxSelected>>',self.apply_size);box.bind('<Return>',self.apply_size)
         ttk.Button(sizes,text='Anwenden',command=self.apply_size).pack(side='left',padx=3)

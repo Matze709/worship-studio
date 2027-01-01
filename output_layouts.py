@@ -2,6 +2,7 @@
 import math
 import re
 from datetime import datetime
+from font_size_controls import font_size_dropdown
 
 DEFAULT_CLOCK={'enabled':False,'x':0.87,'y':0.08,'size':42,'color':'#FFFFFF','background':False,'auto_open':False,'background_version':1}
 def clock_layout(raw=None):
@@ -138,7 +139,7 @@ def open_next_slide_dialog(app,parent=None):
     canvas=tk.Canvas(left,width=490,height=300,bg='#111820',highlightthickness=0)
     canvas.pack(fill='both',expand=True,pady=(8,0))
     enabled=tk.BooleanVar(master=w);background=tk.BooleanVar(master=w)
-    xpos=tk.DoubleVar(master=w);ypos=tk.DoubleVar(master=w);size=tk.DoubleVar(master=w)
+    xpos=tk.DoubleVar(master=w);ypos=tk.DoubleVar(master=w);size=tk.StringVar(master=w)
     color=tk.StringVar(master=w);bgcolor=tk.StringVar(master=w)
     loading=[True]
     def values():
@@ -162,7 +163,7 @@ def open_next_slide_dialog(app,parent=None):
         xpos.set(v['x']*100);ypos.set(v['y']*100)
         loading[0]=False;paint()
     ttk.Checkbutton(right,text='Vorschau der nächsten Folie anzeigen',variable=enabled,command=paint).pack(anchor='w',pady=4)
-    for label,var,lo,hi in [('Horizontal',xpos,0,100),('Vertikal',ypos,0,100),('Schriftgröße',size,12,90)]:
+    for label,var,lo,hi in [('Horizontal',xpos,0,100),('Vertikal',ypos,0,100)]:
         row=ttk.Frame(right);row.pack(fill='x',pady=(8,0))
         ttk.Label(row,text=label).pack(side='left')
         value=tk.StringVar(master=w)
@@ -171,6 +172,10 @@ def open_next_slide_dialog(app,parent=None):
         var.trace_add('write',update_label);update_label()
         ttk.Label(row,textvariable=value).pack(side='right')
         ttk.Scale(right,from_=lo,to=hi,variable=var,command=lambda _v:paint()).pack(fill='x')
+    row=ttk.Frame(right);row.pack(fill='x',pady=(8,0))
+    ttk.Label(row,text='Schriftgröße (px)').pack(side='left')
+    font_size_dropdown(row,size,12,90,width=7).pack(side='right')
+    size.trace_add('write',lambda *_:paint())
     def pick(var,title):
         _,chosen=colorchooser.askcolor(color=var.get(),parent=w,title=title)
         if chosen:var.set(chosen);paint()
@@ -225,7 +230,7 @@ def open_clock_layout_dialog(app):
     ttk.Checkbutton(right,text='Uhrzeit immer anzeigen',variable=enabled,command=lambda:change()).pack(anchor='w',pady=4)
     row=ttk.Frame(right);row.pack(fill='x',pady=(12,0))
     ttk.Label(row,text='Schriftgröße (px)').pack(side='left',padx=(0,8))
-    size_choice=ttk.Combobox(row,textvariable=size,values=CLOCK_FONT_SIZES,state='normal',width=7)
+    size_choice=font_size_dropdown(row,size,12,180,width=7)
     size_choice.pack(side='right')
     ttk.Label(right,textvariable=error,foreground='#B02D45',wraplength=230,justify='left').pack(anchor='w')
     def pick_color():
@@ -262,7 +267,6 @@ def open_clock_layout_dialog(app):
         loading[0]=True
         current[0]=identifier;v=drafts[identifier]
         for var,k in ((enabled,'enabled'),(size,'size'),(color,'color')):var.set(v[k])
-        size_choice.configure(values=clock_size_options(v['size']))
         position[0]=(v['x'],v['y'])
         drag_offset[0]=None
         canvas.configure(cursor='')

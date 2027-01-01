@@ -282,7 +282,7 @@ class ClockLayoutFormTests(unittest.TestCase):
         from types import SimpleNamespace
         self.canvas.callbacks[event](SimpleNamespace(x=x,y=y))
 
-    def test_removed_controls_and_editable_sizes_saved_per_output(self):
+    def test_removed_controls_and_dropdown_sizes_saved_per_output(self):
         texts=[w.kw.get('text','') for w in self.widgets]
         self.assertNotIn('Sekunden anzeigen',texts)
         self.assertNotIn('Schwarzen Hintergrund anzeigen',texts)
@@ -293,7 +293,8 @@ class ClockLayoutFormTests(unittest.TestCase):
         self.assertNotIn('Horizontal',texts)
         self.assertNotIn('Vertikal',texts)
         self.assertFalse(any(w.kind=='Scale' for w in self.widgets))
-        self.assertEqual(self.size.kw['state'],'normal')
+        self.assertEqual(self.size.kw['state'],'readonly')
+        self.assertEqual(self.size.kw['values'],tuple(range(12,181)))
         self.assertEqual(int(self.size.get()),31)
         self.size.set('48')
         self.switch('Stage')

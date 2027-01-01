@@ -1,6 +1,7 @@
 """Editors for reusable announcement templates."""
 import copy
 import tkinter as tk
+from font_size_controls import font_size_dropdown
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb
 from slide_layout import slide_rect
 from weekly_template import DAYS, UPCOMING, RHYTHMS, weekly_entry, weekly_sort, sample_weekly_entries, WEEKLY_FONT_SIZES
@@ -36,7 +37,7 @@ class TemplateDialogs:
         body=ttk.Frame(w,padding=12);body.pack(fill='both',expand=True)
         footer=ttk.Frame(body);footer.pack(side='bottom',fill='x',pady=(8,0))
         panes=ttk.Panedwindow(body,orient='horizontal');panes.pack(fill='both',expand=True)
-        left=ttk.Notebook(panes);right=ttk.Frame(panes,padding=(10,0,0,0))
+        left=ttk.Notebook(panes,style='Workspace.TNotebook');right=ttk.Frame(panes,padding=(10,0,0,0))
         panes.add(left,weight=3);panes.add(right,weight=2)
         content=ttk.Frame(left,padding=9);style=ttk.Frame(left,padding=9)
         left.add(content,text='Inhalte');left.add(style,text='Gestaltung')
@@ -223,7 +224,7 @@ class TemplateDialogs:
                               ('appointment','Termine / Uhrzeiten'),('rhythm','Rhythmus-Hinweis'),('upcoming','Weitere Termine – Titel')):
                 line=ttk.Frame(fonts);line.pack(fill='x',pady=4)
                 ttk.Label(line,text=label).pack(side='left',expand=True,anchor='w')
-                ttk.Combobox(line,textvariable=font_vars[key],values=list(range(8,49)),state='readonly',width=6).pack(side='left')
+                font_size_dropdown(line,font_vars[key],8,48,width=6).pack(side='left')
                 ttk.Label(line,text='px').pack(side='left',padx=(4,0))
             ttk.Label(fonts,text='Größen bezogen auf 960 × 540. Bei Platzmangel wird der Text automatisch verkleinert.',
                       wraplength=310).pack(anchor='w',pady=10)

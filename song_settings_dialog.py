@@ -9,6 +9,7 @@ from song_settings import (song_settings, resolve_song_style, set_scope,
 from slide_layout import output_preview_rects, draw_text_region
 from output_layouts import draw_clock
 from workspace_style import OutputTabs
+from font_size_controls import font_size_dropdown, protect_wheel, protect_scroll_tree, wheel_step
 
 DEMO_ROW={'kind':'song','title':'Beispiellied','song':{'metadata':{'Title':'Beispiellied','Author':'Beispielautor','CCLI':'Beispiel'}}}
 DEMO_SLIDES=[('Vers 1','Erste Beispielzeile\nZweite Beispielzeile'),('Refrain','Nächste Textzeile\nNoch eine Beispielzeile'),('Vers 2','Letzte Beispielzeile')]
@@ -65,7 +66,8 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     ttk.Label(navigation,text=('Beispielinhalt' if sample_row is DEMO_ROW else 'Liedinhalt')+' · keine Live-Ausgabe',style='DialogMuted.TLabel').pack(side='right')
     ttk.Label(left,text='Die laufende Live-Ausgabe bleibt unverändert.',style='DialogMuted.TLabel',wraplength=450,justify='left').pack(anchor='w',pady=(10,0))
 
-    tabs=ttk.Notebook(right);tabs.pack(fill='both',expand=True)
+    tabs=ttk.Notebook(right,style='Workspace.TNotebook');tabs.pack(fill='both',expand=True)
+    scroll_handlers={}
     def scroll_tab(name):
         frame=ttk.Frame(tabs);tabs.add(frame,text=name)
         panel=tk.Canvas(frame,bg=app.ui_palette['panel'],highlightthickness=0,borderwidth=0,width=330)
@@ -76,8 +78,9 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         body.bind('<Configure>',lambda e:panel.configure(scrollregion=panel.bbox('all')))
         panel.bind('<Configure>',lambda e:panel.itemconfigure(wi,width=e.width))
         def wheel(e):
-            if e.delta:panel.yview_scroll(-max(1,abs(e.delta)//120)*(1 if e.delta>0 else -1),'units');return 'break'
-        panel.bind('<MouseWheel>',wheel);body.bind('<MouseWheel>',wheel)
+            step=wheel_step(e)
+            if step:panel.yview_scroll(step,'units')
+        protect_wheel(panel,wheel);scroll_handlers[body]=wheel
         return frame,body
     style_tab,sty=scroll_tab('Schrift');title_tab,titles=scroll_tab('Titel');next_tab,nxt=scroll_tab('Nächste Folie');extra_tab,extra=scroll_tab('Erweitert')
     counters={}
@@ -97,7 +100,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
         n=slot(body);v=tk.StringVar(master=w);fields[key]=v;labels[key]=label
         ttk.Label(body,text=label,wraplength=150).grid(row=n,column=0,sticky='nw',pady=(6,0),padx=(0,8))
         controls=ttk.Frame(body);controls.grid(row=n,column=1,sticky='ew',pady=(4,6));controls.columnconfigure(0,weight=1)
-        control=ttk.Spinbox(controls,textvariable=v,from_=low,to=high,increment=1,width=6)
+        control=font_size_dropdown(controls,v,low,high,width=6)
         control.grid(row=0,column=0,sticky='ew')
         ttk.Label(controls,text='px',style='DialogMuted.TLabel').grid(row=0,column=1,padx=(5,8))
         reset_button=ttk.Button(controls,text='Standard',command=lambda:reset_size(key))
@@ -201,6 +204,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     section(extra,'ABLAUFPRÜFUNG')
     choice(extra,'line_warning','Hinweis bei mehr als',{'Aus':0,**{f'{i} '+('Zeile' if i==1 else 'Zeilen'):i for i in range(1,7)}})
     hint(extra,'Der Hinweis meldet zu lange Folien, ohne Folienumbrüche oder Bildregie zu verändern.')
+    for body,wheel in scroll_handlers.items():protect_scroll_tree(body,wheel)
     limits={'size':(12,120),'min_size':(12,120),'header_size':(8,60),'margin':(3,24),'line_spacing':(100,180),'credit_size':(8,36),
             'next.size':(12,90),'next.x':(0,100),'next.y':(0,100)}
     def read_fields():

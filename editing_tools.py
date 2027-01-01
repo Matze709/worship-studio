@@ -3,6 +3,7 @@ import copy
 import re
 import sys
 import tkinter as tk
+from font_size_controls import font_size_dropdown
 from combination_tools import VISUAL, TEXT
 from tkinter import ttk, colorchooser, messagebox as mb
 from pathlib import Path
@@ -801,7 +802,7 @@ class EditingTools:
         ttk.Checkbutton(f,text='Auch als Folie auf den gewählten Bildschirmen anzeigen',variable=project).pack(anchor='w',pady=7)
         line=ttk.Frame(f);line.pack(fill='x')
         ttk.Label(line,text='Schriftgröße der Projektionsfolie').pack(side='left')
-        ttk.Spinbox(line,from_=18,to=120,textvariable=size,width=6).pack(side='right')
+        font_size_dropdown(line,size,18,120,width=6).pack(side='right')
         def save():
             try:
                 t=title.get().strip();n=size.get()

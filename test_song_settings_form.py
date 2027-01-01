@@ -95,15 +95,28 @@ class SongSettingsFormTests(unittest.TestCase):
         return next(x for x in self.widgets if x.kind=='Button' and x.kw.get('text')==text)
 
     def size(self,label):
-        return self.field(label,'Spinbox')
+        return self.field(label,'Combobox')
 
     def switch(self,name):
         scope=next(x for x in self.widgets if x.kind=='OutputTabs' and name in x.kw.get('values',[]))
         scope.choose(scope.kw['values'].index(name))
 
+    def test_font_sizes_and_other_controls_scroll_form_without_editing(self):
+        self.open()
+        for label,lo,hi in [('Minimale Liedtextgröße',12,120),('Maximale Liedtextgröße',12,120),('Titel-/Überschriftgröße',8,60),('Schriftgröße',12,90),('Größe der Angaben',8,36)]:
+            control=self.size(label)
+            self.assertEqual(control.kw['state'],'readonly')
+            self.assertEqual(control.kw['values'],tuple(range(lo,hi+1)))
+            old=control.get()
+            for sequence,event in [('<MouseWheel>',SimpleNamespace(delta=120)),('<Button-4>',SimpleNamespace(num=4)),('<Button-5>',SimpleNamespace(num=5))]:
+                self.assertEqual(control.callbacks[sequence](event),'break')
+                self.assertEqual(control.get(),old)
+        self.assertEqual(self.field('Seitenrand (%)','Spinbox').callbacks['<MouseWheel>'](SimpleNamespace(delta=-120)),'break')
+
     def test_tabs_numeric_defaults_and_dependent_controls(self):
         self.open()
         notebook=next(x for x in self.widgets if x.kind=='Notebook')
+        self.assertEqual(notebook.kw['style'],'Workspace.TNotebook')
         self.assertEqual([x[1]['text'] for x in notebook.tabs],['Schrift','Titel','Nächste Folie','Erweitert'])
         self.assertEqual([self.size(label).get() for label in ('Minimale Liedtextgröße','Maximale Liedtextgröße','Titel-/Überschriftgröße','Schriftgröße','Größe der Angaben')],[24,48,16,20,14])
         self.assertEqual(sum(x.kind=='Label' and x.kw.get('text')=='Vorschautextfarbe' for x in self.widgets),1)
