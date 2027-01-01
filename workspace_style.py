@@ -224,7 +224,11 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
     elif name=='stop':
         rect(5,5,19,19)
     elif name=='info':
-        oval(3,3,21,21);oval(11,7,13,9,filled=True);line(12,12,12,17)
+        oval(3,3,21,21)
+        # A filled dot needs no outline: the extra stroke made it much
+        # heavier than the stem, especially on high-density displays.
+        canvas.create_oval(*coords((10.8,6.8,13.2,9.2)),fill=color,outline='',width=0)
+        line(12,12,12,17)
 
 
 class Action(tk.Canvas):

@@ -6,6 +6,18 @@ from native_powerpoint_ui import NativePowerPointUI
 
 
 class OutputOwnershipTests(unittest.TestCase):
+    def test_info_icon_has_a_small_unoutlined_dot(self):
+        from workspace_style import draw_toolbar_icon,palette
+        for mode in ('light','dark'):
+            canvas=Mock();color=palette(mode)['ink']
+            draw_toolbar_icon(canvas,'info',14,14,color)
+            circle,dot=canvas.create_oval.call_args_list
+            self.assertEqual(circle.kwargs['outline'],color)
+            self.assertEqual(dot.kwargs,dict(fill=color,outline='',width=0))
+            self.assertAlmostEqual(dot.args[2]-dot.args[0],1.8)
+            self.assertAlmostEqual(dot.args[3]-dot.args[1],1.8)
+            self.assertLessEqual(dot.args[2]-dot.args[0],canvas.create_line.call_args.kwargs['width']*1.4)
+
     def make(self):
         a=OutputOwnership();a.cfg={};a.r=Mock();a.r.state.return_value='normal'
         a.windows={n:(Mock(),Mock()) for n in ('Beamer','Stage')}
