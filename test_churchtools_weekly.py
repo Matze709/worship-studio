@@ -160,6 +160,7 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             choose(SimpleNamespace(widget=category))
             self.assertTrue(any(item.options.get('text')=='Tastenkürzel' for item in widgets))
             self.assertTrue(any(call.args[1]=='keyboard' and call.kwargs.get('size')==30 for call in icon.call_args_list))
+            self.assertTrue(any(call.args[1]=='screen_layout' and call.kwargs.get('size')==30 for call in icon.call_args_list))
             card=next(item for item in widgets if item.options.get('text')=='Folienschaltung')
             open_switch=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
             open_switch(SimpleNamespace(widget=card))

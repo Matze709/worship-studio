@@ -388,7 +388,7 @@ class DisplayTools:
                 ('folder','Temporäre Dateien','Aufbewahrungsdauer für automatische Sicherungen und Medien festlegen.',lambda:open_retention(self,w))]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
-                ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
+                ('screen_layout','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
                 ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
                 ('▣','Folienschaltung','Ein-Klick- oder Doppelklick-Liveschaltung festlegen.',lambda:self.slide_switch_settings(w)),
                 ('keyboard','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
@@ -449,9 +449,9 @@ class DisplayTools:
                     count+=1
                     card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
                     card.pack(fill='x',pady=(0,10))
-                    if symbol in ('calendar','book','keyboard','palette','folder'):
+                    if symbol in ('calendar','book','keyboard','palette','folder','screen_layout'):
                         icon=tk.Canvas(card,bg=surface,highlightthickness=0,width=44,height=32)
-                        draw_toolbar_icon(icon,symbol,22,16,ink,size=30 if symbol=='keyboard' else 24)
+                        draw_toolbar_icon(icon,symbol,22,16,ink,size=30 if symbol in ('keyboard','screen_layout') else 24)
                     else:
                         icon=tk.Label(card,text=symbol,bg=surface,fg=ink,font=('TkDefaultFont',20,'bold'),width=3)
                     icon.pack(side='left',padx=(0,10))

@@ -192,6 +192,11 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         line(12,5,8,3,3,3,3,19,8,19,12,21,16,19,21,19,21,3,16,3,12,5,12,21)
     elif name=='folder':
         line(3,5,9,5,12,8,21,8,21,20,3,20,3,5)
+    elif name=='screen_layout':
+        # A display with a clock overlay in its upper-right corner.
+        rect(2,3,22,17)
+        line(12,17,12,21);line(7,21,17,21)
+        oval(12,5,19,12);line(15.5,6.6,15.5,8.5,17.2,8.5)
     elif name=='palette':
         # Paint palette outline with a thumb notch and three paint wells.
         canvas.create_line(*coords((12,3,18,3,21,8,21,12,18,15,14,15,13,17,15,20,11,22,5,19,2,14,3,8,7,4,12,3)),
