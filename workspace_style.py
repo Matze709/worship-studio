@@ -190,6 +190,14 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         oval(3,16,9,21);oval(15,14,21,19)
     elif name=='book':
         line(12,5,8,3,3,3,3,19,8,19,12,21,16,19,21,19,21,3,16,3,12,5,12,21)
+    elif name=='folder':
+        line(3,5,9,5,12,8,21,8,21,20,3,20,3,5)
+    elif name=='palette':
+        # Paint palette outline with a thumb notch and three paint wells.
+        canvas.create_line(*coords((12,3,18,3,21,8,21,12,18,15,14,15,13,17,15,20,11,22,5,19,2,14,3,8,7,4,12,3)),
+                           fill=color,width=width,smooth=True,capstyle='round',joinstyle='round')
+        for cx,cy in ((7,10),(12,7),(17,9)):
+            canvas.create_oval(*coords((cx-1.6,cy-1.6,cx+1.6,cy+1.6)),fill=color,outline='',width=0)
     elif name=='keyboard':
         rect(2,5,22,19)
         for cy in (9,12):

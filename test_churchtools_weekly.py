@@ -128,6 +128,10 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
              patch('developer_features.developer_settings_dialog') as developer, \
              patch('workspace_style.draw_toolbar_icon',wraps=draw_toolbar_icon) as icon:
             DisplayTools.software_settings(a)
+            self.assertEqual([call.args[1] for call in icon.call_args_list],['palette','folder'])
+            for call in icon.call_args_list:
+                self.assertEqual(call.kwargs['size'],24)
+                call.args[0].create_line.assert_called()
             category=next(item for item in widgets if item.options.get('text')=='Verbindungen')
             choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
             choose(SimpleNamespace(widget=category))

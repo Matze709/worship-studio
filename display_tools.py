@@ -384,8 +384,8 @@ class DisplayTools:
         groups=[
             ('Allgemein',[
                 ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance),
-                ('▦','Ablaufplan-Farben','Farben der Ablaufpositionen für helle und dunkle Ansicht anpassen.',lambda:open_plan_color_dialog(self,w)),
-                ('▤','Temporäre Dateien','Aufbewahrungsdauer für automatische Sicherungen und Medien festlegen.',lambda:open_retention(self,w))]),
+                ('palette','Ablaufplan-Farben','Farben der Ablaufpositionen für helle und dunkle Ansicht anpassen.',lambda:open_plan_color_dialog(self,w)),
+                ('folder','Temporäre Dateien','Aufbewahrungsdauer für automatische Sicherungen und Medien festlegen.',lambda:open_retention(self,w))]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('◷','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
@@ -449,7 +449,7 @@ class DisplayTools:
                     count+=1
                     card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
                     card.pack(fill='x',pady=(0,10))
-                    if symbol in ('calendar','book','keyboard'):
+                    if symbol in ('calendar','book','keyboard','palette','folder'):
                         icon=tk.Canvas(card,bg=surface,highlightthickness=0,width=44,height=32)
                         draw_toolbar_icon(icon,symbol,22,16,ink,size=30 if symbol=='keyboard' else 24)
                     else:
