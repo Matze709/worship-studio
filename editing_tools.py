@@ -841,7 +841,7 @@ class EditingTools:
             for k in colors:paint(k)
         def save():
             self.cfg['section_colors']=dict(colors);self.prefs();self.parts.schedule();w.destroy()
-        bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(12,0))
+        bottom=ttk.Frame(f);bottom.pack(fill='x',pady=(26,0))
         ttk.Button(bottom,text='Standardfarben',command=reset).pack(side='left')
         ttk.Button(bottom,text='Abbrechen',command=w.destroy).pack(side='right',padx=(8,0))
         ttk.Button(bottom,text='Speichern',command=save,style='Accent.TButton').pack(side='right')
