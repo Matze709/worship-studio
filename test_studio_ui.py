@@ -35,6 +35,11 @@ class StudioFeatures(unittest.TestCase):
             combo=next(x for x in widgets if 'Benutzerdefiniert' in x.options.get('values',[]))
             theme=combo.options['textvariable']
             self.assertNotIn('Eigenes',combo.options['values'])
+            fonts=next(x for x in widgets if x.options.get('values')==['Arial'])
+            size=next(x for x in widgets if x.options.get('values')==tuple(range(18,91)))
+            for control in (combo,fonts,size):
+                self.assertEqual(control.options['width'],20)
+                control.pack.assert_called_once_with(side='right')
             buttons=[x for x in widgets if x.options.get('text')=='Farbe wählen']
             labels=[x for x in widgets if x.options.get('text') in ('Hintergrund','Textfarbe')]
             swatches=[x for x in widgets if x.options.get('width')==12]
