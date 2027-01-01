@@ -443,7 +443,9 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(brand,text='Dein Gottesdienst. Ein Arbeitsbereich.',bg=BG,fg=MUTED,font=('TkDefaultFont',10)).pack(anchor='w')
         self.update_logo()
         tk.Label(header,text='0.17.51  ·  Vorschauversion',bg=BG,fg=MUTED,font=('TkDefaultFont',9)).pack(side='right',padx=(12,0))
-        self.appearance_button=Action(header,'Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht',self.switch_appearance,p)
+        self.appearance_selection=tk.StringVar(master=self.r,value='Dunkel' if self.appearance=='dark' else 'Hell')
+        self.appearance_button=SourceSwitch(header,self.appearance_selection,('Hell','Dunkel'),self.switch_appearance,p)
+        self.appearance_button.configure(bg=header.cget('bg'))
         self.appearance_button.pack(side='right',padx=4)
         Action(header,'Speichern',self.save,p).pack(side='right',padx=4)
         self.open_button=ttk.Menubutton(header,text='Ablauf öffnen',style='Accent.TMenubutton')
@@ -892,8 +894,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
             if isinstance(widget,AudioMeter):widget.redraw_palette()
             for child in widget.winfo_children():recolor(child)
         for child in self.r.winfo_children():recolor(child)
-        self.appearance_button.text='Dunkle Ansicht' if self.appearance=='light' else 'Helle Ansicht'
-        self.appearance_button.configure(width=self.appearance_button.f.measure(self.appearance_button.text)+30)
+        self.appearance_selection.set('Dunkel' if self.appearance=='dark' else 'Hell')
         self.appearance_button.draw()
         try:self.update_header_logo()
         except (OSError,tk.TclError):pass # Branding must not prevent saving the appearance.

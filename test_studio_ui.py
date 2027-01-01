@@ -10,6 +10,20 @@ from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
 
 class StudioFeatures(unittest.TestCase):
+    def test_appearance_switch_syncs_selection_and_saves_without_live_changes(self):
+        from studio_ui import StudioUI
+        a=Mock(appearance='light',cfg={},ui_palette=palette('light'))
+        a.r.winfo_children.return_value=[]
+        a.apply_appearance_style.side_effect=lambda:a.ui_palette.update(palette(a.appearance))
+        for expected,label in (('dark','Dunkel'),('light','Hell')):
+            StudioUI.switch_appearance(a)
+            self.assertEqual(a.cfg['appearance'],expected)
+            self.assertEqual(a.appearance,expected)
+            a.appearance_selection.set.assert_called_with(label)
+            self.assertEqual(a.ui_palette['bg'],palette(expected)['bg'])
+        self.assertEqual(a.prefs.call_count,2)
+        a.go.assert_not_called();a.black.assert_not_called()
+
     def test_presentation_design_custom_colors_only_and_legacy_theme(self):
         widgets=[]
         class Var:
@@ -1250,8 +1264,11 @@ class StudioFeatures(unittest.TestCase):
                     settings=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and w.title()=='Einstellungen')
                     def setting_label(text):
                         return next(w for w in descendants(settings) if isinstance(w,tk.Label) and w.cget('text')==text)
+                    self.assertIsInstance(a.appearance_button,SourceSwitch)
+                    self.assertEqual(a.appearance_button.options,('Hell','Dunkel'))
                     for mode in ('dark','light'):
-                        a.switch_appearance()
+                        if mode=='dark':a.appearance_button.choose(1)
+                        else:a.switch_appearance()  # Settings action stays synchronized.
                         self.assertEqual(settings.cget('bg'),palette(mode)['panel'])
                         self.assertEqual(setting_label('WORSHIP STUDIO').cget('bg'),palette(mode)['bg'])
                         self.assertEqual(setting_label('KATEGORIEN').cget('bg'),palette(mode)['well'])
@@ -1266,7 +1283,11 @@ class StudioFeatures(unittest.TestCase):
                         self.assertEqual(a.tile_size_switch.p['active'],palette(mode)['active'])
                         self.assertEqual(a.live_frame.cget('bg'),palette(mode)['red'])
                         self.assertEqual(a.live_status_label.cget('fg'),palette(mode)['red'])
-                        self.assertEqual(a.appearance_button.text,'Helle Ansicht' if mode=='dark' else 'Dunkle Ansicht')
+                        self.assertEqual(a.appearance_selection.get(),'Dunkel' if mode=='dark' else 'Hell')
+                        self.assertEqual(a.appearance_button.index(),int(mode=='dark'))
+                        self.assertEqual(a.appearance_button.cget('bg'),palette(mode)['bg'])
+                        a.appearance_button.choose(int(mode=='dark'))
+                        self.assertEqual(a.appearance,mode)  # Clicking the active segment does not toggle.
                         self.assertEqual(app.load_json(Path(d)/'settings.json',{})['appearance'],mode)
                         self.assertEqual((a.live,a.preview,a.parts,a.list),(live,preview,parts,plan))
                         self.assertEqual(live.payload,payload)
