@@ -5,6 +5,27 @@ from pathlib import Path
 from bible_import import read_bible_xml, export_translation, save_translation, installed_versions, default_version, rename_translation, delete_translation, resolve_version, normalize_plan_versions
 
 class BibleImportTests(unittest.TestCase):
+    def test_module_dialog_primary_action_is_left_of_close(self):
+        from unittest.mock import Mock,patch
+        from app import App
+        db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+        db.execute('CREATE TABLE verses(version TEXT,book INTEGER,chapter INTEGER,verse INTEGER,text TEXT,PRIMARY KEY(version,book,chapter,verse))')
+        for name in ('Alt','Neu'):
+            save_translation(db,name,{'title':name,'copyright':'','source':''},[(1,1,1,'Test')])
+        a=Mock(db=db);a.version.get.return_value='Alt';a.guarded.side_effect=lambda fn:fn()
+        packed=[];variables=[];buttons={}
+        def var(*args,value='',**kwargs):
+            obj=Mock();obj.get.return_value=value;obj.set.side_effect=lambda v:setattr(obj.get,'return_value',v);variables.append(obj);return obj
+        def button(parent,**options):
+            obj=Mock();buttons[options['text']]=options;obj.pack.side_effect=lambda **kw:packed.append((options['text'],kw));return obj
+        with patch('app.tk.StringVar',side_effect=var),patch.multiple('app.ttk',Frame=Mock(),Label=Mock(),Combobox=Mock(),Separator=Mock(),Button=button):
+            App.modules(a)
+        # Tk packs side=right in reverse visual order, so Close must be packed first.
+        self.assertEqual([label for label,kw in packed if kw.get('side')=='right'],['Schließen','Übernehmen'])
+        self.assertEqual(buttons['Übernehmen']['style'],'Accent.TButton')
+        variables[0].set('Neu');buttons['Schließen']['command']();a.prefs.assert_not_called();a.version.set.assert_not_called()
+        buttons['Übernehmen']['command']();a.version.set.assert_called_once_with('Neu');a.prefs.assert_called_once()
+
     def test_import_and_reopen(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);xml=root/'test.xml'
