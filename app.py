@@ -2368,7 +2368,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         source=tk.StringVar(master=w,value='ChurchTools')
         top=ttk.Frame(f);top.pack(fill='x',pady=(0,8))
         ttk.Label(top,text='QUELLE',style='DialogSection.TLabel').pack(side='left',padx=(0,8))
-        from workspace_style import SourceSwitch
+        from workspace_style import SourceSwitch,LoadingIndicator
         sources=SourceSwitch(top,source,('ChurchTools','Lokale Lieder'),lambda:switch(),self.ui_palette);sources.pack(side='left')
         ttk.Button(top,text='Aktualisieren',command=lambda:self.guarded(sync)).pack(side='right')
         folderbar=ttk.Frame(f);folderbar.pack(fill='x',pady=(0,8))
@@ -2389,6 +2389,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         table.column('title',width=290,minwidth=150,stretch=True);table.column('source',width=120,minwidth=90,stretch=False)
         sb=ttk.Scrollbar(left,command=table.yview);sb.pack(side='right',fill='y')
         table.pack(fill='both',expand=True);table.configure(yscrollcommand=sb.set)
+        loader=LoadingIndicator(table,self.ui_palette)
         ttk.Label(right,text='LIEDVORSCHAU',style='DialogSection.TLabel').pack(anchor='w')
         preview_title=tk.StringVar(master=w,value='Lied auswählen')
         ttk.Label(right,textvariable=preview_title,font=('TkDefaultFont',14,'bold'),wraplength=310).pack(anchor='w',pady=(6,4))
@@ -2398,7 +2399,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         preview=tk.Text(pane,wrap='word',width=28,height=10,padx=10,pady=8,state='disabled')
         ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
         preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
-        data=[];catalog=[];cache={};client=None;busy=False
+        data=[];catalog=[];cache={};client=None;busy=False;catalog_loading=False
         file_options={};preview_errors={};preview_labels={};arrangement_picker=None
         requests=PreviewRequests();preview_job=None;poll_job=None
         def cancel_preview_timer():
@@ -2456,6 +2457,14 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 if current_key()==key:
                     get_song(done,force=force);return
             schedule_preview()
+        def update_catalog_indicator():
+            if catalog_loading and source.get()=='ChurchTools':
+                count_text.set('Lädt …')
+                info.set('ChurchTools wird abgefragt …')
+                loader.show()
+            else:
+                loader.hide()
+                count_text.set(f'{len(data)} Lieder')
         def refresh(*args):
             data.clear();table.delete(*table.get_children())
             if source.get()=='ChurchTools':
@@ -2467,17 +2476,19 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 data.extend((title,raw,origin,None) for title,raw,origin in library_entries(self.db,folder.get(),q.get()))
             for n,(title,raw,origin,item) in enumerate(data):
                 table.insert('','end',iid=str(n),values=(title,origin if origin in ('Intern','ChurchTools') else 'Liederordner'))
-            count_text.set(f'{len(data)} Lieder');selected()
-        def background(work,done,on_error=None):
-            nonlocal busy,poll_job
+            update_catalog_indicator();selected()
+        def background(work,done,on_error=None,*,catalog_request=False):
+            nonlocal busy,poll_job,catalog_loading
             if busy or requests.closed:return
             busy=True;info.set('ChurchTools wird abgefragt …')
+            if catalog_request:
+                catalog_loading=True;update_catalog_indicator()
             out=queue.Queue()
             def worker():
                 try:out.put((True,work()))
                 except Exception as exc:out.put((False,exc))
             def poll():
-                nonlocal busy,poll_job
+                nonlocal busy,poll_job,catalog_loading
                 poll_job=None
                 if requests.closed:return
                 try:ok,value=out.get_nowait()
@@ -2486,6 +2497,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 try:
                     if ok:self.guarded(lambda:done(value))
                     else:
+                        if catalog_request:
+                            catalog_loading=False;update_catalog_indicator()
                         from urllib.error import HTTPError,URLError
                         if isinstance(value,HTTPError):message=f'HTTP {value.code} – '+('Keine Leseberechtigung.' if value.code in (401,403) else 'ChurchTools-Anfrage fehlgeschlagen.')
                         elif isinstance(value,(URLError,TimeoutError)):message='Netzwerkverbindung fehlgeschlagen.'
@@ -2495,7 +2508,11 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                         else:
                             info.set('ChurchTools: '+message)
                             mb.showwarning('ChurchTools-Liedimport',message,parent=w)
-                finally:resume_preview()
+                finally:
+                    if catalog_request:
+                        catalog_loading=False
+                        if not requests.closed:update_catalog_indicator()
+                    resume_preview()
             threading.Thread(target=worker,daemon=True).start();poll_job=w.after(80,poll)
         def sync():
             nonlocal client
@@ -2509,7 +2526,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 def loaded(items):
                     catalog[:]=items;cache.clear();file_options.clear();preview_errors.clear();preview_labels.clear();refresh()
                     if source.get()=='ChurchTools':info.set(f'{len(items)} ChurchTools-Lieder geladen.')
-                background(client.songs,loaded)
+                background(client.songs,loaded,catalog_request=True)
             else:
                 info.set(self.refresh_song_folder());refresh()
         def switch(e=None):

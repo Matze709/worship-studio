@@ -198,6 +198,46 @@ class Action(tk.Canvas):
             self.create_text(left+24,h/2,text=self.text,fill=fg,font=self.f,anchor='w')
         else:self.create_text(w/2,h/2,text=self.text,fill=fg,font=self.f)
 
+class LoadingIndicator:
+    """A non-blocking, theme-aware loading overlay with a cancellable animation."""
+    def __init__(self,parent,p,text='Lieder werden geladen …'):
+        self.frame=tk.Frame(parent,name='catalog_loading',bg=p['well'],padx=20,pady=14)
+        self.canvas=tk.Canvas(self.frame,bg=p['well'],width=44,height=44,highlightthickness=0)
+        self.canvas.pack()
+        self.canvas.create_oval(5,5,39,39,outline=p['edge'],width=4)
+        self.arc=self.canvas.create_arc(5,5,39,39,start=0,extent=105,style='arc',outline=p['accent'],width=4)
+        tk.Label(self.frame,text=text,bg=p['well'],fg=p['ink'],font=('TkDefaultFont',11,'bold')).pack(pady=(8,0))
+        self.job=None;self.angle=0;self.visible=False
+        self.frame.bind('<Destroy>',self._destroy,add='+')
+
+    def show(self):
+        if self.visible:return
+        self.visible=True
+        self.frame.place(relx=.5,rely=.5,anchor='center')
+        self.frame.lift()
+        self._tick()
+
+    def _tick(self):
+        self.job=None
+        if not self.visible:return
+        self.angle=(self.angle-24)%360
+        self.canvas.itemconfigure(self.arc,start=self.angle)
+        self.job=self.frame.after(55,self._tick)
+
+    def _stop(self):
+        self.visible=False
+        if self.job is not None:
+            self.frame.after_cancel(self.job);self.job=None
+
+    def hide(self):
+        if not self.visible:return
+        self._stop()
+        self.frame.place_forget()
+
+    def _destroy(self,event):
+        if event.widget is self.frame:self._stop()
+
+
 class SourceSwitch(tk.Canvas):
     """Two labelled, rounded segments, operable by click, drag or keyboard."""
     def __init__(self,parent,variable,options,command,p):

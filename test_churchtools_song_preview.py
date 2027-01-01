@@ -125,10 +125,14 @@ class PreviewTests(unittest.TestCase):
             def trace_add(self,*args):pass
         class Widget:
             def __init__(self,master=None,**kw):
-                self.master=master;self.kw=kw;self.callbacks={};self.rows={};self.sel=();self.value='';self.destroyed=False
+                self.master=master;self.kw=kw;self.callbacks={};self.rows={};self.sel=();self.value='';self.destroyed=False;self.placed=False;self.angles=[]
                 widgets.append(self)
             def __getattr__(self,name):return lambda *args,**kwargs:None
             def bind(self,event,callback,**kw):self.callbacks[event]=callback
+            def place(self,**kw):self.placed=True
+            def place_forget(self):self.placed=False
+            def create_arc(self,*args,**kw):return 1
+            def itemconfigure(self,item,**kw):self.angles.append(kw.get('start'))
             def after(self,delay,callback):
                 counter[0]+=1;jobs[counter[0]]=callback;return counter[0]
             def after_cancel(self,job):jobs.pop(job,None)
@@ -166,20 +170,56 @@ class PreviewTests(unittest.TestCase):
             return {'metadata':{'Title':title},'sections':[{'label':'Vers 1','text':'Text '+title}],'order':['Vers 1']}
         with ExitStack() as stack:
             stack.enter_context(patch.multiple('app.ttk',Frame=Widget,Button=Button,Label=Widget,Entry=Widget,Panedwindow=Widget,Treeview=Table,Scrollbar=Widget))
-            stack.enter_context(patch.multiple('app.tk',StringVar=Variable,Text=Text))
-            stack.enter_context(patch('workspace_style.SourceSwitch',side_effect=lambda *args:Widget()))
+            stack.enter_context(patch.multiple('app.tk',StringVar=Variable,Text=Text,Frame=Widget,Canvas=Widget,Label=Widget))
+            def source_switch(parent,variable,options,command,palette):
+                widget=Widget(parent)
+                def choose(index):
+                    variable.set(options[index]);command()
+                widget.choose=choose
+                widget.kw['source_switch']=True
+                return widget
+            stack.enter_context(patch('workspace_style.SourceSwitch',side_effect=source_switch))
+            stack.enter_context(patch('app.library_entries',return_value=[]))
             stack.enter_context(patch('app.bind_context'))
             stack.enter_context(patch('churchtools_client.ChurchTools',return_value=client))
             preview=stack.enter_context(patch('churchtools_song_preview.read_song_preview',side_effect=read))
             warning=stack.enter_context(patch('app.mb.showwarning'))
             stack.enter_context(patch('threading.Thread',ImmediateThread))
-            App.library(a);pump()
+            App.library(a)
+            indicator=next(x for x in widgets if x.kw.get('name')=='catalog_loading')
+            circle=next(x for x in widgets if x.master is indicator and x.kw.get('width')==44)
+            self.assertTrue(indicator.placed)
+            self.assertEqual(len(circle.angles),1)
+            job=min(jobs);jobs.pop(job)()
+            self.assertGreater(len(circle.angles),1)
+            pump()
+            self.assertFalse(indicator.placed)
+            # A network error stops the animation; a retry starts it again.
+            refresh=next(x for x in widgets if isinstance(x,Button) and x.kw.get('text')=='Aktualisieren')
+            client.songs.side_effect=TimeoutError()
+            refresh.kw['command']()
+            self.assertTrue(indicator.placed)
+            pump()
+            self.assertFalse(indicator.placed)
+            warning.assert_called_once();warning.reset_mock()
+            client.songs.side_effect=None
+            refresh.kw['command']()
+            self.assertTrue(indicator.placed)
+            # A still-running remote query must not cover the local library.
+            source=next(x for x in widgets if x.kw.get('source_switch'))
+            source.choose(1)
+            self.assertFalse(indicator.placed)
+            source.choose(0)
+            self.assertTrue(indicator.placed)
+            pump()
+            self.assertFalse(indicator.placed)
             table=next(x for x in widgets if isinstance(x,Table))
             pane=next(x for x in widgets if isinstance(x,Text))
             self.assertEqual(len(table.rows),3)
             preview.assert_not_called()
             # Debouncing: only the last rapid selection starts a lookup.
             table.selection_set('0');table.selection_set('1');pump()
+            self.assertFalse(indicator.placed)
             self.assertIn('Text B',pane.value)
             self.assertEqual(client.song_files.call_args.args[0]['id'],2)
             self.assertEqual(preview.call_count,1)
@@ -197,6 +237,14 @@ class PreviewTests(unittest.TestCase):
             pump()
             self.assertEqual(a.append.call_args.args[0]['song']['sections'][0]['text'],'Text A')
             a.store.assert_not_called();self.assertTrue(w.destroyed)
+            # Closing the dialog mid-load cancels both scheduled callbacks.
+            w2=Widget();a.dialog_window.return_value=w2
+            App.library(a)
+            indicator2=next(x for x in reversed(widgets) if x.kw.get('name')=='catalog_loading')
+            self.assertTrue(indicator2.placed)
+            self.assertTrue(jobs)
+            indicator2.destroy();w2.destroy()
+            self.assertFalse(jobs)
 
     def test_native_library_selection_loads_latest_and_uses_cache(self):
         import tkinter as tk
@@ -210,8 +258,12 @@ class PreviewTests(unittest.TestCase):
         a.dialog_window.side_effect=lambda *args,**kwargs:tk.Toplevel(kwargs.get('parent',root))
         a.guarded.side_effect=lambda fn:fn()
         client=self.client()
-        release=threading.Event();started=threading.Event()
-        client.songs=Mock(return_value=[{'id':1,'name':'A'},{'id':2,'name':'B'},{'id':3,'name':'Ohne SNG'}])
+        release=threading.Event();started=threading.Event();catalog_release=threading.Event()
+        self.addCleanup(catalog_release.set)
+        def songs():
+            catalog_release.wait(3)
+            return [{'id':1,'name':'A'},{'id':2,'name':'B'},{'id':3,'name':'Ohne SNG'}]
+        client.songs=Mock(side_effect=songs)
         def files(item):
             if item['id']==1:started.set();release.wait(3)
             return [] if item['id']==3 else [('Standard','/text')]
@@ -234,8 +286,13 @@ class PreviewTests(unittest.TestCase):
             w=root.winfo_children()[-1];items=list(walk(w))
             listing=next(x for x in items if isinstance(x,ttk.Treeview))
             pane=next(x for x in items if isinstance(x,tk.Text))
-            wait_until(lambda:len(listing.get_children())==3)
+            indicator=next(x for x in items if x.winfo_name()=='catalog_loading')
+            root.update()
+            self.assertTrue(indicator.winfo_ismapped())
+            catalog_release.set()
+            wait_until(lambda:len(listing.get_children())==3 and not indicator.winfo_ismapped())
             listing.selection_set('0');wait_until(started.is_set)
+            self.assertFalse(indicator.winfo_ismapped())
             listing.selection_set('1');root.update();release.set()
             wait_until(lambda:'Text B' in pane.get('1.0','end'))
             self.assertEqual(preview.call_count,1)
