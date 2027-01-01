@@ -12,6 +12,10 @@ BIBLE_LINE_SPACING=1.10
 BIBLE_BODY_INSET=0.035 # Extra breathing room above and below the verse block.
 
 BIBLE_FONT_SIZES=(12,14,16,18,20,22,24,26,28,30,32,36,40,44,48,54,60,66,72,80,90,96,108,120)
+BIBLE_ALIGNMENTS={'Linksbündig':'left','Zentriert':'center','Rechtsbündig':'right'}
+
+def bible_alignment(value):
+    return value if value in BIBLE_ALIGNMENTS.values() else 'left'
 
 def validate_bible_font_sizes(minimum,maximum):
     values=[]
@@ -375,7 +379,7 @@ def draw_text_region(canvas,payload,x,y,w,h,scale,rich_runs=None,draw_background
         canvas.create_text(x+w/2,y+(top+bottom)*scale/2,text='Text zu lang – bitte aufteilen.',fill=fg,font=scaled_font(max(7,round(16*g['factor']))),tags=tags)
         return fonts
     first=(top+bottom-len(lines)*lh)/2+lh/2
-    align='left' if kind=='bible_reference' else style.get('align','center')
+    align=bible_alignment(footer.get('bible_align') if isinstance(footer,dict) else None) if kind=='bible_reference' else style.get('align','center')
     anchor={'left':'w','center':'center','right':'e'}[align]
     cx={'left':pad,'center':width/2,'right':width-pad}[align]
     ranges=None

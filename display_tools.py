@@ -398,7 +398,7 @@ class DisplayTools:
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
                 ('book','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
-                ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings)]),
+                ('Aa','Bibel-Darstellung','Schrift, Ausrichtung und Farben für Bibelverse.',self.bible_font_settings)]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden und Login-Token verwalten.',self.churchtools_settings),
                 ('⇩','ChurchTools-Import','Bibelstellen, Standardübersetzung, Event-Anhänge und Wochenplan festlegen.',lambda:self.churchtools_import_settings(w)),

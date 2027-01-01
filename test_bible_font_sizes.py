@@ -143,15 +143,73 @@ class BibleFontSizeTests(unittest.TestCase):
         note=App.slide_payload(a,{'kind':'note'},'','Text','#000000','#ffffff','Beamer',0)
         self.assertEqual(note[5],80);self.assertEqual(note[-1],'')
 
+    def test_alignment_is_rendered_and_frozen_for_live_and_combination(self):
+        from slide_layout import draw_text_region
+        a=Mock();a.cfg={'bible_style':{'align':'right','fg':'#ABCDEF','bg':'#123456'}}
+        a.headers={};a.output_profiles=[];a.override.get.return_value='Aus'
+        a.slide_size.return_value=48;a.font.get.return_value='Arial'
+        for value,anchor in [('left','w'),('center','center'),('right','e'),('invalid','w')]:
+            a.cfg['bible_style']['align']=value
+            p=App.slide_payload(a,{'kind':'bible_reference'},'Bibel','Beispieltext','#000000','#FFFFFF','Beamer',0)
+            a.cfg['bible_style']['align']='left'
+            self.assertEqual(p[2:4],('#123456','#ABCDEF'))
+            self.assertEqual(without_next_slide(p),p)
+            self.canvas.reset_mock()
+            draw_text_region(self.canvas,p,0,0,960,540,1)
+            result=next(call for call in self.canvas.create_text.call_args_list if call.kwargs.get('text')=='Beispieltext')
+            self.assertEqual(result.kwargs['anchor'],anchor)
+            self.assertEqual(result.kwargs['fill'],'#ABCDEF')
+
+    def test_bible_dialog_color_swatches_and_alignment_preview(self):
+        from contextlib import ExitStack
+        widgets=[]
+        class Var:
+            def __init__(self,*args,value='',**kw):self.value=value;self.traces=[]
+            def get(self):return self.value
+            def set(self,value):
+                self.value=value
+                for trace in self.traces:trace()
+            def trace_add(self,mode,fn):self.traces.append(fn)
+        def widget(*args,**kw):
+            obj=Mock();obj.options=kw;widgets.append(obj)
+            obj.configure.side_effect=lambda **changes:obj.options.update(changes)
+            return obj
+        a=Mock(cfg={});a.size.get.return_value=48;a.font.get.return_value='Arial'
+        a.theme.get.return_value='Studio';a.bg.get.return_value='#000000';a.fg.get.return_value='#FFFFFF'
+        a.guarded.side_effect=lambda fn:fn()
+        surface=Mock()
+        with ExitStack() as stack:
+            stack.enter_context(patch.multiple('app.ttk',Frame=widget,Label=widget,Button=widget,Combobox=widget))
+            stack.enter_context(patch.multiple('app.tk',StringVar=Var,Label=widget))
+            stack.enter_context(patch('tkinter.font.families',return_value=('Arial','Helvetica')))
+            stack.enter_context(patch('app.SlideSurface',return_value=surface))
+            picker=stack.enter_context(patch('tkinter.colorchooser.askcolor',return_value=((51,68,85),'#334455')))
+            App.bible_font_settings(a)
+            swatches=[obj for obj in widgets if obj.options.get('width')==9]
+            self.assertEqual([x.options['text'] for x in swatches],['#F7FBFA','#122A35'])
+            self.assertEqual(surface.text_slide.call_args.args[2:4],('#122A35','#F7FBFA'))
+            choose=next(x for x in widgets if x.options.get('text')=='Farbe wählen')
+            choose.options['command']();picker.assert_called_once()
+            self.assertEqual(swatches[0].options['text'],'#334455')
+            self.assertEqual(surface.text_slide.call_args.args[3],'#334455')
+            combo=next(x for x in widgets if x.options.get('values')==('Linksbündig','Zentriert','Rechtsbündig'))
+            combo.options['textvariable'].set('Zentriert')
+            self.assertEqual(surface.text_slide.call_args.args[-1]['bible_align'],'center')
+            next(x for x in widgets if x.options.get('text')=='Design').options['command']()
+            self.assertEqual(swatches[0].options['text'],'#F7FBFA')
+            next(x for x in widgets if x.options.get('text')=='Speichern').options['command']()
+            a.save_bible_font_sizes.assert_called_once_with('24','40',{'font':'','fg':'','bg':'','align':'center'})
+
     def test_save_persists_without_repainting_live_and_rejects_invalid(self):
         a=Mock();a.cfg={};a.idx.return_value=0;a.rows=[{'kind':'bible_reference'}]
-        App.save_bible_font_sizes(a,24,40)
+        App.save_bible_font_sizes(a,24,40,{'align':'center','fg':'#334455'})
         self.assertEqual(a.cfg['bible_font_sizes'],{'min':24,'max':40})
         a.prefs.assert_called_once();a.select.assert_called_once();a.go.assert_not_called()
         with self.assertRaises(ValueError):App.save_bible_font_sizes(a,80,40)
         a.prefs.side_effect=OSError('Test')
-        with self.assertRaises(OSError):App.save_bible_font_sizes(a,30,40)
+        with self.assertRaises(OSError):App.save_bible_font_sizes(a,30,40,{'align':'right'})
         self.assertEqual(a.cfg['bible_font_sizes'],{'min':24,'max':40})
+        self.assertEqual(a.cfg['bible_style'],{'align':'center','fg':'#334455'})
 
 
 class BibleRealFontTests(unittest.TestCase):

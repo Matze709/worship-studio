@@ -230,7 +230,7 @@ def without_next_slide(payload):
     """Combination layouts deliberately omit the next-song-slide overlay."""
     footer=payload[-1]
     if isinstance(footer,dict):
-        footer={k:footer[k] for k in ('song_style','song_text_color','song_min_size','bible_font_sizes') if k in footer}
+        footer={k:footer[k] for k in ('song_style','song_text_color','song_min_size','bible_font_sizes','bible_align') if k in footer}
     else:footer=''
     return (*payload[:-1],footer or '')
 
