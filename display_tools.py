@@ -375,6 +375,7 @@ class DisplayTools:
         from churchtools_weekly import calendar_settings_dialog
         from developer_features import developer_settings_dialog
         from temporary_storage import retention_dialog as open_retention
+        from plan_color_dialog import open_plan_color_dialog
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
         p=self.ui_palette
@@ -382,6 +383,7 @@ class DisplayTools:
         groups=[
             ('Allgemein',[
                 ('◐','Oberfläche','Helles oder dunkles Design auswählen.',self.switch_appearance),
+                ('▦','Ablaufplan-Farben','Farben der Ablaufpositionen für helle und dunkle Ansicht anpassen.',lambda:open_plan_color_dialog(self,w)),
                 ('▤','Temporäre Dateien','Aufbewahrungsdauer für automatische Sicherungen und Medien festlegen.',lambda:open_retention(self,w))]),
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),

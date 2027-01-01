@@ -2,7 +2,7 @@
 import tkinter as tk
 from bisect import bisect_right
 from tkinter import ttk, font as tkfont
-from editing_tools import safe_color
+from editing_tools import safe_color, contrast
 from plan_groups import drag_boundary, group_end
 from combination_tools import child_rows, position_label
 from audio_playback_tools import playback_track
@@ -42,26 +42,83 @@ PLAN_COLORS={
     }
 }
 
-def palette(mode):
+PLAN_COLOR_LABELS={
+    'song':'Lieder','bible_reference':'Bibelstellen','image':'Bilder',
+    'presentation':'PowerPoint','media':'Audio / Video','template':'Vorlagen',
+    'countdown':'Countdown','heading':'Überschriften / Programmpunkte',
+    'section_heading':'Ablaufgruppen','combination':'Kombinationen',
+    'note':'Text','camera':'Live-Kamera','event_attachments_heading':'Event-Anhänge',
+}
+PLAN_COLOR_MODES=('light','dark')
+
+def plan_color_settings(raw):
+    """Keep only recognized categories and valid hex colors; absent means default."""
+    if not isinstance(raw,dict):return {}
+    result={}
+    for mode in PLAN_COLOR_MODES:
+        values=raw.get(mode)
+        if not isinstance(values,dict):continue
+        clean={key:color.upper() for key,color in values.items()
+               if key in PLAN_COLOR_LABELS and safe_color(color,None)}
+        if clean:result[mode]=clean
+    return result
+
+def _blend_color(a,b,amount):
+    return '#'+''.join(f'{round(int(a[i:i+2],16)*(1-amount)+int(b[i:i+2],16)*amount):02X}' for i in (1,3,5))
+
+def _readable_color(bg):
+    return '#000000' if contrast(bg)=='#111111' else '#FFFFFF'
+
+def palette(mode,overrides=None):
     p=dict(PALETTES.get(mode,PALETTES['light']))
     p['plan_colors']=dict(PLAN_COLORS.get(mode,PLAN_COLORS['light']))
+    custom=plan_color_settings(overrides).get(mode,{})
+    p['plan_custom']=dict(custom)
+    for key,bg in custom.items():
+        fg=_readable_color(bg)
+        active=_blend_color(bg,fg,.16)
+        edge=_blend_color(bg,fg,.48)
+        colors=(bg,active,fg,edge)
+        p['plan_colors'][key]=colors
+        if key=='presentation':p['plan_colors']['native_presentation']=colors
+        if key=='combination':
+            p.update(combo=bg,combo_selected=active,combo_ink=fg,combo_edge=edge)
     return p
 
 def heading_colors(p,row):
     if row.get('kind')=='heading' and (row.get('churchtools_attachment_group') or row.get('title','').strip().casefold()=='event-anhänge'):
         bg,_,fg,_=p['plan_colors']['event_attachments_heading']
         return bg,fg
+    section=row.get('churchtools_section') is True and not row.get('project')
+    key='section_heading' if section else 'heading'
+    if key in p.get('plan_custom',{}):
+        bg,_,fg,_=p['plan_colors'][key]
+        return bg,fg
+    if section:return '#B99B7B','#35251C'
     return safe_color(row.get('heading_bg'),'#E7D1B9'),safe_color(row.get('heading_fg'),'#51352A')
 
 def plan_row_colors(p,kind,selected=False,error=False):
     """Return background, foreground, accent and outline; errors take priority."""
     if error:return p['danger'],p['red'],p['red'],p['red']
+    custom_key='presentation' if kind=='native_presentation' else kind
+    if custom_key in p.get('plan_custom',{}):
+        bg,active,fg,edge=p['plan_colors'][custom_key]
+        bg=active if selected else bg
+        return bg,_readable_color(bg),edge,p['accent'] if selected else edge if kind=='combination' else ''
     if kind=='combination':
         return p['combo_selected'] if selected else p['combo'],p['combo_ink'],p['combo_edge'],p['accent'] if selected else p['combo_edge']
     if kind in p['plan_colors']:
         bg,active,fg,edge=p['plan_colors'][kind]
         return active if selected else bg,fg,edge,p['accent'] if selected else ''
     return p['raised'] if selected else None,p['ink'],p['accent'],p['accent'] if selected else ''
+
+def plan_color_sample(p,key,selected=False):
+    """The same colors as the real plan, including neutral default rows."""
+    if key in ('heading','section_heading','event_attachments_heading'):
+        return heading_colors(p,{'kind':'heading','churchtools_section':key=='section_heading',
+                                  'churchtools_attachment_group':key=='event_attachments_heading'})
+    bg,fg,_,_=plan_row_colors(p,key,selected)
+    return bg or p['panel'],fg
 
 def rounded(c,x1,y1,x2,y2,r=10,**kw):
     r=min(r,(x2-x1)/2,(y2-y1)/2)
@@ -535,7 +592,6 @@ class PlanBrowser(tk.Frame):
                 section=row.get('churchtools_section') is True and not row.get('project')
                 grouped=row.get('churchtools_section') is not False or grouped
                 bg,fg=heading_colors(p,row)
-                if section:bg,fg='#B99B7B','#35251C'
                 rounded(c,2,y+4,w-3,y+height-4,9,fill=bg,outline=p['accent'] if selected else bg,width=3 if selected else 1)
                 c.create_text(13,y+(18 if section else 20),text=ellipsis(row.get('title',''),self.title_font,max(0,w-46)),anchor='w',fill=fg,font=self.title_font)
                 if not section:c.create_text(13,y+38,text='Überschrift · Folie' if row.get('project') else 'Programmpunkt · nur Ablauf' if row.get('churchtools_section') is False else 'Überschrift · nur Ablauf',anchor='w',fill=fg,font=self.meta_font)
@@ -592,7 +648,7 @@ class PlanBrowser(tk.Frame):
                         else:
                             c.create_text(left+18,cy+31,text=ellipsis(names.get(child.get('kind'),'Eintrag')+' · '+('Enthalten' if row.get('grouped') else 'Kopie'),self.meta_font,max(0,w-left-35)),anchor='w',fill=child_fg if child_bg else p['muted'],font=self.meta_font)
             for dx in (0,5):
-                for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=p['muted'],outline='')
+                for dy in (-5,0,5):c.create_oval(w-18+dx,y+28+dy,w-16+dx,y+30+dy,fill=fg if (row.get('kind') in p.get('plan_custom',{}) or row.get('kind')=='native_presentation' and 'presentation' in p.get('plan_custom',{})) else p['muted'],outline='')
         external=getattr(self,'external_drop_slot',None)
         if external is not None and 0<=external<len(offsets):
             y=offsets[external]+2

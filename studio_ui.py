@@ -722,7 +722,8 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
     def apply_appearance_style(self):
         global BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET
-        p=palette(self.appearance)
+        cfg=getattr(self,'cfg',{})
+        p=palette(self.appearance,cfg.get('plan_color_overrides') if isinstance(cfg,dict) else None)
         if hasattr(self,'ui_palette'):self.ui_palette.update(p)
         else:self.ui_palette=p
         BG,PANEL,WELL,RAISED,EDGE,INK,MUTED,ACCENT,ACTIVE,GREEN,RED,VIOLET=(p[k] for k in ('bg','panel','well','raised','edge','ink','muted','accent','active','green','red','accent'))
