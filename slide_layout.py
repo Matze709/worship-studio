@@ -2,6 +2,7 @@
 import re
 from collections import OrderedDict
 import tkinter.font as tkfont
+from font_size_controls import font_size_options
 from rich_notes import render_rich
 from importer import normalize_text
 
@@ -11,7 +12,7 @@ DESIGN_HEIGHT=540
 BIBLE_LINE_SPACING=1.10
 BIBLE_BODY_INSET=0.035 # Extra breathing room above and below the verse block.
 
-BIBLE_FONT_SIZES=(12,14,16,18,20,22,24,26,28,30,32,36,40,44,48,54,60,66,72,80,90,96,108,120)
+BIBLE_FONT_SIZES=font_size_options(12,120)
 BIBLE_ALIGNMENTS={'Linksbündig':'left','Zentriert':'center','Rechtsbündig':'right'}
 
 def bible_alignment(value):

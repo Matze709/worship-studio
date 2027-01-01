@@ -5,6 +5,7 @@ import app
 from studio_ui import check_plan, format_timer, slide_heading
 from slide_browser import grid_metrics, section_color
 from workspace_style import palette, PlanBrowser
+from font_size_controls import font_size_options
 from plan_groups import group_start, group_end, insertion_index, move_entry, drag_entry, drag_boundary
 from dialog_tools import passage_reference
 from editing_tools import validate_song, section_category, section_color, contrast
@@ -50,7 +51,7 @@ class StudioFeatures(unittest.TestCase):
             theme=combo.options['textvariable']
             self.assertNotIn('Eigenes',combo.options['values'])
             fonts=next(x for x in widgets if x.options.get('values')==['Arial'])
-            size=next(x for x in widgets if x.options.get('values')==tuple(range(18,91)))
+            size=next(x for x in widgets if x.options.get('values')==font_size_options(18,90))
             for control in (combo,fonts,size):
                 self.assertEqual(control.options['width'],20)
                 control.pack.assert_called_once_with(side='right')

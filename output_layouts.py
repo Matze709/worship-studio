@@ -2,7 +2,7 @@
 import math
 import re
 from datetime import datetime
-from font_size_controls import font_size_dropdown
+from font_size_controls import font_size_dropdown,font_size_options
 
 DEFAULT_CLOCK={'enabled':False,'x':0.87,'y':0.08,'size':42,'color':'#FFFFFF','background':False,'auto_open':False,'background_version':1}
 def clock_layout(raw=None):
@@ -57,10 +57,10 @@ def draw_clock(canvas,layout,rect,now=None):
     canvas.tag_raise('output-clock')
     return bounds
 
-CLOCK_FONT_SIZES=(12,14,16,18,20,22,24,26,28,30,32,36,40,42,44,48,54,60,66,72,80,90,96,108,120,144,160,180)
+CLOCK_FONT_SIZES=font_size_options(12,180)
 
 def clock_size_options(size):
-    return sorted(set(CLOCK_FONT_SIZES)|{clock_layout({'size':size})['size']})
+    return list(font_size_options(12,180,clock_layout({'size':size})['size']))
 
 def parse_clock_size(value):
     value=str(value).strip()

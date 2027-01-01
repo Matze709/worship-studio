@@ -6,7 +6,23 @@ from unittest.mock import Mock,patch
 
 from output_profiles import load_outputs
 from song_settings_dialog import open_song_settings_dialog
+from font_size_controls import font_size_options
 from workspace_style import palette
+
+
+class FontSizePresetTests(unittest.TestCase):
+    def test_presets_are_shared_and_bounded_for_all_font_controls(self):
+        for low,high in ((8,48),(12,90),(12,120),(8,60),(8,36),(18,90),(12,180),(12,300)):
+            with self.subTest(low=low,high=high):
+                sizes=font_size_options(low,high)
+                self.assertEqual(sizes,tuple(sorted(set(sizes))))
+                self.assertEqual((sizes[0],sizes[-1]),(low,high))
+                self.assertIn(24,sizes);self.assertNotIn(25,sizes)
+                self.assertLess(len(sizes),high-low+1)
+                self.assertTrue(all(b-a>=2 for a,b in zip(sizes,sizes[1:]) if a>=12))
+                self.assertEqual(font_size_options(low,high,'25'),tuple(sorted((*sizes,25))))
+                self.assertEqual(font_size_options(low,high,'0'),sizes)
+                self.assertEqual(font_size_options(low,high,'invalid'),sizes)
 
 
 class SongSettingsFormTests(unittest.TestCase):
@@ -111,7 +127,8 @@ class SongSettingsFormTests(unittest.TestCase):
         for label,lo,hi in [('Minimale Liedtextgröße',12,120),('Maximale Liedtextgröße',12,120),('Titel-/Überschriftgröße',8,60),('Schriftgröße',12,90),('Größe der Angaben',8,36)]:
             control=self.size(label)
             self.assertEqual(control.kw['state'],'readonly')
-            self.assertEqual(control.kw['values'],tuple(range(lo,hi+1)))
+            control.kw['postcommand']()
+            self.assertEqual(control.kw['values'],font_size_options(lo,hi,control.get()))
             old=control.get()
             for sequence,event in [('<MouseWheel>',SimpleNamespace(delta=120)),('<Button-4>',SimpleNamespace(num=4)),('<Button-5>',SimpleNamespace(num=5))]:
                 self.assertEqual(control.callbacks[sequence](event),'break')

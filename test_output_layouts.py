@@ -266,7 +266,7 @@ class ClockLayoutFormTests(unittest.TestCase):
         self.app.guarded.side_effect=lambda fn:fn()
         open_clock_layout_dialog(self.app)
         self.canvas=self.widget('Canvas')
-        self.size=self.widget('Combobox',lambda w:31 in w.kw['values'])
+        self.size=self.widget('Combobox')
         self.scope=self.widget('OutputTabs')
 
     def widget(self,kind,predicate=lambda w:True):
@@ -294,11 +294,16 @@ class ClockLayoutFormTests(unittest.TestCase):
         self.assertNotIn('Vertikal',texts)
         self.assertFalse(any(w.kind=='Scale' for w in self.widgets))
         self.assertEqual(self.size.kw['state'],'readonly')
-        self.assertEqual(self.size.kw['values'],tuple(range(12,181)))
+        from font_size_controls import font_size_options
+        self.size.kw['postcommand']()
+        self.assertEqual(self.size.kw['values'],font_size_options(12,180,31))
         self.assertEqual(int(self.size.get()),31)
         self.size.set('48')
         self.switch('Stage')
         self.assertEqual(int(self.size.get()),64)
+        self.size.kw['postcommand']()
+        self.assertIn(64,self.size.kw['values'])
+        self.assertNotIn(31,self.size.kw['values'])
         self.size.set('55')
         self.switch('Beamer')
         self.assertEqual(int(self.size.get()),48)
