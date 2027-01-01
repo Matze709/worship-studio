@@ -65,6 +65,13 @@ class AgendaInfoTests(unittest.TestCase):
             self.assertEqual(alpha.getpixel((0,0)),0)
             self.assertEqual(alpha.getextrema(),(0,255))
 
+    def test_refresh_icon_resolves_native_tk_foreground_color(self):
+        from workspace_style import refresh_icon_image
+        widget=Mock();widget.winfo_rgb.return_value=(65535,0,25700)
+        icon=refresh_icon_image('systemTextColor',tk_widget=widget)
+        widget.winfo_rgb.assert_called_once_with('systemTextColor')
+        self.assertEqual(icon.tobytes(),refresh_icon_image('#FF0064').tobytes())
+
     def test_event_picker_shows_metadata_in_correct_row(self):
         import time
         import tkinter as tk

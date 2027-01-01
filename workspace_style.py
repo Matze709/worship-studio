@@ -156,9 +156,13 @@ def draw_playback_label(canvas,x,y,max_width,font,track,foreground):
     name=ellipsis(str(track.get('title') or 'Audiodatei'),font,max_width-width-8)
     if name:canvas.create_text(x+width+8,y,text=name,anchor='w',fill=foreground,font=font,tags=('playback-track-name',))
 
-def refresh_icon_image(color,size=22):
+def refresh_icon_image(color,size=22,*,tk_widget=None):
     """Antialiased refresh graphic for native icon-only buttons."""
     from PIL import Image,ImageDraw
+    # macOS/Windows Tk may return a native system color name which Pillow
+    # cannot parse. Resolve it through Tk before drawing the raster icon.
+    if tk_widget is not None:
+        color=tuple(round(component/257) for component in tk_widget.winfo_rgb(color))
     scale=size*3/24
     im=Image.new('RGBA',(size*3,size*3))
     d=ImageDraw.Draw(im)

@@ -695,8 +695,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         actions=ttk.Frame(f);actions.pack(fill='x',pady=(12,0))
         # Keep a native, keyboard-operable button with a meaningful text label,
         # while displaying only the refresh graphic next to the search.
-        refresh_photo=ImageTk.PhotoImage(refresh_icon_image(ink),master=w)
-        refresh_disabled=ImageTk.PhotoImage(refresh_icon_image(muted),master=w)
+        refresh_photo=ImageTk.PhotoImage(refresh_icon_image(ink,tk_widget=w),master=w)
+        refresh_disabled=ImageTk.PhotoImage(refresh_icon_image(muted,tk_widget=w),master=w)
         refresh_button=ttk.Button(bar,text='Aktualisieren',image=(refresh_photo,'disabled',refresh_disabled),
                                   compound='image',width=0,command=connect)
         refresh_button.photos=(refresh_photo,refresh_disabled)
