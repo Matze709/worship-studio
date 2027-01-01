@@ -203,6 +203,9 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             App.churchtools_settings(a)
         labels=[item.options.get('text') for item in widgets]
         self.assertIn('Verbindung testen & speichern',labels)
+        close=next(item for item in widgets if item.options.get('text')=='Schließen')
+        close.pack.assert_called_once_with(side='bottom',anchor='e',pady=(12,0))
+        self.assertLess(labels.index('Schließen'),labels.index('Verbindung testen & speichern'))
         self.assertFalse(any('Standardübersetzung' in label for label in labels if isinstance(label,str)))
         self.assertFalse(any('Kalender' in label for label in labels if isinstance(label,str)))
         self.assertEqual(a.cfg[SETTINGS_KEY],saved)

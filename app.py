@@ -368,6 +368,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         import threading, queue, re
         w=self.dialog_window('ChurchTools-Verbindung','Gemeinde und Zugangsdaten verwalten.',(660,440))
         f=ttk.Frame(w,padding=16);f.pack(fill='both',expand=True)
+        ttk.Button(f,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e',pady=(12,0))
         from churchtools_connection import load_connection,save_connection
         saved_url=self.cfg.get('churchtools_url','')
         saved_token='';storage_error=False
@@ -413,7 +414,6 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
         button.pack(fill='x',pady=8)
-        ttk.Button(f,text='Schließen',command=w.destroy).pack(anchor='e',pady=(8,0))
 
     def save_churchtools_import_preferences(self,sermon,files,weekly,translation):
         versions=installed_versions(self.db)
