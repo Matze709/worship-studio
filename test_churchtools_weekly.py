@@ -103,7 +103,7 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
         from types import SimpleNamespace
         from app import App
         from display_tools import DisplayTools
-        from workspace_style import palette
+        from workspace_style import palette,draw_toolbar_icon
         from churchtools_weekly import SETTINGS_KEY
 
         saved={'base':BASE,'ids':['1','6']}
@@ -125,7 +125,8 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
         with patch.multiple('display_tools.tk',Frame=widget,Label=widget,Canvas=widget,StringVar=variable), \
              patch.multiple('display_tools.ttk',Frame=widget,Button=widget,Label=widget,Entry=widget,Scrollbar=widget,Style=Mock()), \
              patch('churchtools_weekly.calendar_settings_dialog') as calendar, \
-             patch('developer_features.developer_settings_dialog') as developer:
+             patch('developer_features.developer_settings_dialog') as developer, \
+             patch('workspace_style.draw_toolbar_icon',wraps=draw_toolbar_icon) as icon:
             DisplayTools.software_settings(a)
             category=next(item for item in widgets if item.options.get('text')=='Verbindungen')
             choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
@@ -139,6 +140,12 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             open_calendar=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
             open_calendar(SimpleNamespace(widget=card))
             calendar.assert_called_once_with(a,w)
+            self.assertTrue(any(call.args[1]=='calendar' for call in icon.call_args_list))
+            category=next(item for item in widgets if item.options.get('text')=='Bibliothek')
+            choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
+            choose(SimpleNamespace(widget=category))
+            self.assertTrue(any(item.options.get('text')=='Bibelmodule' for item in widgets))
+            self.assertTrue(any(call.args[1]=='book' for call in icon.call_args_list))
             a.churchtools_settings.assert_not_called()
             self.assertEqual(a.cfg[SETTINGS_KEY],saved)
             a.prefs.assert_not_called()

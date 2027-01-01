@@ -376,6 +376,7 @@ class DisplayTools:
         from developer_features import developer_settings_dialog
         from temporary_storage import retention_dialog as open_retention
         from plan_color_dialog import open_plan_color_dialog
+        from workspace_style import draw_toolbar_icon
         w=self.dialog_window('Einstellungen','Worship Studio an deinen Arbeitsplatz anpassen.',(880,650))
         w.minsize(680,480)
         p=self.ui_palette
@@ -396,12 +397,12 @@ class DisplayTools:
                 ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
-                ('▤','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
+                ('book','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
                 ('Aa','Bibel-Darstellung','Minimale und maximale Schriftgröße für Bibelverse.',self.bible_font_settings)]),
             ('Verbindungen',[
                 ('↔','ChurchTools','Gemeinde verbinden und Login-Token verwalten.',self.churchtools_settings),
                 ('⇩','ChurchTools-Import','Bibelstellen, Standardübersetzung, Event-Anhänge und Wochenplan festlegen.',lambda:self.churchtools_import_settings(w)),
-                ('▦','Wochenplan – Kalenderimport','ChurchTools-Kalender für den automatischen Wochenplan auswählen (ohne Geburtstage).',lambda:calendar_settings_dialog(self,w))]),
+                ('calendar','Wochenplan – Kalenderimport','ChurchTools-Kalender für den automatischen Wochenplan auswählen (ohne Geburtstage).',lambda:calendar_settings_dialog(self,w))]),
             ('Lizenz & Info',[
                 ('✓','Lizenzverwaltung','Lizenzschlüssel und Status einsehen.',self.license_settings),
                 ('ⓘ','Über Worship Studio','Versionsinformationen anzeigen.',self.about),
@@ -448,7 +449,11 @@ class DisplayTools:
                     count+=1
                     card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
                     card.pack(fill='x',pady=(0,10))
-                    icon=tk.Label(card,text=symbol,bg=surface,fg=ink,font=('TkDefaultFont',20,'bold'),width=3)
+                    if symbol in ('calendar','book'):
+                        icon=tk.Canvas(card,bg=surface,highlightthickness=0,width=44,height=32)
+                        draw_toolbar_icon(icon,symbol,22,16,ink,size=24)
+                    else:
+                        icon=tk.Label(card,text=symbol,bg=surface,fg=ink,font=('TkDefaultFont',20,'bold'),width=3)
                     icon.pack(side='left',padx=(0,10))
                     arrow=tk.Label(card,text='›',bg=surface,fg=muted,font=('TkDefaultFont',22));arrow.pack(side='right')
                     words=tk.Frame(card,bg=surface);words.pack(side='left',fill='both',expand=True)

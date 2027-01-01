@@ -186,6 +186,11 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         oval(3,16,9,21);oval(15,14,21,19)
     elif name=='book':
         line(12,5,8,3,3,3,3,19,8,19,12,21,16,19,21,19,21,3,16,3,12,5,12,21)
+    elif name=='calendar':
+        rect(3,5,21,21)
+        line(7,3,7,7);line(17,3,17,7);line(3,10,21,10)
+        for cx in (7,12,17):
+            for cy in (14,18):oval(cx-.45,cy-.45,cx+.45,cy+.45,filled=True)
     elif name=='media':
         rect(3,4,21,20);oval(6,7,10,11)
         line(3,17,9,12,13,16,17,11,21,15)
