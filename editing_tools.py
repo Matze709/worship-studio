@@ -181,14 +181,14 @@ class EditingTools:
                 self.list.selection_clear(0,'end');self.select()
         return self.context_selected(event,self.list.canvas)
 
-    def modern_menu(self,event,widget,items,title='Aktionen',output_row=None):
+    def modern_menu(self,event,widget,items,title='Aktionen',output_row=None,*,anchor=None,compact=False,submenu_labels=(),back=None):
         """Palette-aware floating menu with keyboard navigation and outside dismissal."""
         previous=getattr(self,'context_window',None)
         if previous is not None and previous.winfo_exists():previous.destroy()
         p=self.ui_palette
         w=tk.Toplevel(widget.winfo_toplevel());self.context_window=w
         w.withdraw();w.overrideredirect(True)
-        anchor=context_anchor(event,widget)
+        anchor=anchor if anchor is not None else context_anchor(event,widget)
         area=menu_work_area(widget,*anchor)
         available_width,available_height=menu_available_size(area)
         w.configure(bg=p['edge'])
@@ -198,6 +198,7 @@ class EditingTools:
         title_label=tk.Label(title_line,text=title[:55],bg=p['panel'],fg=p['ink'],anchor='w',font=('TkDefaultFont',11,'bold'),padx=4,pady=4)
         title_label.configure(wraplength=max(80,available_width-90))
         title_label.pack(side='left',fill='x',expand=True)
+        if not title and output_row is None:header.pack_forget()
         editing=[False]
         if output_row is not None:
             edit_button=ttk.Button(title_line,text='✎',width=3,command=lambda:begin_title_edit())
@@ -245,7 +246,7 @@ class EditingTools:
             bg=p['danger'] if danger else p['raised']
             band=tk.Frame(parent,bg=bg);band.pack(fill='x',pady=(4,2))
             tk.Frame(band,bg=p['red'] if danger else p['accent'],width=4).pack(side='left',fill='y')
-            tk.Label(band,text=title.upper(),bg=bg,fg=p['red'] if danger else p['ink'],font=('TkDefaultFont',9,'bold'),anchor='w',padx=9,pady=4).pack(side='left',fill='x',expand=True)
+            tk.Label(band,text=title.upper(),bg=bg,fg=p['red'] if danger else p['ink'],font=('TkDefaultFont',11 if compact else 9,'bold'),anchor='w',padx=9,pady=4).pack(side='left',fill='x',expand=True)
         if output_row is not None:
             # The menu itself scrolls, so all outputs can use the direct checkboxes.
             section_header(frame,'Anzeige auf')
@@ -265,7 +266,7 @@ class EditingTools:
                 columns=2 if len(self.output_profiles)<=4 and all(len(p['name'])<=24 for p in self.output_profiles) else 1
                 ttk.Checkbutton(section,text=name,variable=choices[profile['id']],command=persist).grid(row=2+j//columns,column=j%columns,sticky='w',padx=(0,8))
             tk.Frame(frame,bg=p['edge'],height=1).pack(fill='x',padx=7,pady=3)
-        rows=[];commands=[];current=[0];oldfocus=widget.focus_get()
+        rows=[];commands=[];submenus=set();current=[0];oldfocus=widget.focus_get()
         def close(restore_focus=True):
             if w.winfo_exists():
                 cancel_pending()
@@ -298,7 +299,9 @@ class EditingTools:
                 section_header(frame,group,group=='Entfernen')
                 last=group
             i=len(rows);fg=p['red'] if group=='Entfernen' else p['ink']
-            l=tk.Label(frame,text='›  '+label,bg=p['panel'],fg=fg,anchor='w',padx=19,pady=4,cursor='hand2',font=('TkDefaultFont',10))
+            if label in submenu_labels:submenus.add(i)
+            text=(label+('   ›' if i in submenus else '')) if compact else '›  '+label
+            l=tk.Label(frame,text=text,bg=p['panel'],fg=fg,anchor='w',padx=19,pady=4,cursor='hand2',font=('TkDefaultFont',11 if compact else 10))
             l.pack(fill='x');rows.append((l,fg));commands.append(fn)
             l.bind('<Enter>',lambda e,i=i:activate(i));l.bind('<ButtonRelease-1>',lambda e,i=i:run(i))
         if not rows:w.destroy();return 'break'
@@ -310,6 +313,14 @@ class EditingTools:
         w.bind('<Escape>',menu_escape)
         w.bind('<Up>',lambda e:None if editing[0] else step(-1))
         w.bind('<Down>',lambda e:None if editing[0] else step(1))
+        if submenu_labels:
+            def open_submenu(e):
+                if current[0] in submenus:run(current[0]);return 'break'
+            w.bind('<Right>',open_submenu)
+        if back is not None:
+            def parent_menu(e):
+                close();self.guarded(back);return 'break'
+            w.bind('<Left>',parent_menu)
         def menu_activate(e):
             if editing[0] or isinstance(e.widget,(ttk.Checkbutton,ttk.Button,ttk.Entry)):return
             run(current[0]);return 'break'
@@ -326,7 +337,7 @@ class EditingTools:
             # body to the monitor work area (not the whole virtual desktop).
             w.update_idletasks()
             full_height=frame.winfo_reqheight()
-            chrome=header.winfo_reqheight()+2
+            chrome=(header.winfo_reqheight() if title or output_row is not None else 0)+2
             max_body=max(1,available_height-chrome)
             scroll=full_height>max_body
             if scroll:bar.grid(row=0,column=1,sticky='ns')

@@ -51,51 +51,26 @@ def header_brand_image(image,dark=False):
     im.thumbnail((88,56),Image.Resampling.LANCZOS)
     return im
 
-def populate_add_menu(app,menu,menu_factory=None):
-    """Build native, keyboard-operable groups; keep common actions one click away."""
-    menu_factory=menu_factory or tk.Menu
-    # Delete cascades before destroying their owned submenus. Rebuilding after
-    # a developer-mode change must not leave duplicate entries or orphan menus.
-    old_children=menu.winfo_children()
-    if menu.index('end') is not None:menu.delete(0,'end')
-    for child in old_children:child.destroy()
-
-    def group(title):
-        if menu.index('end') is not None:menu.add_separator()
-        menu.add_command(label=title,state='disabled')
-
-    def command(label,callback):
-        menu.add_command(label=label,command=callback)
-
-    def cascade(label,items):
-        submenu=menu_factory(menu,tearoff=False)
-        for name,callback in items:submenu.add_command(label=name,command=callback)
-        menu.add_cascade(label=label,menu=submenu)
-
-    group('INHALTE')
-    command('Text',app.note)
-    command('Überschrift',app.heading_dialog)
-    command('Bibelstelle',app.add_bible)
-    cascade('Lieder',[
-        ('Lied aus Bibliothek',app.library),
-        ('Neues Lied',app.new),
-        ('Lied aus Datei …',app.import_song_file),
-    ])
-    group('MEDIEN')
-    command('Bild',app.add_image)
-    command('PowerPoint-Import …',app.add_presentation)
-    command('Audio / Video …',app.media_library)
-    group('WEITERE FUNKTIONEN')
-    cascade('Vorlagen',[(name,lambda k=kind:app.add_template(k))
-        for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',app.manage_templates)])
-    command('Countdown',app.add_countdown)
-    command('Live-Kamera',app.add_camera)
-
+def add_menu_groups(app):
+    """One grouped model for the operator menu, including current developer opt-ins."""
+    groups=[('INHALTE',[
+        ('Text',app.note),('Überschrift',app.heading_dialog),('Bibelstelle',app.add_bible),
+        ('Lieder',[
+            ('Lied aus Bibliothek',app.library),('Neues Lied',app.new),('Lied aus Datei …',app.import_song_file),
+        ]),
+    ]),('MEDIEN',[
+        ('Bild',app.add_image),('PowerPoint-Import …',app.add_presentation),('Audio / Video …',app.media_library),
+    ]),('WEITERE FUNKTIONEN',[
+        ('Vorlagen',[(name,lambda k=kind:app.add_template(k))
+            for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',app.manage_templates)]),
+        ('Countdown',app.add_countdown),('Live-Kamera',app.add_camera),
+    ])]
     enabled=developer_features(app.cfg)
-    if any(enabled.values()):
-        group('KI-ASSISTENTEN')
-        if enabled['bible_live']:command('Bibel-Live-Erkennung',app.speech_bible_dialog)
-        if enabled['song_ai']:command('KI-Liedassistent …',app.speech_song_dialog)
+    assistants=[]
+    if enabled['bible_live']:assistants.append(('Bibel-Live-Erkennung',app.speech_bible_dialog))
+    if enabled['song_ai']:assistants.append(('KI-Liedassistent …',app.speech_song_dialog))
+    if assistants:groups.append(('KI-ASSISTENTEN',assistants))
+    return groups
 
 
 def slide_heading(kind, override, default):
@@ -485,9 +460,7 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         tk.Label(toolbar,text='Arbeitsbereich',bg=PANEL,fg=ACCENT,font=('TkDefaultFont',11,'bold')).pack(side='left',padx=(5,16))
         for label,fn,icon in [('Lieder',self.library,'music'),('Bibel',self.add_bible,'book'),('Medien',self.media_library,'media')]:
             Action(toolbar,label,fn,p,icon=icon).pack(side='left',padx=3)
-        self.add_button=ttk.Menubutton(toolbar,text='+ Hinzufügen')
-        self.add_menu=tk.Menu(self.add_button,tearoff=False)
-        self.add_button.configure(menu=self.add_menu)
+        self.add_button=ttk.Button(toolbar,text='+ Hinzufügen   ▾',command=self.show_add_menu)
         self.add_button.pack(side='left',padx=4)
         Action(toolbar,'ChurchTools Import',self.churchtools_dialog,p,icon='download').pack(side='left',padx=4)
         Action(toolbar,'Einstellungen',self.software_settings,p,icon='settings').pack(side='left',padx=4)
@@ -699,6 +672,30 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
         self.sync_developer_features()
 
+    def show_add_menu(self,submenu=None):
+        # Aqua dims disabled native menu entries regardless of the app theme.
+        # Our floating menu uses real, non-interactive labels for group headings.
+        button=self.add_button
+        anchor=(button.winfo_rootx(),button.winfo_rooty()+button.winfo_height())
+        groups=add_menu_groups(self)
+        back=None;submenu_labels=set();items=[]
+        if submenu is not None:
+            entries=next((action for _,group in groups for label,action in group
+                          if label==submenu and isinstance(action,list)),None)
+            if entries is not None:
+                back=lambda:self.show_add_menu()
+                items=[(submenu,'‹ Zurück',back)]+[(submenu,label,action) for label,action in entries]
+            else:submenu=None
+        if submenu is None:
+            for group,entries in groups:
+                for label,action in entries:
+                    if isinstance(action,list):
+                        submenu_labels.add(label)
+                        action=lambda name=label:self.show_add_menu(name)
+                    items.append((group,label,action))
+        return self.modern_menu(None,button,items,title='',anchor=anchor,compact=True,
+                                submenu_labels=submenu_labels,back=back)
+
     def sync_developer_features(self):
         enabled=developer_features(self.cfg)
         # Close only a disabled module, never the other assistant or live output.
@@ -706,7 +703,6 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         if controller is not None and not controller.closed:
             key='song_ai' if controller.lyrics else 'bible_live'
             if not enabled[key]:controller.close()
-        populate_add_menu(self,self.add_menu)
         tabs=self.workspace_tabs;workspace=self.bible_speech_workspace
         if enabled['bible_live']:
             if tabs.tab(workspace,'state')=='hidden':tabs.add(workspace)

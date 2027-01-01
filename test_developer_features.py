@@ -6,29 +6,10 @@ from unittest.mock import Mock,patch
 
 from developer_features import developer_features,save_developer_features,developer_settings_dialog,SETTINGS_KEY
 from settings_store import load_settings,save_settings
-from studio_ui import StudioUI
+from studio_ui import StudioUI,add_menu_groups
 from speech_bible_dialog import SpeechBibleTools
 from bible_editor_dock import BibleEditorDock
 
-
-class Menu:
-    def __init__(self,parent=None,**kwargs):
-        self.parent=parent;self.entries=[];self.children=[]
-        if parent is not None:parent.children.append(self)
-    @property
-    def labels(self):return [options.get('label','---') for _,options in self.entries]
-    def index(self,label):
-        return (len(self.entries)-1 if self.entries else None) if label=='end' else self.labels.index(label)
-    def winfo_children(self):return list(self.children)
-    def delete(self,start,end):self.entries.clear()
-    def destroy(self):self.parent.children.remove(self)
-    def add_command(self,**options):self.entries.append(('command',options))
-    def add_separator(self):self.entries.append(('separator',{}))
-    def add_cascade(self,**options):self.entries.append(('cascade',options))
-    def options(self,label):return self.entries[self.index(label)][1]
-    def invoke(self,label):
-        options=self.options(label)
-        if options.get('state')!='disabled':options['command']()
 
 
 class Notebook:
@@ -40,15 +21,14 @@ class Notebook:
 
 
 class DeveloperModeTests(unittest.TestCase):
-    def setUp(self):
-        menu_patch=patch('studio_ui.tk.Menu',Menu)
-        menu_patch.start();self.addCleanup(menu_patch.stop)
-
     def make(self):
         a=Mock(cfg={},speech_bible_controller=None)
-        a.add_menu=Menu();a.workspace_tabs=Notebook();a.bible_speech_workspace='bible'
+        a.workspace_tabs=Notebook();a.bible_speech_workspace='bible'
         a.presentation_workspace='presentation'
         a.show_presentation_workspace.side_effect=lambda:setattr(a.workspace_tabs,'selected','presentation')
+        a.show_add_menu.side_effect=lambda submenu=None:StudioUI.show_add_menu(a,submenu)
+        a.add_button.winfo_rootx.return_value=40;a.add_button.winfo_rooty.return_value=60
+        a.add_button.winfo_height.return_value=30
         return a
 
     def test_default_and_invalid_settings_are_disabled(self):
@@ -57,39 +37,47 @@ class DeveloperModeTests(unittest.TestCase):
 
     def test_independent_menu_and_tab_visibility_without_duplicates(self):
         a=self.make()
-        base=['INHALTE','Text','Überschrift','Bibelstelle','Lieder',
-              '---','MEDIEN','Bild','PowerPoint-Import …','Audio / Video …',
-              '---','WEITERE FUNKTIONEN','Vorlagen','Countdown','Live-Kamera']
+        base=[('INHALTE',['Text','Überschrift','Bibelstelle','Lieder']),
+              ('MEDIEN',['Bild','PowerPoint-Import …','Audio / Video …']),
+              ('WEITERE FUNKTIONEN',['Vorlagen','Countdown','Live-Kamera'])]
         for bible,song in ((False,False),(True,False),(False,True),(True,True),(True,True),(False,False)):
             a.cfg={SETTINGS_KEY:{'bible_live':bible,'song_ai':song}}
             StudioUI.sync_developer_features(a)
-            expected=base+(['---','KI-ASSISTENTEN'] if bible or song else [])+(['Bibel-Live-Erkennung'] if bible else [])+(['KI-Liedassistent …'] if song else [])
-            self.assertEqual(a.add_menu.labels,expected)
-            self.assertEqual(len(a.add_menu.children),2)
-            self.assertEqual(a.add_menu.options('Lieder')['menu'].labels,['Lied aus Bibliothek','Neues Lied','Lied aus Datei …'])
-            for header in ('INHALTE','MEDIEN','WEITERE FUNKTIONEN')+ (('KI-ASSISTENTEN',) if bible or song else ()):
-                self.assertEqual(a.add_menu.options(header)['state'],'disabled')
+            groups=add_menu_groups(a)
+            expected=base+([('KI-ASSISTENTEN',(['Bibel-Live-Erkennung'] if bible else [])+(['KI-Liedassistent …'] if song else []))] if bible or song else [])
+            self.assertEqual([(group,[name for name,_ in entries]) for group,entries in groups],expected)
             self.assertEqual(a.workspace_tabs.state,'normal' if bible else 'hidden')
+            StudioUI.show_add_menu(a)
+            args,kwargs=a.modern_menu.call_args
+            self.assertEqual([(g,label) for g,label,_ in args[2]],[(g,label) for g,labels in expected for label in labels])
+            self.assertEqual(kwargs['anchor'],(40,90))
+            self.assertEqual(kwargs['submenu_labels'],{'Lieder','Vorlagen'})
+            self.assertTrue(kwargs['compact'])
         a.bible_editor_dock.sync_developer_visibility.assert_called()
         a.go.assert_not_called();a.black.assert_not_called()
 
     def test_grouped_commands_keep_original_actions(self):
         from template_tools import TEMPLATE_NAMES
         a=self.make();a.cfg={SETTINGS_KEY:{'bible_live':True,'song_ai':True}}
-        StudioUI.sync_developer_features(a)
+        StudioUI.show_add_menu(a)
+        actions={label:fn for _,label,fn in a.modern_menu.call_args.args[2]}
         for label,method in [('Text','note'),('Überschrift','heading_dialog'),('Bibelstelle','add_bible'),
             ('Bild','add_image'),('PowerPoint-Import …','add_presentation'),('Audio / Video …','media_library'),
             ('Countdown','add_countdown'),('Live-Kamera','add_camera'),
             ('Bibel-Live-Erkennung','speech_bible_dialog'),('KI-Liedassistent …','speech_song_dialog')]:
-            a.add_menu.invoke(label)
-            getattr(a,method).assert_called_once_with()
-        songs=a.add_menu.options('Lieder')['menu']
+            actions[label]();getattr(a,method).assert_called_once_with()
+        actions['Lieder']()
+        songs={label:fn for _,label,fn in a.modern_menu.call_args.args[2]}
+        self.assertEqual(list(songs),['‹ Zurück','Lied aus Bibliothek','Neues Lied','Lied aus Datei …'])
         for label,method in [('Lied aus Bibliothek','library'),('Neues Lied','new'),('Lied aus Datei …','import_song_file')]:
-            songs.invoke(label);getattr(a,method).assert_called_once_with()
-        templates=a.add_menu.options('Vorlagen')['menu']
+            songs[label]();getattr(a,method).assert_called_once_with()
+        songs['‹ Zurück']()
+        self.assertEqual(a.modern_menu.call_args.kwargs['submenu_labels'],{'Lieder','Vorlagen'})
+        actions['Vorlagen']()
+        templates={label:fn for _,label,fn in a.modern_menu.call_args.args[2]}
         for kind,name in TEMPLATE_NAMES.items():
-            templates.invoke(name);a.add_template.assert_called_with(kind)
-        templates.invoke('Vorlagen verwalten …');a.manage_templates.assert_called_once_with()
+            templates[name]();a.add_template.assert_called_with(kind)
+        templates['Vorlagen verwalten …']();a.manage_templates.assert_called_once_with()
         a.go.assert_not_called();a.black.assert_not_called()
 
     def test_disabling_current_module_closes_only_that_module(self):
@@ -157,29 +145,46 @@ class DeveloperModeTests(unittest.TestCase):
 
 
 class NativeGroupedMenuTests(unittest.TestCase):
-    def test_native_menu_can_be_rebuilt_with_separators_and_cascades(self):
+    def test_group_headers_are_high_contrast_and_not_actions(self):
         import tkinter as tk
-        from studio_ui import populate_add_menu
+        from tkinter import ttk
+        from editing_tools import EditingTools
+        from workspace_style import palette
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest(str(exc))
-        root.withdraw()
         try:
-            a=Mock(cfg={})
-            menu=tk.Menu(root,tearoff=False)
-            for bible,song in ((False,False),(True,True),(False,True),(False,False)):
-                a.cfg={SETTINGS_KEY:{'bible_live':bible,'song_ai':song}}
-                populate_add_menu(a,menu)
-                labels=[menu.entrycget(i,'label') for i in range(menu.index('end')+1)
-                        if menu.type(i)!='separator']
-                self.assertIn('Lieder',labels)
-                self.assertEqual('KI-ASSISTENTEN' in labels,bible or song)
-                self.assertEqual('Bibel-Live-Erkennung' in labels,bible)
-                self.assertEqual('KI-Liedassistent …' in labels,song)
-                self.assertEqual(menu.entrycget('INHALTE','state'),'disabled')
-                self.assertEqual(menu.type('Lieder'),'cascade')
-                self.assertEqual(len(menu.winfo_children()),2)
-                songs=root.nametowidget(menu.entrycget('Lieder','menu'))
-                self.assertEqual(songs.entrycget(0,'label'),'Lied aus Bibliothek')
-            songs.invoke(0);a.library.assert_called_once_with()
+            root.geometry('700x650+20+40')
+            a=Mock(cfg={SETTINGS_KEY:{'bible_live':True,'song_ai':True}})
+            a.context_window=None;a.add_button=ttk.Button(root,text='+ Hinzufügen')
+            a.add_button.pack(anchor='nw');root.update()
+            a.guarded.side_effect=lambda fn:fn()
+            a.modern_menu.side_effect=lambda *args,**kwargs:EditingTools.modern_menu(a,*args,**kwargs)
+            a.show_add_menu.side_effect=lambda submenu=None:StudioUI.show_add_menu(a,submenu)
+            def walk(parent):
+                for child in parent.winfo_children():
+                    yield child;yield from walk(child)
+            for mode in ('light','dark'):
+                a.ui_palette=palette(mode)
+                StudioUI.show_add_menu(a);root.update_idletasks()
+                window=a.context_window
+                labels={w.cget('text'):w for w in walk(window) if isinstance(w,tk.Label)}
+                for name in ('INHALTE','MEDIEN','WEITERE FUNKTIONEN','KI-ASSISTENTEN'):
+                    header=labels[name]
+                    self.assertEqual(header.cget('foreground'),a.ui_palette['ink'])
+                    self.assertEqual(header.cget('background'),a.ui_palette['raised'])
+                    self.assertFalse(header.bind('<ButtonRelease-1>'))
+                self.assertIn('Lieder   ›',labels)
+                # Trigger the submenu through the same click callback used in the UI.
+                labels['Lieder   ›'].event_generate('<ButtonRelease-1>')
+                root.update_idletasks()
+                self.assertFalse(window.winfo_exists())
+                submenu=a.context_window
+                labels={w.cget('text'):w for w in walk(submenu) if isinstance(w,tk.Label)}
+                self.assertIn('‹ Zurück',labels)
+                self.assertIn('Lied aus Bibliothek',labels)
+                labels['Lied aus Bibliothek'].event_generate('<ButtonRelease-1>')
+                root.update_idletasks()
+                self.assertFalse(submenu.winfo_exists())
+            self.assertEqual(a.library.call_count,2)
             a.go.assert_not_called()
         finally:root.destroy()
