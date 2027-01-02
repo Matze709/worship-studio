@@ -93,11 +93,13 @@ class DisplayTests(unittest.TestCase):
                 add.options['command']()
             tree.configure.assert_any_call(height=6)
             scroll=next(item for item in widgets if item.options.get('orient')=='vertical')
-            scroll.pack.assert_called_once()
+            callback=next(call.kwargs['yscrollcommand'] for call in tree.configure.call_args_list if 'yscrollcommand' in call.kwargs)
+            callback('0','1');scroll.pack.assert_not_called()
+            callback('0',str(6/7));scroll.pack.assert_called_once()
             remove=next(item for item in widgets if item.options.get('text')=='Ausgabe entfernen')
             with patch('display_tools.mb.askyesno',return_value=True):
                 remove.options['command']()
-            scroll.pack_forget.assert_called()
+            callback('0','1');scroll.pack_forget.assert_called_once()
             self.assertEqual(tree.delete.call_count,1)
             by_label={item.options.get('text'):item for item in widgets if item.options.get('text')}
             startup=by_label['Beim Programmstart']

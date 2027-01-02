@@ -177,6 +177,16 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
              patch('developer_features.developer_settings_dialog') as developer, \
              patch('workspace_style.draw_toolbar_icon',wraps=draw_toolbar_icon) as icon:
             DisplayTools.software_settings(a)
+            viewport=next(item for item in widgets if any('yscrollcommand' in call.kwargs for call in item.configure.call_args_list))
+            scrollbar=next(item for item in widgets if item.options.get('orient')=='vertical')
+            update=next(call.kwargs['yscrollcommand'] for call in viewport.configure.call_args_list if 'yscrollcommand' in call.kwargs)
+            update('0','1');scrollbar.pack.assert_not_called()
+            update('0','.5');scrollbar.pack.assert_called_once()
+            update('0','1');scrollbar.pack_forget.assert_called_once()
+            wheel=next(call.args[1] for call in viewport.bind.call_args_list if call.args[0]=='<MouseWheel>')
+            wheel(SimpleNamespace(delta=-120));viewport.yview_scroll.assert_not_called()
+            viewport.yview.return_value=(0,.5)
+            wheel(SimpleNamespace(delta=-120));viewport.yview_scroll.assert_called_once_with(1,'units')
             self.assertEqual([call.args[1] for call in icon.call_args_list],['palette','folder'])
             for call in icon.call_args_list:
                 self.assertEqual(call.kwargs['size'],24)
@@ -190,11 +200,10 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             category=next(item for item in widgets if item.options.get('text')=='Lieder')
             choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
             choose(SimpleNamespace(widget=category))
-            section_icon=next(call for call in icon.call_args_list if call.args[1]=='section_colors')
+            section_icon=icon.call_args
+            self.assertEqual(section_icon.args[1],'palette')
             self.assertEqual(section_icon.kwargs['size'],24)
-            from editing_tools import SECTION_COLORS
-            self.assertEqual([call.kwargs['fill'] for call in section_icon.args[0].create_rectangle.call_args_list],
-                             [SECTION_COLORS[key] for key in ('verse','chorus','bridge')])
+            self.assertTrue(all(call.kwargs['fill']==section_icon.args[4] for call in section_icon.args[0].create_oval.call_args_list))
             card=next(item for item in widgets if item.options.get('text')=='Abschnittsfarben')
             next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')(SimpleNamespace(widget=card))
             a.section_color_settings.assert_called_once_with()

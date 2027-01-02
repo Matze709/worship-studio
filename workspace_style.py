@@ -2,7 +2,7 @@
 import tkinter as tk
 from bisect import bisect_right
 from tkinter import ttk, font as tkfont
-from editing_tools import safe_color, contrast, SECTION_COLORS
+from editing_tools import safe_color, contrast
 from plan_groups import drag_boundary, group_end
 from combination_tools import child_rows, position_label
 from audio_playback_tools import playback_track
@@ -197,11 +197,6 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         rect(2,3,22,17)
         line(12,17,12,21);line(7,21,17,21)
         oval(12,5,19,12);line(15.5,6.6,15.5,8.5,17.2,8.5)
-    elif name=='section_colors':
-        # The same coloured strips as verse, chorus and bridge tiles.
-        for cy,key in ((5,'verse'),(12,'chorus'),(19,'bridge')):
-            canvas.create_rectangle(*coords((3,cy-2.5,21,cy+2.5)),
-                                    fill=SECTION_COLORS[key],outline=color,width=max(.75,scale*.65))
     elif name=='palette':
         # Paint palette outline with a thumb notch and three paint wells.
         canvas.create_line(*coords((12,3,18,3,21,8,21,12,18,15,14,15,13,17,15,20,11,22,5,19,2,14,3,8,7,4,12,3)),

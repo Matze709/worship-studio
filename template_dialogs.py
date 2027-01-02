@@ -1,6 +1,7 @@
 """Editors for reusable announcement templates."""
 import copy
 import tkinter as tk
+from auto_scrollbar import auto_hide_scrollbar
 from font_size_controls import font_size_dropdown
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb
 from slide_layout import slide_rect
@@ -164,8 +165,8 @@ class TemplateDialogs:
             table.heading('day',text='Tag / Datum');table.column('day',width=105,minwidth=70,stretch=False)
             table.heading('time',text='Uhrzeit');table.column('time',width=65,minwidth=55,stretch=False)
         table.heading('text',text='Name' if kind=='birthday' else 'Termin' if kind=='weekly' else 'Gebetsanliegen');table.column('text',width=210,minwidth=90)
-        scrollbar=ttk.Scrollbar(table_frame,command=table.yview);scrollbar.pack(side='right',fill='y')
-        table.configure(yscrollcommand=scrollbar.set);table.pack(side='left',fill='both',expand=True)
+        scrollbar=ttk.Scrollbar(table_frame,command=table.yview)
+        table.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(table,scrollbar)
         def refresh(selected=None):
             if kind=='birthday':
                 entries.sort(key=lambda e:(int(e['date'][3:5]),int(e['date'][:2]),e['text'].casefold()))

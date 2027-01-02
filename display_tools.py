@@ -2,6 +2,8 @@
 import sys
 import tkinter as tk
 from tkinter import ttk, messagebox as mb
+from auto_scrollbar import auto_hide_scrollbar, can_scroll
+from font_size_controls import WHEEL_EVENTS, wheel_step
 from output_profiles import validate_outputs, new_output, selected_outputs, output_names, BACKGROUND_MODES
 
 def windows_displays():
@@ -395,7 +397,7 @@ class DisplayTools:
                 ('keyboard','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
             ('Lieder',[
                 ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),
-                ('section_colors','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
+                ('palette','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
                 ('book','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
@@ -421,15 +423,15 @@ class DisplayTools:
         holder=ttk.Frame(main);holder.pack(fill='both',expand=True)
         canvas=tk.Canvas(holder,bg=bg,highlightthickness=0)
         scroll=ttk.Scrollbar(holder,orient='vertical',command=canvas.yview)
-        canvas.configure(yscrollcommand=scroll.set)
-        scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True)
+        canvas.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(canvas,scroll)
         content=tk.Frame(canvas,bg=bg)
         window=canvas.create_window((0,0),window=content,anchor='nw')
         content.bind('<Configure>',lambda event:canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>',lambda event:canvas.itemconfigure(window,width=event.width))
         current=['Allgemein'];buttons={}
         def wheel(event):
-            if event.delta:canvas.yview_scroll(-1 if event.delta>0 else 1,'units')
+            step=wheel_step(event)
+            if step and can_scroll(canvas):canvas.yview_scroll(step,'units')
             return 'break'
         def render(*args):
             p=self.ui_palette
@@ -450,7 +452,7 @@ class DisplayTools:
                     count+=1
                     card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
                     card.pack(fill='x',pady=(0,10))
-                    if symbol in ('calendar','book','keyboard','palette','folder','screen_layout','section_colors'):
+                    if symbol in ('calendar','book','keyboard','palette','folder','screen_layout'):
                         icon=tk.Canvas(card,bg=surface,highlightthickness=0,width=44,height=32)
                         draw_toolbar_icon(icon,symbol,22,16,ink,size=30 if symbol in ('keyboard','screen_layout') else 24)
                     else:
@@ -462,7 +464,7 @@ class DisplayTools:
                     detail=tk.Label(words,text=desc,bg=surface,fg=muted,anchor='w',justify='left',wraplength=350);detail.pack(fill='x',pady=(4,0))
                     for widget in (card,icon,arrow,words,name,detail):
                         widget.bind('<Button-1>',lambda event,fn=fn:self.guarded(fn))
-                        widget.bind('<MouseWheel>',wheel)
+                        for sequence in WHEEL_EVENTS:widget.bind(sequence,wheel)
                     card.configure(takefocus=True)
                     card.bind('<Return>',lambda event,fn=fn:self.guarded(fn))
                     card.bind('<space>',lambda event,fn=fn:self.guarded(fn))
@@ -479,7 +481,7 @@ class DisplayTools:
                 event.widget.focus_set();select(name);return 'break'
             b.bind('<Button-1>',choose_category);b.bind('<Return>',choose_category);b.bind('<space>',choose_category)
             b.pack(fill='x',pady=3);buttons[category]=b
-        canvas.bind('<MouseWheel>',wheel)
+        for sequence in WHEEL_EVENTS:canvas.bind(sequence,wheel)
         query.trace_add('write',render)
         def refresh_settings_palette():
             position=canvas.yview()[0]
@@ -540,13 +542,10 @@ class DisplayTools:
         tree=ttk.Treeview(list_panel,show='tree',selectmode='browse',height=min(6,max(2,len(profiles))))
         tree.column('#0',width=192,minwidth=150,stretch=True)
         scrollbar=ttk.Scrollbar(list_panel,orient='vertical',command=tree.yview)
-        tree.configure(yscrollcommand=scrollbar.set)
-        tree.pack(side='left',fill='x',expand=True)
+        tree.pack(side='left',fill='x',expand=True);auto_hide_scrollbar(tree,scrollbar)
         def resize_output_list():
             # Only reserve space for actual entries. Keep larger setups scrollable.
             tree.configure(height=min(6,max(2,len(profiles))))
-            if len(profiles)>6:scrollbar.pack(side='right',fill='y',before=tree)
-            else:scrollbar.pack_forget()
         def open_saved():
             n=current[0]
             if n not in self.targets:raise ValueError('Bitte die neue Ausgabe zuerst speichern.')
@@ -662,8 +661,8 @@ class DisplayTools:
         ttk.Separator(f).pack(fill='x',pady=5)
         holder=ttk.Frame(f);holder.pack(fill='both',expand=True)
         canvas=tk.Canvas(holder,bg=self.ui_palette['panel'],highlightthickness=0,height=200)
-        bar=ttk.Scrollbar(holder,command=canvas.yview);bar.pack(side='right',fill='y')
-        canvas.pack(side='left',fill='both',expand=True);canvas.configure(yscrollcommand=bar.set)
+        bar=ttk.Scrollbar(holder,command=canvas.yview)
+        canvas.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(canvas,bar)
         options=ttk.Frame(canvas);item=canvas.create_window(0,0,anchor='nw',window=options)
         options.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width))

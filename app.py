@@ -8,6 +8,7 @@ if __name__ == '__main__':
     multiprocessing.freeze_support()
 
 import tkinter as tk
+from auto_scrollbar import auto_hide_scrollbar
 from font_size_controls import font_size_dropdown
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd
 import json, re, sqlite3, sys, os, time, xml.etree.ElementTree as ET
@@ -2451,8 +2452,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         table=ttk.Treeview(left,columns=('title','source'),show='headings',selectmode='browse',height=12)
         table.heading('title',text='Liedtitel');table.heading('source',text='Herkunft')
         table.column('title',width=290,minwidth=150,stretch=True);table.column('source',width=120,minwidth=90,stretch=False)
-        sb=ttk.Scrollbar(left,command=table.yview);sb.pack(side='right',fill='y')
-        table.pack(fill='both',expand=True);table.configure(yscrollcommand=sb.set)
+        sb=ttk.Scrollbar(left,command=table.yview)
+        table.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(table,sb)
         loader=LoadingIndicator(table,self.ui_palette)
         ttk.Label(right,text='LIEDVORSCHAU',style='DialogSection.TLabel').pack(anchor='w')
         preview_title=tk.StringVar(master=w,value='Lied auswählen')
@@ -2461,8 +2462,8 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         ttk.Label(right,textvariable=preview_meta,style='DialogMuted.TLabel',wraplength=310).pack(anchor='w',pady=(0,6))
         pane=ttk.Frame(right);pane.pack(fill='both',expand=True)
         preview=tk.Text(pane,wrap='word',width=28,height=10,padx=10,pady=8,state='disabled')
-        ps=ttk.Scrollbar(pane,command=preview.yview);ps.pack(side='right',fill='y')
-        preview.pack(fill='both',expand=True);preview.configure(yscrollcommand=ps.set)
+        ps=ttk.Scrollbar(pane,command=preview.yview)
+        preview.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(preview,ps)
         data=[];catalog=[];cache={};client=None;busy=False;catalog_loading=False
         catalog_loaded=False;catalog_identity=None
         file_options={};preview_errors={};preview_labels={};arrangement_picker=None

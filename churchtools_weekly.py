@@ -1,5 +1,7 @@
 """Read-only ChurchTools calendar import for the existing weekly template."""
 import datetime as dt
+from auto_scrollbar import auto_hide_scrollbar, can_scroll
+from font_size_controls import wheel_step
 from weekly_template import DAYS, weekly_dates, weekly_entry, weekly_sort, next_service_week
 
 DEFAULT_CALENDARS=(
@@ -149,14 +151,15 @@ def calendar_settings_dialog(app,parent):
     footer=ttk.Frame(body);footer.pack(side='bottom',fill='x',pady=(8,0))
     holder=ttk.Frame(body);holder.pack(fill='both',expand=True)
     canvas=tk.Canvas(holder,bg=app.ui_palette['panel'],highlightthickness=0)
-    bar=ttk.Scrollbar(holder,command=canvas.yview);bar.pack(side='right',fill='y')
-    canvas.configure(yscrollcommand=bar.set);canvas.pack(side='left',fill='both',expand=True)
+    bar=ttk.Scrollbar(holder,command=canvas.yview)
+    canvas.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(canvas,bar)
     panel=ttk.Frame(canvas);window=canvas.create_window(0,0,anchor='nw',window=panel)
     panel.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
     canvas.bind('<Configure>',lambda e:canvas.itemconfigure(window,width=e.width))
     def wheel(e):
-        delta=getattr(e,'delta',0)
-        canvas.yview_scroll(-2 if getattr(e,'num',0)==4 or delta>0 else 2,'units');return 'break'
+        step=wheel_step(e)
+        if step and can_scroll(canvas):canvas.yview_scroll(step*2,'units')
+        return 'break'
     for sequence in ('<MouseWheel>','<Button-4>','<Button-5>'):w.bind(sequence,wheel)
     choices={};client=None
     def save():
