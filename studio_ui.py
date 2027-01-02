@@ -540,14 +540,16 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
         audio_buttons=tk.Frame(self.audio_controls,bg=WELL);audio_buttons.pack(fill='x',pady=(4,4))
         self.audio_toggle_button=Action(audio_buttons,'Start',self.toggle_audio,p,'primary',width=90,height=36,icon='play')
         self.audio_toggle_button.pack(side='left')
-        self.audio_stop_button=Action(audio_buttons,'Stopp',self.stop_audio,p,'danger',width=80,height=36,icon='stop')
+        self.audio_stop_button=Action(audio_buttons,'Stopp',self.stop_audio,p,'danger',width=80,height=36,icon='stop',outlined=True)
         self.audio_stop_button.pack(side='left',padx=(4,0))
         self.audio_loop=tk.BooleanVar(master=self.r,value=False)
-        self.audio_loop_button=Action(audio_buttons,'Loop aus',self.toggle_audio_loop,p,width=92,height=36)
+        self.audio_loop_button=Action(audio_buttons,'Loop aus',self.toggle_audio_loop,p,'outline',width=92,height=36,outlined=True)
         self.audio_loop_button.pack(side='left',padx=(4,0))
+        self.audio_close_button=Action(audio_buttons,'Schließen',self.close_audio_controls,p,'outline',width=86,height=36)
+        self.audio_close_button.pack(side='right',padx=(4,0))
         def loop_appearance(*args):
             active=self.audio_loop.get()
-            self.audio_loop_button.variant='primary' if active else 'normal'
+            self.audio_loop_button.variant='primary' if active else 'outline'
             self.audio_loop_button.set_text('Loop an' if active else 'Loop aus')
         self.audio_loop.trace_add('write',loop_appearance)
         audio_footer=tk.Frame(self.audio_controls,bg=WELL);audio_footer.pack(fill='x',pady=(2,0))

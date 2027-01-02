@@ -99,6 +99,37 @@ class OfflineLiveTests(unittest.TestCase):
         a.parts.mark_live.assert_called_with(None,None)
         a.live.clear.assert_called_once()
 
+    def test_native_powerpoint_internal_preview_has_no_external_window(self):
+        a=self.make_app()
+        row={'kind':'native_presentation','title':'Testpräsentation','slide_count':2}
+        a.rows=[row];a.slides=[('', 'Folie 1'),('', 'Folie 2')]
+        a.row_outputs.return_value=['Stage']
+        with patch('app.list_displays',return_value=[{'id':'laptop','primary':True}]),\
+                patch('app.SlideSurface',side_effect=lambda *x,**k:memory_surface()),\
+                patch('native_powerpoint.native_preview_pages',return_value=['first.png','second.png']):
+            for index in (0,1):
+                a.parts.curselection.return_value=(index,)
+                App.go(a)
+                self.assertEqual(a.live.original,('first.png','second.png')[index])
+                self.assertEqual(a._offline_live_ids,{'Stage'})
+                self.assertEqual(a.live_output_id,'Stage')
+                a.parts.mark_live.assert_called_with(row,index)
+                self.assertIn('Standbild-Vorschau',a.status.set.call_args.args[0])
+            a.start_native.assert_not_called()
+            a.window.assert_not_called()
+
+    def test_missing_native_preview_does_not_open_office_or_change_live(self):
+        a=self.make_app()
+        row={'kind':'native_presentation','title':'Test','slide_count':1}
+        a.rows=[row];a.slides=[('', 'Folie 1')]
+        old=a.live.payload
+        with patch('app.list_displays',return_value=[{'id':'laptop','primary':True}]):
+            App.go(a)
+        a.request_native_previews.assert_called_once_with(row)
+        a.start_native.assert_not_called();a.window.assert_not_called()
+        a.parts.mark_live.assert_not_called()
+        self.assertEqual(a.live.payload,old)
+
     def test_slide_tile_red_even_when_selected_and_turquoise_only_for_preparation(self):
         from workspace_style import palette
         p=palette('light');row={'kind':'song','title':'Test'}

@@ -175,10 +175,12 @@ class NativePowerPointUI:
             message='PowerPoint-Vorschaubilder werden noch erzeugt. Bitte kurz warten und erneut „Live anzeigen“ wählen.'
             self.status.set(message);mb.showinfo('PowerPoint wird vorbereitet',message,parent=self.r)
             return
-        target=self.monitor_output if self.monitor_output in active else active[0]
+        connected=[key for key in active if key not in screens or screens[key] is not None]
+        if not connected:return
+        target=self.monitor_output if self.monitor_output in connected else connected[0]
         screen=screens.get(target)
-        for key in active:self.window(key,screens.get(key),checked=True)
-        self.native_mirror_ids=tuple(key for key in active if key!=target)
+        for key in connected:self.window(key,screens.get(key),checked=True)
+        self.native_mirror_ids=tuple(key for key in connected if key!=target)
         self.native_mirror_index=None
         self.native_frame_seen=False
         for key in self.native_mirror_ids:
@@ -212,6 +214,9 @@ class NativePowerPointUI:
         self.native_stop_reason=None
         self.native_target=target
         self._live_route_ids=tuple(active)
+        self._offline_live_ids=set(active)-set(connected)
+        self.live_output_id=target
+        self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
         self.live.set_output_clock(None)
         self.live.clear('PowerPoint startet …')
@@ -352,7 +357,7 @@ class NativePowerPointUI:
             # screen that can switch Spaces and hide the native slideshow.
             row=session.row
             previews=native_preview_pages(row)
-            names=' / '.join(self.output_name(n) for n in (self.native_target,*self.native_mirror_ids))
+            names=' / '.join(self.output_name(n) for n in vars(self).get('_live_route_ids',(self.native_target,*self.native_mirror_ids)))
             self.live_monitor_title.set('Live · '+names+' · PowerPoint (Standbild-Vorschau)')
             if previews:
                 try:self.draw_image(self.live,previews[value])
@@ -367,6 +372,9 @@ class NativePowerPointUI:
                 self.status.set(f'PowerPoint live · Folie {value+1}/{session.count} · weitere Ausgaben: Standbild'+warning)
             if session.held_at_end is True:
                 self.status.set(f'PowerPoint live · {self.output_name(self.native_target)} · Letzte Folie bleibt live'+warning)
+            offline=vars(self).get('_offline_live_ids',set())
+            if offline:
+                self.status.set(f'PowerPoint live · Folie {value+1}/{session.count} · Bildschirm fehlt: '+', '.join(self.output_name(n) for n in sorted(offline))+warning)
             if self.native_queue:self.native_submit(self.native_queue.pop(0))
             else:self.native_poll_job=self.r.after(1500,self.native_poll)
         threading.Thread(target=work,daemon=True,name='worship-native-powerpoint').start()
@@ -396,6 +404,7 @@ class NativePowerPointUI:
             secondary=self.windows.get(key)
             if secondary and secondary[0].winfo_exists() and not hold:secondary[1].clear()
         self._live_route_ids=(target,*self.native_mirror_ids) if hold else ()
+        self._offline_live_ids=set()
         self.native_mirror_ids=()
         if not hold:self.live.clear('PowerPoint beendet')
         names=' / '.join(self.output_name(n) for n in self._live_route_ids)

@@ -100,6 +100,23 @@ class AudioPlaybackTests(unittest.TestCase):
         with self.assertRaises(ValueError):associate_playback(rows,song,bad,bad)
         self.assertEqual(rows,[song,bad]);self.assertNotIn('playback',song)
 
+    def test_close_audio_controls_confirms_if_playing_and_does_not_change_live(self):
+        a=AudioHarness();row=song_row();a.audio_owner=row;a.audio_track={}
+        a.audio_session=session=Mock();session.paused=False
+        with patch('tkinter.messagebox.askyesno',return_value=False):
+            a.close_audio_controls()
+        self.assertIs(a.audio_session,session)
+        a.audio_controls.pack_forget.assert_not_called()
+        with patch('tkinter.messagebox.askyesno',return_value=True):
+            a.close_audio_controls()
+        session.close.assert_called_once()
+        self.assertIsNone(a.audio_session);self.assertIsNone(a.audio_owner)
+        a.audio_controls.pack_forget.assert_called_once()
+        a.live.assert_not_called()
+        with patch('tkinter.messagebox.askyesno') as confirm:
+            a.close_audio_controls()
+            confirm.assert_not_called()
+
     def test_audio_transport_never_changes_visual_output_and_can_restart(self):
         with tempfile.TemporaryDirectory() as d:
             track=audio_file(d);row=song_row();row['playback']=track

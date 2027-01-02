@@ -264,6 +264,12 @@ class AudioPlaybackTools:
         if follow_selection and getattr(self,'audio_selected',self.audio_owner) is not self.audio_owner:
             self.sync_audio_selection(self.audio_selected)
 
+    def close_audio_controls(self):
+        if getattr(self,'audio_session',None) is not None:
+            from tkinter import messagebox
+            if not messagebox.askyesno('Audioplayer schließen','Die Audiowiedergabe wird beendet. Audioplayer wirklich schließen?',parent=self.r):return
+        self.clear_audio()
+
     def clear_audio(self):
         self.stop_audio(follow_selection=False)
         self.audio_owner=None;self.audio_track=None

@@ -2017,10 +2017,10 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         if row['kind']=='song':
             return self.go_song(row,h,t,sel[0],active,bg,fg)
         if not active:self.black();self.status.set('Kein Ausgabebildschirm gewählt');return
-        try:screens=self.output_screens(active) if row['kind']=='native_presentation' else self.output_screens(active,allow_missing=True)
+        try:screens=self.output_screens(active,allow_missing=True)
         except Exception as e:self.status.set(str(e));return
-        if row['kind']=='native_presentation':
-            self._offline_live_ids=set()
+        native_preview=row['kind']=='native_presentation'
+        if native_preview and any(n not in screens or screens[n] is not None for n in active):
             return self.start_native(row,active,screens)
         if row['kind']=='media':return self.go_media(row,active,screens,sel[0])
         if row['kind']=='combination':
@@ -2040,6 +2040,18 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 template_page=template_pages(row)[sel[0]]
                 if not template_page['entries']:raise ValueError('Vorlage enthält keine Einträge.')
             except Exception as e:self.status.set(str(e));return
+        if native_preview:
+            from native_powerpoint import native_preview_pages
+            pages=native_preview_pages(row)
+            if not pages:
+                if row.get('preview_error'):
+                    self.status.set('PowerPoint-Standbild fehlt · Rechtsklick: Vorschau erzeugen · '+row['preview_error'])
+                else:
+                    self.request_native_previews(row)
+                    self.status.set('PowerPoint-Vorschau wird vorbereitet · anschließend erneut Live anzeigen')
+                return
+            try:image=self.combo_image({'path':pages[sel[0]]})
+            except Exception as e:self.status.set('PowerPoint-Vorschau nicht verfügbar: '+str(e));return
         if row['kind'] in ('image','presentation'):
             try:
                 path=presentation_pages(row)[sel[0]] if row['kind']=='presentation' else row['path']
@@ -2053,7 +2065,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         self.song_live_ids=[]
         self.combo_session=None;self.stop_media();self.stop_camera();self.stop_timer()
         App.remember_live_route(self,active,screens)
-        self.live_output_id=(self.monitor_output if self.monitor_output in active else active[0]) if timer_style is not None else self.monitor_output
+        self.live_output_id=(self.monitor_output if self.monitor_output in active else active[0]) if timer_style is not None or native_preview else self.monitor_output
         self.refresh_monitor_formats()
         self.direction_monitor_layout('live',False)
         self.live.set_output_clock(self.output_clock_layout(self.live_output_id) if self.live_output_id in active else None)
@@ -2086,6 +2098,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
             self.live_countdown_row=row
             self.start_timer(int(row['seconds']),active,bg,fg,deadline=deadline,layout=timer_style,image=image)
         App.live_route_status(self,row.get('title',''),active)
+        if native_preview:
+            self.live_monitor_title.set('Live · '+' / '.join(self.output_name(n) for n in active)+' · PowerPoint (Standbild-Vorschau)')
+            self.status.set('PowerPoint · Nur interne Standbild-Vorschau · Folie '+str(sel[0]+1)+'/'+str(len(self.slides)))
         from media_library import queue_recent_media
         queue_recent_media(self,row)
     def next(self):

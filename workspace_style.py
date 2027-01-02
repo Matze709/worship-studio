@@ -255,9 +255,9 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
 
 class Action(tk.Canvas):
     """Rounded, keyboard-operable toolbar/control button."""
-    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None):
+    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None,outlined=False):
         super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,takefocus=True,height=height,cursor='hand2')
-        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon;self.enabled=True
+        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon;self.enabled=True;self.outlined=outlined
         self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold' if variant=='primary' else 'normal')
         self.configure(width=width or self.f.measure(text)+30+(22 if icon else 0))
         self.bind('<Configure>',lambda e:self.draw())
@@ -285,7 +285,7 @@ class Action(tk.Canvas):
         elif self.variant=='danger':bg=p['danger_hover'] if self.hover else p['danger'];fg=p['red']
         elif self.variant=='outline':bg=p['raised'] if self.hover else p['panel'];fg=p['ink']
         else:bg=p['raised'] if self.hover else p['well'];fg=p['ink']
-        edge=p['accent'] if self.focused else p['edge'] if self.variant=='outline' else bg
+        edge=p['accent'] if self.focused else p['muted'] if self.outlined else p['edge'] if self.variant=='outline' else bg
         rounded(self,2,2,w-2,h-2,9,fill=bg,outline=edge,width=2 if self.focused else 1)
         if self.icon and not self.text:
             draw_toolbar_icon(self,self.icon,w/2,h/2,fg)

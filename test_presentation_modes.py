@@ -143,7 +143,7 @@ class PresentationModeTests(unittest.TestCase):
             with patch('app.mb.askyesno') as yes,patch('app.mb.askokcancel') as ok:
                 App.go(a)
             yes.assert_not_called();ok.assert_not_called()
-            a.output_screens.assert_called_with(selected)
+            a.output_screens.assert_called_with(selected,allow_missing=True)
             a.start_native.assert_called_with(row,selected,screens)
             a.set_row_outputs.assert_not_called()
             self.assertEqual(row['outputs'],['Beamer','Stage'])
@@ -179,6 +179,19 @@ class PresentationModeTests(unittest.TestCase):
         a.windows['Beamer'][0].withdraw.assert_not_called()
         self.assertTrue(a.native_curtain)
         a.windows['Stage'][0].withdraw.assert_not_called()
+
+    def test_native_start_skips_disconnected_monitor_and_uses_connected_output(self):
+        from native_powerpoint_ui import NativePowerPointUI
+        a=Mock();a.data_home='unused';a.native_preview_jobs=set();a.monitor_output='Beamer'
+        a.windows={'Stage':(Mock(),Mock())};a.output_name.side_effect=lambda n:n
+        row={'kind':'native_presentation','title':'Test'}
+        screen={'id':'stage','x':0,'y':0,'width':1920,'height':1080}
+        with patch('native_powerpoint_ui.powerpoint_available',return_value=True),patch('native_powerpoint_ui.PowerPointSession'):
+            NativePowerPointUI.start_native(a,row,['Beamer','Stage'],{'Beamer':None,'Stage':screen})
+        a.window.assert_called_once_with('Stage',screen,checked=True)
+        self.assertEqual(a.native_target,'Stage')
+        self.assertEqual(a.native_mirror_ids,())
+        self.assertEqual(a._offline_live_ids,{'Beamer'})
 
     def test_native_start_still_reports_missing_powerpoint(self):
         from native_powerpoint_ui import NativePowerPointUI
