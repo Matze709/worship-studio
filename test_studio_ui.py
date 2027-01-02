@@ -1066,6 +1066,7 @@ class StudioFeatures(unittest.TestCase):
         b=Browser();b.app=SimpleNamespace(cfg={},go=Mock());b.canvas=Mock();b.native=Mock()
         b.native.size.return_value=3;b.native.nearest.return_value=1;b.native.bbox.return_value=(0,20,180,20)
         b.canvas.winfo_width.return_value=600;b.target=200;b.directed_count=lambda:0
+        b._grid_layout=lambda directed:(600,2,282,200,436,False)
         b._at=Mock(return_value=1);b._select=Mock(return_value=True);b.curselection=lambda:(0,)
         e=SimpleNamespace(y=25)
         self.assertFalse(single_click_live_enabled({}));self.assertFalse(single_click_live_enabled({'single_click_live':'false'}))
@@ -1188,6 +1189,9 @@ class StudioFeatures(unittest.TestCase):
                 with patch.object(app,'HOME',Path(d)),patch.object(app.App,'data_home',Path(d)):
                     a=app.App(root)
                     self.assertIsInstance(a.list,PlanBrowser)
+                    toolbar=a.add_button.master
+                    self.assertEqual(toolbar.pack_slaves()[0].text,'Lieder')
+                    self.assertFalse(any(isinstance(w,tk.Label) and w.cget('text')=='Arbeitsbereich' for w in toolbar.winfo_children()))
                     # Preview above live (including labels, routing and controls).
                     monitor=a.preview_frame.master
                     self.assertEqual(int(a.preview_frame.grid_info()['row']),1)

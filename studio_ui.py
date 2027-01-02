@@ -459,7 +459,6 @@ class StudioUI(EditingTools, DialogTools, RichNoteTools, CameraTools, DisplayToo
 
         # A short, task-focused navigation strip.
         toolbar=tk.Frame(root,bg=PANEL,padx=10,pady=7);toolbar.grid(row=1,column=0,sticky='ew',pady=(0,14))
-        tk.Label(toolbar,text='Arbeitsbereich',bg=PANEL,fg=ACCENT,font=('TkDefaultFont',11,'bold')).pack(side='left',padx=(5,16))
         for label,fn,icon in [('Lieder',self.library,'music'),('Bibel',self.add_bible,'book'),('Medien',self.media_library,'media')]:
             Action(toolbar,label,fn,p,icon=icon).pack(side='left',padx=3)
         self.add_button=ttk.Button(toolbar,text='+ Hinzufügen   ▾',command=self.show_add_menu)

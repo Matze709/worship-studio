@@ -6,6 +6,8 @@ from pathlib import Path
 from workspace_style import rounded, ellipsis
 from tkinter import font as tkfont
 
+from auto_scrollbar import needs_scroll, can_scroll
+from font_size_controls import WHEEL_EVENTS, wheel_step
 from editing_tools import section_color, contrast
 from rich_notes import render_rich
 from combination_tools import transparency_value, regions, blend_text_background
@@ -26,6 +28,24 @@ def grid_metrics(width, target, directed=False):
     preview_height=max(62,round(max(1,tile-12)*9/16)+6)
     count=2 if directed is True else int(directed or 0)
     return cols,tile,(preview_height+44)*count+42 if count else preview_height+42
+
+def grid_view_layout(width, height, scrollbar_width, target, count, directed=False):
+    """Choose tile geometry against the full pane, not a changing canvas width."""
+    def measure(w):
+        cols,tile,rh=grid_metrics(w,target,directed)
+        content_height=math.ceil(count/cols)*(rh+12)+12 if count else 0
+        return cols,tile,rh,content_height
+
+    cols,tile,rh,content_height=measure(width)
+    if content_height<=height:
+        return width,cols,tile,rh,content_height,False
+
+    # Use the narrower geometry if the scrollbar is necessary. It may also
+    # make the content fit on its own; in that case leave the bar hidden and
+    # retain the slightly narrower tiles to avoid a resize/show/hide loop.
+    narrow=max(1,width-scrollbar_width)
+    cols,tile,rh,content_height=measure(narrow)
+    return narrow,cols,tile,rh,content_height,content_height>height
 
 def direction_tile_info(row,index,output='Beamer',setting='standard'):
     """Same inheritance and modes as the real output."""
@@ -139,7 +159,6 @@ class SlideBrowser(tk.Frame):
         self.live_index=None
         self.photo=None
         self.scroll=ttk.Scrollbar(self,orient='vertical')
-        self.scroll.pack(side='right',fill='y')
         self.canvas=tk.Canvas(self,bg=p['panel'],highlightthickness=0,takefocus=True,width=250,height=200)
         self.canvas.pack(side='left',fill='both',expand=True)
         self.native=tk.Listbox(self,bg=p['well'],fg=p['ink'],selectbackground=p['active'],selectforeground='white',
@@ -154,15 +173,34 @@ class SlideBrowser(tk.Frame):
         for k,d in [('Left',-1),('Right',1),('Up',-1),('Down',1)]:
             self.canvas.bind('<'+k+'>',lambda e,d=d,k=k:self._step(d,k in ('Up','Down')))
         self.canvas.bind('<Return>',lambda e:self.app.go())
-        self.canvas.bind('<MouseWheel>',self._wheel)
-        self.canvas.bind('<Button-4>',lambda e:self.canvas.yview_scroll(-2,'units'))
-        self.canvas.bind('<Button-5>',lambda e:self.canvas.yview_scroll(2,'units'))
-        self.canvas.configure(yscrollcommand=self.scroll.set,yscrollincrement=24)
-        self.native.configure(yscrollcommand=self.scroll.set)
+        for sequence in WHEEL_EVENTS:self.canvas.bind(sequence,self._wheel)
+        self.canvas.configure(yscrollcommand=self._grid_scroll,yscrollincrement=24)
+        self.native.configure(yscrollcommand=self._native_scroll)
         self.scroll.configure(command=self.canvas.yview)
+
+    def _show_scrollbar(self,visible,viewport):
+        if visible:
+            if self.scroll.winfo_manager()!='pack':
+                self.scroll.pack(side='right',fill='y',before=viewport)
+        elif self.scroll.winfo_manager()=='pack':
+            self.scroll.pack_forget()
+
+    def _grid_scroll(self,first,last):
+        if self.mode=='grid':self.scroll.set(first,last)
+
+    def _native_scroll(self,first,last):
+        if self.mode!='grid':
+            self.scroll.set(first,last)
+            self._show_scrollbar(needs_scroll(first,last),self.native)
+
+    def _grid_layout(self,directed):
+        return grid_view_layout(self.winfo_width(),self.winfo_height(),
+                                self.scroll.winfo_reqwidth(),self.target,
+                                self.native.size(),directed)
 
     def set_mode(self,mode):
         if mode==self.mode:return
+        self.scroll.pack_forget()
         self.mode=mode
         if mode=='grid':
             self.native.pack_forget();self.canvas.pack(side='left',fill='both',expand=True)
@@ -171,6 +209,7 @@ class SlideBrowser(tk.Frame):
         else:
             self.canvas.pack_forget();self.native.pack(side='left',fill='both',expand=True)
             self.scroll.configure(command=self.native.yview)
+            self._native_scroll(*self.native.yview())
             sel=self.curselection()
             if sel:self.native.see(sel[0])
 
@@ -202,8 +241,8 @@ class SlideBrowser(tk.Frame):
     def see(self,index):
         self.native.see(index)
         if self.mode!='grid':return
-        cols,_,rh=grid_metrics(self.canvas.winfo_width(),self.target,self.directed_count())
-        total=max(1,math.ceil(self.native.size()/cols)*(rh+12)+12)
+        _,cols,_,rh,total,overflow=self._grid_layout(self.directed_count())
+        if not overflow:return
         top=12+(int(index)//cols)*(rh+12)
         cur=self.canvas.canvasy(0);height=self.canvas.winfo_height()
         if top<cur:self.canvas.yview_moveto(top/total)
@@ -273,12 +312,13 @@ class SlideBrowser(tk.Frame):
         self._pointer_select(self._native_at(e),double=True,prepare_only=bool(getattr(e,'state',0)&1))
         return 'break'
     def _step(self,d,vertical):
-        cols,_,_=grid_metrics(self.canvas.winfo_width(),self.target,self.directed_count())
+        _,cols,_,_,_,_=self._grid_layout(self.directed_count())
         sel=self.curselection()
         if self.native.size():self._select(max(0,min(self.native.size()-1,(sel[0] if sel else 0)+d*(cols if vertical else 1))))
         return 'break'
     def _wheel(self,e):
-        if e.delta:self.canvas.yview_scroll(-max(1,abs(e.delta)//120)*(1 if e.delta>0 else -1),'units')
+        step=wheel_step(e)
+        if step and can_scroll(self.canvas):self.canvas.yview_scroll(step,'units')
         return 'break'
 
     def draw_tile_image(self,image,rect,cover,tag,overlay=None):
@@ -460,16 +500,17 @@ class SlideBrowser(tk.Frame):
         self.refresh_native_markers(current)
         if self.mode!='grid':return
         c=self.canvas;c.delete('all');self.tile_photos=[];self.rich_fonts=[]
-        width=c.winfo_width()
-        if width<45:return
+        if self.winfo_width()<45 or self.winfo_height()<2:return
         directed_row=self.directed_row()
         layout=song_tile_layout(directed_row,len(self.app.slides),self.app.output_profiles,
                                 self.app.row_outputs(directed_row),self.app.monitor_output) if directed_row is not None else []
         directed=max(1,max(map(len,layout),default=0)) if directed_row is not None else 0
-        cols,tile,rh=grid_metrics(width,self.target,directed)
+        width,cols,tile,rh,content_height,overflow=self._grid_layout(directed)
         n=self.native.size()
-        height=max(c.winfo_height(),math.ceil(n/cols)*(rh+12)+12)
+        self._show_scrollbar(overflow,c)
+        height=max(self.winfo_height(),content_height)
         c.configure(scrollregion=(0,0,width,height))
+        if not overflow:c.yview_moveto(0)
         if not n:
             c.create_text(width/2,80,text='Wähle einen Programmpunkt,\num seine Folien zu sehen.',fill=p['muted'],justify='center',font=self.label_font)
             return
