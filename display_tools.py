@@ -395,7 +395,7 @@ class DisplayTools:
                 ('keyboard','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
             ('Lieder',[
                 ('Aa','Lieddarstellung und nächste Folie','Überschriften, Schriftgrößen, Liedtext, CCLI und Vorschau je Ausgabe gestalten.',self.song_settings_dialog),
-                ('≡','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
+                ('section_colors','Abschnittsfarben','Farbige Markierungen für Verse und Refrains.',self.section_color_settings),
                 ('♫','Liedbibliothek','Lokalen Liederordner verknüpfen und Lieder verwalten.',self.library)]),
             ('Bibliothek',[
                 ('book','Bibelmodule','Übersetzungen importieren und Standardbibel wählen.',self.modules),
@@ -450,7 +450,7 @@ class DisplayTools:
                     count+=1
                     card=tk.Frame(content,bg=surface,highlightthickness=1,highlightbackground=edge,padx=12,pady=12,cursor='hand2')
                     card.pack(fill='x',pady=(0,10))
-                    if symbol in ('calendar','book','keyboard','palette','folder','screen_layout'):
+                    if symbol in ('calendar','book','keyboard','palette','folder','screen_layout','section_colors'):
                         icon=tk.Canvas(card,bg=surface,highlightthickness=0,width=44,height=32)
                         draw_toolbar_icon(icon,symbol,22,16,ink,size=30 if symbol in ('keyboard','screen_layout') else 24)
                     else:

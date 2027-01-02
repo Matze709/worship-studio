@@ -187,6 +187,17 @@ class CalendarSettingsNavigationTests(unittest.TestCase):
             card=next(item for item in widgets if item.options.get('text')=='Vorlagen verwalten')
             open_templates=next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')
             open_templates(SimpleNamespace(widget=card));a.manage_templates.assert_called_once_with(parent=w)
+            category=next(item for item in widgets if item.options.get('text')=='Lieder')
+            choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
+            choose(SimpleNamespace(widget=category))
+            section_icon=next(call for call in icon.call_args_list if call.args[1]=='section_colors')
+            self.assertEqual(section_icon.kwargs['size'],24)
+            from editing_tools import SECTION_COLORS
+            self.assertEqual([call.kwargs['fill'] for call in section_icon.args[0].create_rectangle.call_args_list],
+                             [SECTION_COLORS[key] for key in ('verse','chorus','bridge')])
+            card=next(item for item in widgets if item.options.get('text')=='Abschnittsfarben')
+            next(call.args[1] for call in card.bind.call_args_list if call.args[0]=='<Button-1>')(SimpleNamespace(widget=card))
+            a.section_color_settings.assert_called_once_with()
             category=next(item for item in widgets if item.options.get('text')=='Verbindungen')
             choose=next(call.args[1] for call in category.bind.call_args_list if call.args[0]=='<Button-1>')
             choose(SimpleNamespace(widget=category))
