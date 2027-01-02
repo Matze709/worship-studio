@@ -712,7 +712,7 @@ class EditingTools:
         parts_refresh(0 if sections else None)
         save_library=tk.BooleanVar(value=row is None)
         foot=ttk.Frame(root);foot.pack(fill='x')
-        if row is not None:ttk.Checkbutton(foot,text='Auch in der Liedbibliothek speichern',variable=save_library).pack(side='left')
+        if row is not None:ttk.Checkbutton(foot,text='Auch in der lokalen Liedbibliothek auf diesem PC speichern',variable=save_library).pack(side='left')
         source_origin=original.get('churchtools_origin')
         row_origin=row.get('churchtools_origin') if row is not None else None
         origin=row_origin or source_origin
