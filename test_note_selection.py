@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
-from rich_notes import NoteSelection, format_selected_text, InlineNoteEditor
+from unittest.mock import Mock,patch
+from rich_notes import NoteSelection, format_selected_text, InlineNoteEditor, note_format_buttons
 
 class NoteSelectionTests(unittest.TestCase):
     def test_selection_is_retained_across_toolbar_focus_but_not_after_caret_click(self):
@@ -38,6 +38,25 @@ class NoteSelectionTests(unittest.TestCase):
         self.assertEqual(applied,[({'bold':True,'italic':True},('1','2')),({'bold':True,'italic':False},('2','3'))])
         selection.restore.assert_called_once_with(('1','3'))
 
+    def test_four_independent_format_tiles(self):
+        text=Mock();selection=Mock();selection.bounds.return_value=('1','3')
+        text.compare.side_effect=lambda a,op,b:int(a)<int(b) if op=='<' else int(a)>int(b)
+        text.count.side_effect=lambda a,b,*args:(int(b)-int(a),)
+        styles={'bold':{'bold':True},'ital':{'italic':True}}
+        text.tag_ranges.side_effect=lambda tag:{'bold':('1','3'),'ital':('1','2')}.get(tag,())
+        apply=Mock()
+        with patch('rich_notes.FormatButton',side_effect=lambda *a,**kw:Mock()) as factory:
+            controls,sync=note_format_buttons(Mock(),text,styles,{},apply,selection)
+            self.assertEqual(list(controls),['bold','italic','underline','strike'])
+            self.assertEqual([call.kwargs['icon'] for call in factory.call_args_list],
+                             ['format_bold','format_italic','format_underline','format_strike'])
+            controls['bold'].set_active.assert_called_with(True)
+            controls['italic'].set_active.assert_called_with(False)
+            factory.call_args_list[0].args[1]();apply.assert_called_with('bold',False)
+            factory.call_args_list[1].args[1]();apply.assert_called_with('italic',True)
+            selection.bounds.return_value=();sync()
+            for control in controls.values():control.set_active.assert_called_with(False)
+
     def test_resize_drag_direction_and_bounds(self):
         editor=SimpleNamespace(resize_start=(400,120),text_height_limit=lambda:260,fit_editor=Mock())
         for pointer,expected in [(340,180),(0,260),(600,50)]:
@@ -62,11 +81,14 @@ class NoteSelectionTests(unittest.TestCase):
             root.update()
             # Simulate the toolbar taking focus before formatting.
             editor.resize_grip.focus_set()
-            editor.format('bold',True);editor.format('italic');editor.format('strike');root.update()
+            for control in editor.format_buttons.values():control.invoke()
+            root.update()
             self.assertEqual(editor.style_at('1.0')['bold'],False)
             self.assertEqual(editor.style_at('1.6')['bold'],True)
             self.assertEqual(editor.style_at('1.6')['italic'],True)
             self.assertEqual(editor.style_at('1.6')['strike'],True)
+            self.assertTrue(editor.style_at('1.6')['underline'])
+            editor.format_buttons['bold'].invoke();self.assertFalse(editor.style_at('1.6')['bold'])
             self.assertEqual(editor.style_at('1.11')['strike'],False)
             editor.text.tag_remove('sel','1.0','end');editor.selection.clear()
             editor.format('bold',True)

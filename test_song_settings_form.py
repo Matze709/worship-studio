@@ -36,7 +36,8 @@ class SongSettingsFormTests(unittest.TestCase):
             def set(self,value):
                 self.value=value
                 for callback in self.traces:callback()
-            def trace_add(self,mode,callback):self.traces.append(callback)
+            def trace_add(self,mode,callback):self.traces.append(callback);return callback
+            def trace_remove(self,mode,callback):self.traces.remove(callback)
         class Widget:
             def __init__(self,master=None,**kw):
                 self.master=master;self.kw=kw;self.callbacks={};self.children=[];self.flags=set();self.destroyed=False
@@ -85,6 +86,12 @@ class SongSettingsFormTests(unittest.TestCase):
                 super().__init__(parent,textvariable=variable,values=[v for v,_ in options],command=command,icons=icons)
             def choose(self,index):
                 self.set(self.kw['values'][index]);self.invoke()
+        class FormatButton(Widget):
+            def __init__(self,parent,command,p,*,icon='format_bold'):
+                super().__init__(parent,command=command,icon=icon)
+                self.active=False
+            def set_active(self,active):self.active=active
+        self.stack.enter_context(patch('workspace_style.FormatButton',FormatButton))
         self.stack.enter_context(patch('song_settings_dialog.OutputTabs',OutputTabs))
         classes={name:type(name,(Widget,),{}) for name in ('Frame','Button','Label','Combobox','Spinbox','Checkbutton','Panedwindow','Notebook','Scrollbar','LabelFrame')}
         self.stack.enter_context(patch.multiple('song_settings_dialog.ttk',**classes))
@@ -165,17 +172,18 @@ class SongSettingsFormTests(unittest.TestCase):
 
     def test_typography_icon_buttons_select_and_save_by_scope(self):
         self.open()
-        weight=self.field('Schriftstärke','OutputTabs')
+        weight=self.field('Schriftstärke','FormatButton')
         align=self.field('Textausrichtung','OutputTabs')
-        self.assertEqual(weight.kw['icons'],{'Normal':'text_normal','Fett':'text_bold'})
+        self.assertEqual(weight.kw['icon'],'format_bold')
+        self.assertFalse(weight.active)
         self.assertEqual(align.kw['icons'],{'Links':'align_left','Mittig':'align_center','Rechts':'align_right'})
         for control in (weight,align):
             self.assertEqual(control.master.grid_options['sticky'],'w')
             self.assertEqual(control.callbacks['<MouseWheel>'](SimpleNamespace(delta=-120)),'break')
         self.assertEqual(self.field('Schriftart','Combobox').grid_options['sticky'],'ew')
-        weight.choose(1);align.choose(0)
+        weight.invoke();self.assertTrue(weight.active);align.choose(0)
         self.switch('Ausgabe: Stage')
-        self.assertEqual((weight.get(),align.get()),('Fett','Links'))
+        self.assertTrue(weight.active);self.assertEqual(align.get(),'Links')
         align.choose(2)
         self.button('Speichern').invoke()
         self.app.save_song_settings.assert_called_once_with({'global':{'weight':'bold','align':'left'},'outputs':{'Stage':{'align':'right'}}},None)

@@ -8,7 +8,7 @@ from song_settings import (song_settings, resolve_song_style, set_scope,
                            PIXEL_SIZE_FIELDS,dialog_field_value,dialog_pixel_value,dialog_scope_patch)
 from slide_layout import output_preview_rects, draw_text_region
 from output_layouts import draw_clock
-from workspace_style import OutputTabs, TEXT_WEIGHT_ICONS, TEXT_ALIGNMENT_ICONS
+from workspace_style import OutputTabs, bold_setting_button, TEXT_ALIGNMENT_ICONS
 from font_size_controls import font_size_dropdown, protect_wheel, protect_scroll_tree, wheel_step
 
 DEMO_ROW={'kind':'song','title':'Beispiellied','song':{'metadata':{'Title':'Beispiellied','Author':'Beispielautor','CCLI':'Beispiel'}}}
@@ -108,7 +108,11 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     def choice(body,key,label,options,icons=None):
         n=slot(body);v=tk.StringVar(master=w);fields[key]=v;choices[key]=dict(options);labels[key]=label
         ttk.Label(body,text=label,wraplength=180).grid(row=n,column=0,sticky='w',pady=4,padx=(0,6))
-        if icons:
+        if key=='weight':
+            controls=ttk.Frame(body);controls.grid(row=n,column=1,sticky='w',pady=4)
+            control=bold_setting_button(controls,v,app.ui_palette)
+            control.pack(side='left')
+        elif icons:
             controls=ttk.Frame(body);controls.grid(row=n,column=1,sticky='w',pady=4)
             control=OutputTabs(controls,v,[(name,name) for name in options],lambda:None,app.ui_palette,icons=icons)
             control.pack(side='left')
@@ -179,7 +183,7 @@ def open_song_settings_dialog(app,row=None,parent=None,tab='style'):
     pixel_size(sty,'min_size','Minimale Liedtextgröße',12,120)
     pixel_size(sty,'size','Maximale Liedtextgröße',12,120)
     color(sty,'text_color','Liedtextfarbe',design=True)
-    choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'},icons=TEXT_WEIGHT_ICONS)
+    choice(sty,'weight','Schriftstärke',{'Normal':'normal','Fett':'bold'})
     align_options={'Links':'left','Mittig':'center','Rechts':'right'}
     choice(sty,'align','Textausrichtung',align_options,icons={label:TEXT_ALIGNMENT_ICONS[value] for label,value in align_options.items()})
     section(sty,'TEXT ANPASSEN')

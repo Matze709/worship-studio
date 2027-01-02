@@ -4,22 +4,14 @@ from pathlib import Path
 from font_size_controls import font_size_dropdown, protect_wheel, protect_scroll_tree, wheel_step
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, colorchooser, messagebox as mb, font as tkfont
-from workspace_style import OutputTabs,TEXT_WEIGHT_ICONS
+from workspace_style import bold_setting_button
 
 from countdown_layout import (DEFAULT_COUNTDOWN_LAYOUT, FIT_LABELS, NUMERIC_FIELDS,
                               countdown_layout, validate_countdown_layout, countdown_image)
 
 
 def countdown_weight_buttons(parent,bold,p):
-    weight=tk.StringVar(master=parent,value='Fett' if bold.get() else 'Normal')
-    control=OutputTabs(parent,weight,[(label,label) for label in TEXT_WEIGHT_ICONS],lambda:bold.set(weight.get()=='Fett'),p,icons=TEXT_WEIGHT_ICONS)
-    trace=bold.trace_add('write',lambda *_:weight.set('Fett' if bold.get() else 'Normal'))
-    def cleanup(event):
-        if event.widget is control:
-            try:bold.trace_remove('write',trace)
-            except tk.TclError:pass
-    control.bind('<Destroy>',cleanup,add='+')
-    return control,weight
+    return bold_setting_button(parent,bold,p,on=True,off=False)
 
 
 def open_countdown_dialog(app,row=None):
@@ -178,9 +170,8 @@ def open_countdown_dialog(app,row=None):
     color_control(digits,'Textfarbe','color')
     ttk.Label(digits,text='Schriftstärke').pack(anchor='w',pady=(4,0))
     weight_row=ttk.Frame(digits);weight_row.pack(anchor='w')
-    weight_control,weight=countdown_weight_buttons(weight_row,values['bold'],app.ui_palette)
+    weight_control=countdown_weight_buttons(weight_row,values['bold'],app.ui_palette)
     weight_control.pack(side='left')
-    ttk.Label(weight_row,textvariable=weight,style='DialogMuted.TLabel').pack(side='left',padx=(8,0))
     ttk.Checkbutton(digits,text='Textschatten',variable=values['shadow']).pack(anchor='w',pady=2)
     def reset():
         for key in ('x','y','size','font','color','bold','shadow'):values[key].set(DEFAULT_COUNTDOWN_LAYOUT[key])

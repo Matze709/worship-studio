@@ -17,16 +17,17 @@ class CountdownLayoutTests(unittest.TestCase):
         from countdown_dialog import countdown_weight_buttons
         from workspace_style import palette
         root=tk.Tcl();bold=tk.BooleanVar(master=root,value=True)
-        with patch('countdown_dialog.OutputTabs') as tabs:
-            control,weight=countdown_weight_buttons(root,bold,palette('light'))
-            self.assertEqual(tabs.call_args.kwargs['icons'],{'Normal':'text_normal','Fett':'text_bold'})
-            self.assertEqual(weight.get(),'Fett')
-            weight.set('Normal');tabs.call_args.args[3]()
+        with patch('workspace_style.FormatButton') as button:
+            control=countdown_weight_buttons(root,bold,palette('light'))
+            control.set_active.assert_called_with(True)
+            button.call_args.args[1]()
             self.assertFalse(bold.get())
-            bold.set(True);self.assertEqual(weight.get(),'Fett')
+            control.set_active.assert_called_with(False)
+            bold.set(True);control.set_active.assert_called_with(True)
             cleanup=control.bind.call_args.args[1]
             cleanup(Mock(widget=control))
-            bold.set(False);self.assertEqual(weight.get(),'Fett')
+            control.set_active.reset_mock()
+            bold.set(False);control.set_active.assert_not_called()
 
     def test_defaults_roundtrip_and_time_edit(self):
         self.assertEqual(countdown_layout(),DEFAULT_COUNTDOWN_LAYOUT)

@@ -5,7 +5,7 @@ import tkinter as tk
 from font_size_controls import font_size_dropdown
 from tkinter import ttk, font as tkfont
 from importer import normalize_text
-from workspace_style import OutputTabs,TEXT_WEIGHT_ICONS
+from workspace_style import FormatButton
 
 
 class NoteSelection:
@@ -40,8 +40,8 @@ class NoteSelection:
         self.saved=tuple(bounds)
 
 
-def note_weight_selection(text,styles,bounds=None):
-    """Report weight of the selection, never an implicit whole note."""
+def note_format_selection(text,styles,key,bounds=None):
+    """Report a formatting attribute of the selection, never the whole note."""
     bounds=text.tag_ranges('sel') if bounds is None else bounds
     if not bounds:return 'Keine Auswahl'
     a,b=bounds
@@ -49,13 +49,16 @@ def note_weight_selection(text,styles,bounds=None):
     total=(text.count(a,b,'chars') or (0,))[0]
     bold=0
     for tag,style in styles.items():
-        if not style.get('bold'):continue
+        if not style.get(key):continue
         ranges=text.tag_ranges(tag)
         for start,end in zip(ranges[::2],ranges[1::2]):
             if text.compare(start,'<',a):start=a
             if text.compare(end,'>',b):end=b
             if text.compare(start,'<',end):bold+=(text.count(start,end,'chars') or (0,))[0]
     return 'Normal' if not bold else 'Fett' if bold==total else 'Gemischt'
+
+def note_weight_selection(text,styles,bounds=None):
+    return note_format_selection(text,styles,'bold',bounds)
 
 
 def format_selected_text(text,selection,styles,style_at,tag_for,key,value=None):
@@ -64,7 +67,7 @@ def format_selected_text(text,selection,styles,style_at,tag_for,key,value=None):
     if not bounds:return False
     a,b=bounds
     if not text.compare(a,'<',b):return False
-    if value is None:value=not style_at(a)[key]
+    if value is None:value=note_format_selection(text,styles,key,bounds)!='Fett' if key in ('bold','italic','underline','strike') else not style_at(a)[key]
     runs=[];idx=text.index(a)
     while text.compare(idx,'<',b):
         nxt=text.index(idx+'+1c');style=dict(style_at(idx));style[key]=value
@@ -78,16 +81,24 @@ def format_selected_text(text,selection,styles,style_at,tag_for,key,value=None):
     return True
 
 
-def note_weight_buttons(parent,text,styles,p,apply,selection):
-    """Use the same compact typography buttons for selection formatting."""
-    value=tk.StringVar(master=parent,value=note_weight_selection(text,styles,selection.bounds()))
-    def sync(*args):value.set(note_weight_selection(text,styles,selection.bounds()))
-    def choose():
-        apply(value.get()=='Fett');sync()
-    control=OutputTabs(parent,value,[(label,label) for label in TEXT_WEIGHT_ICONS],choose,p,icons=TEXT_WEIGHT_ICONS)
+def note_format_buttons(parent,text,styles,p,apply,selection):
+    """Four independent selection-formatting tiles with synchronized states."""
+    controls={}
+    def sync(*args):
+        bounds=selection.bounds()
+        for key,control in controls.items():
+            control.set_active(note_format_selection(text,styles,key,bounds)=='Fett')
+    def choose(key):
+        value=note_format_selection(text,styles,key,selection.bounds())!='Fett'
+        apply(key,value);sync()
+    for key in ('bold','italic','underline','strike'):
+        control=FormatButton(parent,lambda key=key:choose(key),p,icon='format_'+key)
+        control.pack(side='left',padx=(0,4))
+        controls[key]=control
     for event in ('<<Selection>>','<KeyRelease>','<ButtonRelease-1>','<FocusIn>'):
         text.bind(event,sync,add='+')
-    return control,sync
+    sync()
+    return controls,sync
 
 def normalize_runs(runs, text='', size=48):
     result=[]
@@ -198,10 +209,7 @@ class RichNoteTools:
                 from tkinter import messagebox
                 messagebox.showerror('Schriftgröße','Bitte 12 bis 120 eingeben.',parent=w);return
             format_text('size',n)
-        weight_control,sync_weight=note_weight_buttons(toolbar,text,styles,p,lambda value:format_text('bold',value),selection)
-        weight_control.pack(side='left',padx=(0,5))
-        for label,key in [('Kursiv','italic'),('Unterstrichen','underline'),('Durchgestrichen','strike')]:
-            ttk.Button(toolbar,text=label,command=lambda k=key:format_text(k)).pack(side='left',padx=(0,5))
+        _,sync_weight=note_format_buttons(toolbar,text,styles,p,format_text,selection)
         ttk.Label(toolbar,text='Größe').pack(side='left',padx=(8,4))
         combo=font_size_dropdown(toolbar,size,12,120,width=5);combo.pack(side='left')
         combo.bind('<<ComboboxSelected>>',apply_size);combo.bind('<Return>',apply_size)
@@ -244,8 +252,6 @@ class InlineNoteEditor(ttk.Frame):
         self.resize_grip.bind('<Down>',lambda e:self.resize_by(-24))
         ttk.Label(self,text='TEXT DIREKT BEARBEITEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,5))
         toolbar=ttk.Frame(self);toolbar.pack(fill='x',pady=(0,5))
-        for label,key in [('Kursiv','italic'),('Unterstr.','underline'),('Durchgestr.','strike')]:
-            ttk.Button(toolbar,text=label,command=lambda k=key:self.format(k)).pack(side='left',padx=(0,3))
         sizes=ttk.Frame(self);sizes.pack(fill='x',pady=(0,5))
         ttk.Label(sizes,text='Schriftgröße').pack(side='left',padx=(0,5))
         self.size=tk.StringVar(master=self,value=str(app.size.get()))
@@ -267,8 +273,7 @@ class InlineNoteEditor(ttk.Frame):
         self.preferred_text_height=self.text.winfo_reqheight()
         self.text_holder.configure(height=self.preferred_text_height);self.text_holder.pack_propagate(False)
         self.master.bind('<Configure>',self.fit_editor,add='+')
-        weight_control,self.sync_weight=note_weight_buttons(toolbar,self.text,self.styles,p,lambda value:self.format('bold',value),self.selection)
-        weight_control.pack(side='left',padx=(0,3),before=toolbar.winfo_children()[0])
+        self.format_buttons,self.sync_weight=note_format_buttons(toolbar,self.text,self.styles,p,self.format,self.selection)
         self.text.bind('<<Modified>>',self.modified)
         for key,style in [('b','bold'),('i','italic'),('u','underline')]:
             for modifier in ('Control','Command') if __import__('sys').platform=='darwin' else ('Control',):

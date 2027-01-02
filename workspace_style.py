@@ -238,6 +238,14 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         rect(7,4,10,20);rect(14,4,17,20)
     elif name=='stop':
         rect(5,5,19,19)
+    elif name in ('format_bold','format_italic','format_underline','format_strike'):
+        glyph,style,factor={
+            'format_bold':('F','bold',.95),
+            'format_italic':('K','italic',.95),
+            'format_underline':('U','underline',.95),
+            'format_strike':('abc','overstrike',.68),
+        }[name]
+        canvas.create_text(x,y,text=glyph,font=('TkDefaultFont',-max(1,round(size*factor)),style),fill=color)
     elif name in ('text_normal','text_bold'):
         # A regular or bold A, drawn with the same geometry for comparison.
         thickness=max(1.3,(3.4 if name=='text_bold' else 1.65)*scale)
@@ -258,7 +266,9 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
 class Action(tk.Canvas):
     """Rounded, keyboard-operable toolbar/control button."""
     def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None,outlined=False,icon_size=18):
-        super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,takefocus=True,height=height,cursor='hand2')
+        try:bg=parent.cget('bg')
+        except tk.TclError:bg=p['panel'] # ttk.Frame does not expose a bg option
+        super().__init__(parent,bg=bg,highlightthickness=0,takefocus=True,height=height,cursor='hand2')
         self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon;self.icon_size=icon_size;self.enabled=True;self.outlined=outlined
         self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold' if variant=='primary' else 'normal')
         self.configure(width=width or self.f.measure(text)+30+(22 if icon else 0))
@@ -296,6 +306,32 @@ class Action(tk.Canvas):
             draw_toolbar_icon(self,self.icon,left+9,h/2,fg)
             self.create_text(left+24,h/2,text=self.text,fill=fg,font=self.f,anchor='w')
         else:self.create_text(w/2,h/2,text=self.text,fill=fg,font=self.f)
+
+class FormatButton(Action):
+    """One compact formatting action, with an independent pressed state."""
+    def __init__(self,parent,command,p,*,icon='format_bold'):
+        super().__init__(parent,'',command,p,width=38,height=34,icon=icon,outlined=True,icon_size=22)
+        self.active=False
+
+    def set_active(self,active):
+        self.active=bool(active)
+        self.variant='primary' if self.active else 'normal'
+        self.draw()
+
+
+def bold_setting_button(parent,variable,p,*,on='Fett',off='Normal'):
+    """Single toggle bound to the existing settings variable (including resets)."""
+    control=FormatButton(parent,lambda:variable.set(off if variable.get()==on else on),p)
+    def sync(*args):control.set_active(variable.get()==on)
+    trace=variable.trace_add('write',sync)
+    def cleanup(event):
+        if event.widget is control:
+            try:variable.trace_remove('write',trace)
+            except tk.TclError:pass
+    control.bind('<Destroy>',cleanup,add='+')
+    sync()
+    return control
+
 
 class LoadingIndicator:
     """A non-blocking, theme-aware loading overlay with a cancellable animation."""
