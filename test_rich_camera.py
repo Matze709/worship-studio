@@ -4,7 +4,7 @@ from rich_notes import normalize_runs
 from camera_tools import camera_source,camera_poll_delay,configure_camera_capture,fit_camera_frame
 
 class RichCameraTests(unittest.TestCase):
-    def test_note_weight_buttons_handle_whole_note_and_mixed_selection(self):
+    def test_note_weight_buttons_handle_only_selected_text(self):
         import operator
         from unittest.mock import Mock
         from rich_notes import note_weight_selection
@@ -15,7 +15,7 @@ class RichCameraTests(unittest.TestCase):
         def index(value):return {'1.0':0,'end-1c':9}.get(value,value)
         text.compare.side_effect=lambda a,op,b:{'<':operator.lt,'>':operator.gt}[op](index(a),index(b))
         text.count.side_effect=lambda a,b,*args:(index(b)-index(a),)
-        for bounds,expected in (([],'Gemischt'),([1,6],'Fett'),([6,9],'Normal'),([0,2],'Gemischt'),([3,5],'Fett')):
+        for bounds,expected in (([],'Keine Auswahl'),([1,6],'Fett'),([6,9],'Normal'),([0,2],'Gemischt'),([3,5],'Fett')):
             selection[:]=bounds
             self.assertEqual(note_weight_selection(text,styles),expected)
 

@@ -8,11 +8,44 @@ from importer import normalize_text
 from workspace_style import OutputTabs,TEXT_WEIGHT_ICONS
 
 
-def note_weight_selection(text,styles):
-    """The selected text (or whole note) may have uniform or mixed weight."""
-    bounds=text.tag_ranges('sel')
-    a,b=(bounds[0],bounds[1]) if bounds else ('1.0','end-1c')
-    if not text.compare(a,'<',b):return 'Normal'
+class NoteSelection:
+    """Keep the text selection across focus changes to the formatting toolbar."""
+    def __init__(self,text):
+        self.text=text;self.saved=()
+        text.bind('<ButtonPress-1>',self.clear,add='+')
+        for event in ('<<Selection>>','<KeyRelease>','<ButtonRelease-1>','<FocusOut>'):
+            text.bind(event,self.capture,add='+')
+
+    def clear(self,event=None):
+        self.saved=()
+
+    def capture(self,event=None):
+        bounds=self.text.tag_ranges('sel')
+        if bounds:self.saved=tuple(map(str,bounds))
+        elif self.text.focus_get() is self.text:self.clear()
+
+    def bounds(self):
+        bounds=self.text.tag_ranges('sel')
+        if bounds:return tuple(map(str,bounds))
+        # Never reuse a previous selection after the user deliberately
+        # placed the caret inside the editor without selecting text.
+        if self.text.focus_get() is self.text:self.clear()
+        if self.saved and self.text.compare(self.saved[0],'<',self.saved[1]):return self.saved
+        return ()
+
+    def restore(self,bounds):
+        self.text.focus_set()
+        self.text.tag_remove('sel','1.0','end')
+        self.text.tag_add('sel',*bounds)
+        self.saved=tuple(bounds)
+
+
+def note_weight_selection(text,styles,bounds=None):
+    """Report weight of the selection, never an implicit whole note."""
+    bounds=text.tag_ranges('sel') if bounds is None else bounds
+    if not bounds:return 'Keine Auswahl'
+    a,b=bounds
+    if not text.compare(a,'<',b):return 'Keine Auswahl'
     total=(text.count(a,b,'chars') or (0,))[0]
     bold=0
     for tag,style in styles.items():
@@ -25,10 +58,30 @@ def note_weight_selection(text,styles):
     return 'Normal' if not bold else 'Fett' if bold==total else 'Gemischt'
 
 
-def note_weight_buttons(parent,text,styles,p,apply):
+def format_selected_text(text,selection,styles,style_at,tag_for,key,value=None):
+    """Retag only the selected characters while preserving other attributes."""
+    bounds=selection.bounds()
+    if not bounds:return False
+    a,b=bounds
+    if not text.compare(a,'<',b):return False
+    if value is None:value=not style_at(a)[key]
+    runs=[];idx=text.index(a)
+    while text.compare(idx,'<',b):
+        nxt=text.index(idx+'+1c');style=dict(style_at(idx));style[key]=value
+        tag=tag_for(style)
+        if runs and runs[-1][2]==tag:runs[-1]=(runs[-1][0],nxt,tag)
+        else:runs.append((idx,nxt,tag))
+        idx=nxt
+    for tag in styles:text.tag_remove(tag,a,b)
+    for start,end,tag in runs:text.tag_add(tag,start,end)
+    selection.restore(bounds)
+    return True
+
+
+def note_weight_buttons(parent,text,styles,p,apply,selection):
     """Use the same compact typography buttons for selection formatting."""
-    value=tk.StringVar(master=parent,value=note_weight_selection(text,styles))
-    def sync(*args):value.set(note_weight_selection(text,styles))
+    value=tk.StringVar(master=parent,value=note_weight_selection(text,styles,selection.bounds()))
+    def sync(*args):value.set(note_weight_selection(text,styles,selection.bounds()))
     def choose():
         apply(value.get()=='Fett');sync()
     control=OutputTabs(parent,value,[(label,label) for label in TEXT_WEIGHT_ICONS],choose,p,icons=TEXT_WEIGHT_ICONS)
@@ -133,22 +186,10 @@ class RichNoteTools:
             return next((styles[t] for t in text.tag_names(idx) if t in styles),default)
         for r in normalize_runs(row.get('rich_runs') if row else None,row.get('body',row.get('title','')) if row else '',self.size.get()):
             text.insert('end',r['text'],tag_for(r))
+        selection=NoteSelection(text)
         def format_text(key,value=None):
-            # With no selection apply to the entire current note.
-            bounds=text.tag_ranges('sel')
-            a,b=(bounds[0],bounds[1]) if bounds else ('1.0','end-1c')
-            if not text.compare(a,'<',b):return
-            if value is None:value=not style_at(a)[key]
-            positions=[];idx=text.index(a)
-            while text.compare(idx,'<',b):
-                nxt=text.index(idx+'+1c');r=dict(style_at(idx));r[key]=value
-                tag=tag_for(r)
-                if positions and positions[-1][2]==tag:positions[-1]=(positions[-1][0],nxt,tag)
-                else:positions.append((idx,nxt,tag))
-                idx=nxt
-            for tag in styles:text.tag_remove(tag,a,b)
-            for start,end,tag in positions:text.tag_add(tag,start,end)
-            text.focus_set();sync_weight()
+            if format_selected_text(text,selection,styles,style_at,tag_for,key,value):sync_weight()
+            return 'break'
         def apply_size(e=None):
             try:
                 n=int(size.get())
@@ -157,7 +198,7 @@ class RichNoteTools:
                 from tkinter import messagebox
                 messagebox.showerror('Schriftgröße','Bitte 12 bis 120 eingeben.',parent=w);return
             format_text('size',n)
-        weight_control,sync_weight=note_weight_buttons(toolbar,text,styles,p,lambda value:format_text('bold',value))
+        weight_control,sync_weight=note_weight_buttons(toolbar,text,styles,p,lambda value:format_text('bold',value),selection)
         weight_control.pack(side='left',padx=(0,5))
         for label,key in [('Kursiv','italic'),('Unterstrichen','underline'),('Durchgestrichen','strike')]:
             ttk.Button(toolbar,text=label,command=lambda k=key:format_text(k)).pack(side='left',padx=(0,5))
@@ -165,7 +206,7 @@ class RichNoteTools:
         combo=font_size_dropdown(toolbar,size,12,120,width=5);combo.pack(side='left')
         combo.bind('<<ComboboxSelected>>',apply_size);combo.bind('<Return>',apply_size)
         ttk.Button(toolbar,text='Anwenden',command=apply_size).pack(side='left',padx=5)
-        ttk.Label(f,text='Text markieren, um nur die Auswahl zu formatieren. Ohne Markierung gilt die Formatierung für den gesamten Text.',style='DialogMuted.TLabel',wraplength=700).pack(anchor='w',pady=8)
+        ttk.Label(f,text='Text markieren, um die Auswahl zu formatieren. Ohne Markierung bleibt der Text unverändert.',style='DialogMuted.TLabel',wraplength=700).pack(anchor='w',pady=8)
         def save():
             body=text.get('1.0','end-1c')
             if not body.strip():raise ValueError('Bitte Text eingeben.')
@@ -189,6 +230,18 @@ class InlineNoteEditor(ttk.Frame):
     def __init__(self,parent,app):
         super().__init__(parent,padding=(0,8,0,0))
         self.app=app;self.row=None;self.loading=False;self.styles={};self.fonts={}
+        p=app.ui_palette
+        self.resize_grip=tk.Canvas(self,height=12,bg=p['panel'],highlightthickness=0,cursor='sb_v_double_arrow',takefocus=True)
+        self.resize_grip.pack(fill='x',pady=(0,4))
+        def draw_grip(e):
+            self.resize_grip.delete('all')
+            self.resize_grip.create_line(e.width/2-18,5,e.width/2+18,5,fill=p['muted'],width=2,capstyle='round')
+            self.resize_grip.create_line(e.width/2-18,9,e.width/2+18,9,fill=p['muted'],width=2,capstyle='round')
+        self.resize_grip.bind('<Configure>',draw_grip)
+        self.resize_grip.bind('<ButtonPress-1>',self.begin_resize)
+        self.resize_grip.bind('<B1-Motion>',self.drag_resize)
+        self.resize_grip.bind('<Up>',lambda e:self.resize_by(24))
+        self.resize_grip.bind('<Down>',lambda e:self.resize_by(-24))
         ttk.Label(self,text='TEXT DIREKT BEARBEITEN',style='DialogSection.TLabel').pack(anchor='w',pady=(0,5))
         toolbar=ttk.Frame(self);toolbar.pack(fill='x',pady=(0,5))
         for label,key in [('Kursiv','italic'),('Unterstr.','underline'),('Durchgestr.','strike')]:
@@ -202,14 +255,19 @@ class InlineNoteEditor(ttk.Frame):
         ttk.Button(sizes,text='Anwenden',command=self.apply_size).pack(side='left',padx=3)
         ttk.Button(sizes,text='Aufzählung',command=self.bullet).pack(side='left',padx=3)
         holder=ttk.Frame(self);holder.pack(fill='x')
-        p=app.ui_palette
+        self.text_holder=holder
         self.text=tk.Text(holder,wrap='word',undo=True,height=6,padx=10,pady=8,exportselection=False,
                           font=('TkDefaultFont',12),bg=p['well'],fg=p['ink'],insertbackground=p['ink'],
                           selectbackground=p['active'],selectforeground='#ffffff',highlightthickness=1,
                           highlightbackground=p['edge'])
-        scroll=ttk.Scrollbar(holder,command=self.text.yview);scroll.pack(side='right',fill='y')
-        self.text.pack(side='left',fill='both',expand=True);self.text.configure(yscrollcommand=scroll.set)
-        weight_control,self.sync_weight=note_weight_buttons(toolbar,self.text,self.styles,p,lambda value:self.format('bold',value))
+        from auto_scrollbar import auto_hide_scrollbar
+        scroll=ttk.Scrollbar(holder,command=self.text.yview)
+        self.text.pack(side='left',fill='both',expand=True);auto_hide_scrollbar(self.text,scroll)
+        self.selection=NoteSelection(self.text)
+        self.preferred_text_height=self.text.winfo_reqheight()
+        self.text_holder.configure(height=self.preferred_text_height);self.text_holder.pack_propagate(False)
+        self.master.bind('<Configure>',self.fit_editor,add='+')
+        weight_control,self.sync_weight=note_weight_buttons(toolbar,self.text,self.styles,p,lambda value:self.format('bold',value),self.selection)
         weight_control.pack(side='left',padx=(0,3),before=toolbar.winfo_children()[0])
         self.text.bind('<<Modified>>',self.modified)
         for key,style in [('b','bold'),('i','italic'),('u','underline')]:
@@ -225,6 +283,41 @@ class InlineNoteEditor(ttk.Frame):
         self.save_button=ttk.Button(footer,text='Übernehmen',style='Accent.TButton',command=self.apply,state='disabled')
         self.save_button.pack(side='right')
         self.dirty=False
+
+    def text_height_limit(self):
+        # Reserve space for the heading, controls, footer and a small slide
+        # overview. The editor is packed before the expandable slide grid.
+        parent=self.master
+        editor_chrome=self.winfo_reqheight()-self.text_holder.winfo_reqheight()
+        other=0
+        for widget in parent.pack_slaves():
+            if widget is self or widget is self.app.parts:continue
+            info=widget.pack_info()
+            pady=info.get('pady',0)
+            pads=pady if isinstance(pady,(tuple,list)) else (pady,pady)
+            other+=widget.winfo_reqheight()+sum(parent.winfo_pixels(str(v)) for v in pads)
+        return max(50,parent.winfo_height()-other-editor_chrome-105)
+
+    def fit_editor(self,event=None):
+        if self.row is None or not self.winfo_ismapped():return
+        height=min(self.preferred_text_height,self.text_height_limit())
+        if int(self.text_holder.cget('height'))!=height:self.text_holder.configure(height=height)
+
+    def begin_resize(self,event):
+        self.resize_grip.focus_set()
+        self.resize_start=(event.y_root,self.text_holder.winfo_height())
+        return 'break'
+
+    def drag_resize(self,event):
+        start,height=self.resize_start
+        self.preferred_text_height=max(50,min(self.text_height_limit(),height+start-event.y_root))
+        self.fit_editor()
+        return 'break'
+
+    def resize_by(self,delta):
+        self.preferred_text_height=max(50,min(self.text_height_limit(),self.text_holder.winfo_height()+delta))
+        self.fit_editor()
+        return 'break'
 
     def default_style(self):
         return dict(bold=False,italic=False,strike=False,underline=False,size=self.app.size.get())
@@ -257,7 +350,7 @@ class InlineNoteEditor(ttk.Frame):
     def load(self,row):
         self.row=row;self.loading=True
         try:
-            self.text.delete('1.0','end')
+            self.selection.clear();self.text.delete('1.0','end')
             if row:
                 for run in normalize_runs(row.get('rich_runs'),row.get('body',row.get('title','')),self.app.size.get()):
                     self.text.insert('end',run['text'],self.tag_for(run))
@@ -270,23 +363,16 @@ class InlineNoteEditor(ttk.Frame):
         if row is self.row:return
         self.load(row)
         if row is None:self.pack_forget()
-        else:self.pack(fill='x',before=self.app.bible_editor_footer,pady=(5,0))
+        else:
+            self.pack(side='bottom',fill='x',before=self.app.parts,pady=(5,0))
+            self.after_idle(self.fit_editor)
 
     def format(self,key,value=None):
-        bounds=self.text.tag_ranges('sel')
-        a,b=(bounds[0],bounds[1]) if bounds else ('1.0','end-1c')
-        if not self.text.compare(a,'<',b):return 'break'
-        if value is None:value=not self.style_at(a)[key]
-        runs=[];idx=self.text.index(a)
-        while self.text.compare(idx,'<',b):
-            nxt=self.text.index(idx+'+1c');style=dict(self.style_at(idx));style[key]=value
-            tag=self.tag_for(style)
-            if runs and runs[-1][2]==tag:runs[-1]=(runs[-1][0],nxt,tag)
-            else:runs.append((idx,nxt,tag))
-            idx=nxt
-        for tag in self.styles:self.text.tag_remove(tag,a,b)
-        for start,end,tag in runs:self.text.tag_add(tag,start,end)
-        self.set_dirty(True);self.text.focus_set();self.sync_weight()
+        if format_selected_text(self.text,self.selection,self.styles,self.style_at,self.tag_for,key,value):
+            self.set_dirty(True)
+        else:
+            self.message.set(('Nicht übernommen · ' if self.dirty else '')+'Bitte zuerst Text markieren.')
+        self.sync_weight()
         return 'break'
 
     def apply_size(self,event=None):
@@ -299,7 +385,7 @@ class InlineNoteEditor(ttk.Frame):
         return self.format('size',size)
 
     def bullet(self):
-        text=self.text;bounds=text.tag_ranges('sel')
+        text=self.text;bounds=self.selection.bounds()
         start=text.index((str(bounds[0]) if bounds else 'insert')+' linestart')
         end=text.index((str(bounds[1])+'-1c' if bounds else 'insert')+' linestart')
         line=int(start.split('.')[0]);last=int(end.split('.')[0])

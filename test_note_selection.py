@@ -1,0 +1,79 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
+from rich_notes import NoteSelection, format_selected_text, InlineNoteEditor
+
+class NoteSelectionTests(unittest.TestCase):
+    def test_selection_is_retained_across_toolbar_focus_but_not_after_caret_click(self):
+        text=Mock()
+        text.tag_ranges.return_value=('1.2','1.5')
+        text.compare.return_value=True
+        selection=NoteSelection(text)
+        selection.capture()
+        text.tag_ranges.return_value=()
+        text.focus_get.return_value=Mock()
+        self.assertEqual(selection.bounds(),('1.2','1.5'))
+        selection.clear()
+        text.focus_get.return_value=text
+        self.assertEqual(selection.bounds(),())
+
+    def test_formatting_does_not_change_anything_without_selection(self):
+        text=Mock();selection=Mock();selection.bounds.return_value=()
+        for key in ('bold','italic','strike','underline','size'):
+            self.assertFalse(format_selected_text(text,selection,{},Mock(),Mock(),key))
+        text.tag_add.assert_not_called();text.tag_remove.assert_not_called()
+
+    def test_selected_characters_only_are_retagged(self):
+        text=Mock();selection=Mock();selection.bounds.return_value=('1','3')
+        original=[{'bold':False,'italic':False},{'bold':False,'italic':True},
+                  {'bold':False,'italic':False},{'bold':False,'italic':False}]
+        styles={'before':original[0],'italic':original[1]}
+        text.compare.side_effect=lambda a,op,b:int(a)<int(b)
+        text.index.side_effect=lambda x:str(int(x[:-3])+1) if x.endswith('+1c') else x
+        def tag_for(style):
+            tag=str(style);styles[tag]=style;return tag
+        self.assertTrue(format_selected_text(text,selection,styles,lambda i:original[int(i)],tag_for,'bold',True))
+        self.assertTrue(all(call.args[1:]==('1','3') for call in text.tag_remove.call_args_list))
+        applied=[(styles[call.args[0]],call.args[1:]) for call in text.tag_add.call_args_list]
+        self.assertEqual(applied,[({'bold':True,'italic':True},('1','2')),({'bold':True,'italic':False},('2','3'))])
+        selection.restore.assert_called_once_with(('1','3'))
+
+    def test_resize_drag_direction_and_bounds(self):
+        editor=SimpleNamespace(resize_start=(400,120),text_height_limit=lambda:260,fit_editor=Mock())
+        for pointer,expected in [(340,180),(0,260),(600,50)]:
+            self.assertEqual(InlineNoteEditor.drag_resize(editor,SimpleNamespace(y_root=pointer)),'break')
+            self.assertEqual(editor.preferred_text_height,expected)
+
+    def test_real_editor_selection_and_resizing(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from workspace_style import palette
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('850x700')
+            workspace=tk.Frame(root);workspace.pack(fill='both',expand=True)
+            parts=ttk.Frame(workspace,height=200);parts.pack(fill='both',expand=True)
+            app=SimpleNamespace(ui_palette=palette('light'),size=SimpleNamespace(get=lambda:48),parts=parts)
+            editor=InlineNoteEditor(workspace,app)
+            row={'kind':'note','title':'Example','body':'Alpha Beta Gamma'}
+            editor.select_row(row);root.update()
+            editor.text.tag_add('sel','1.6','1.10')
+            root.update()
+            # Simulate the toolbar taking focus before formatting.
+            editor.resize_grip.focus_set()
+            editor.format('bold',True);editor.format('italic');editor.format('strike');root.update()
+            self.assertEqual(editor.style_at('1.0')['bold'],False)
+            self.assertEqual(editor.style_at('1.6')['bold'],True)
+            self.assertEqual(editor.style_at('1.6')['italic'],True)
+            self.assertEqual(editor.style_at('1.6')['strike'],True)
+            self.assertEqual(editor.style_at('1.11')['strike'],False)
+            editor.text.tag_remove('sel','1.0','end');editor.selection.clear()
+            editor.format('bold',True)
+            self.assertFalse(editor.style_at('1.0')['bold'])
+            before=editor.text_holder.winfo_height()
+            editor.resize_by(80);root.update()
+            self.assertGreater(editor.text_holder.winfo_height(),before)
+            self.assertTrue(parts.winfo_ismapped())
+            self.assertTrue(editor.save_button.winfo_ismapped())
+        finally:root.destroy()
