@@ -201,7 +201,8 @@ class EditingTools:
         if not title and output_row is None:header.pack_forget()
         editing=[False]
         if output_row is not None:
-            edit_button=ttk.Button(title_line,text='✎',width=3,command=lambda:begin_title_edit())
+            from workspace_style import Action
+            edit_button=Action(title_line,'',lambda:begin_title_edit(),p,width=44,height=30,icon='pencil',icon_size=24)
             edit_button.pack(side='right')
             edit_area=ttk.Frame(header)
             title_var=tk.StringVar(master=w,value=output_row.get('title',''))

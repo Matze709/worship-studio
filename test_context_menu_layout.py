@@ -121,9 +121,18 @@ class ContextMenuLayoutTests(unittest.TestCase):
         self.assertEqual(root.unbind_class.call_count,3)
         self.assertEqual(root.deletecommand.call_count,3)
 
+    def test_pencil_icon_is_vector_and_scales_to_requested_size(self):
+        from workspace_style import draw_toolbar_icon
+        canvas=Mock()
+        draw_toolbar_icon(canvas,'pencil',12,12,'#112233',size=24)
+        strokes=canvas.create_line.call_args_list
+        self.assertEqual(len(strokes),3)
+        self.assertEqual((min(strokes[0].args),max(strokes[0].args)),(3,21))
+        self.assertTrue(all(call.kwargs['fill']=='#112233' for call in strokes))
+
     def test_long_real_menu_stays_visible_and_scrolls(self):
         from editing_tools import EditingTools
-        from workspace_style import palette
+        from workspace_style import palette,Action
         try:root=tk.Tk()
         except tk.TclError as exc:self.skipTest(str(exc))
         try:
@@ -154,7 +163,11 @@ class ContextMenuLayoutTests(unittest.TestCase):
                     yield from walk(child)
             bar=next(c for c in walk(w) if isinstance(c,ttk.Scrollbar))
             self.assertTrue(bar.winfo_ismapped())
-            canvas=next(c for c in walk(w) if isinstance(c,tk.Canvas))
+            edit=next(c for c in walk(w) if isinstance(c,Action) and c.icon=='pencil')
+            self.assertEqual(edit.icon_size,24)
+            self.assertEqual(int(edit.cget('height')),30)
+            self.assertTrue(edit.find_all())
+            canvas=next(c for c in walk(w) if type(c) is tk.Canvas)
             canvas.yview_moveto(1);root.update_idletasks()
             self.assertGreaterEqual(canvas.yview()[1],.98)
             last=next(c for c in walk(w) if isinstance(c,tk.Label) and c.cget('text')=='›  Aktion 24')

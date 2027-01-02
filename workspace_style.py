@@ -216,6 +216,8 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
     elif name=='media':
         rect(3,4,21,20);oval(6,7,10,11)
         line(3,17,9,12,13,16,17,11,21,15)
+    elif name=='pencil':
+        line(3,21,5,14,16,3,21,8,10,19,3,21);line(13,6,18,11);line(5,14,10,19)
     elif name=='plus':
         line(12,4,12,20);line(4,12,20,12)
     elif name=='download':
@@ -255,9 +257,9 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
 
 class Action(tk.Canvas):
     """Rounded, keyboard-operable toolbar/control button."""
-    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None,outlined=False):
+    def __init__(self,parent,text,command,p,variant='normal',width=None,height=36,icon=None,outlined=False,icon_size=18):
         super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,takefocus=True,height=height,cursor='hand2')
-        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon;self.enabled=True;self.outlined=outlined
+        self.p=p;self.text=text;self.command=command;self.variant=variant;self.hover=False;self.focused=False;self.icon=icon;self.icon_size=icon_size;self.enabled=True;self.outlined=outlined
         self.f=tkfont.Font(root=self,family='TkDefaultFont',size=10,weight='bold' if variant=='primary' else 'normal')
         self.configure(width=width or self.f.measure(text)+30+(22 if icon else 0))
         self.bind('<Configure>',lambda e:self.draw())
@@ -288,7 +290,7 @@ class Action(tk.Canvas):
         edge=p['accent'] if self.focused else p['muted'] if self.outlined else p['edge'] if self.variant=='outline' else bg
         rounded(self,2,2,w-2,h-2,9,fill=bg,outline=edge,width=2 if self.focused else 1)
         if self.icon and not self.text:
-            draw_toolbar_icon(self,self.icon,w/2,h/2,fg)
+            draw_toolbar_icon(self,self.icon,w/2,h/2,fg,size=self.icon_size)
         elif self.icon:
             left=(w-self.f.measure(self.text)-24)/2
             draw_toolbar_icon(self,self.icon,left+9,h/2,fg)
