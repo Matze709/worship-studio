@@ -712,19 +712,22 @@ class EditingTools:
         parts_refresh(0 if sections else None)
         save_library=tk.BooleanVar(value=row is None)
         foot=ttk.Frame(root);foot.pack(fill='x')
-        if row is not None:ttk.Checkbutton(foot,text='Auch in der lokalen Liedbibliothek auf diesem PC speichern',variable=save_library).pack(side='left')
         source_origin=original.get('churchtools_origin')
         row_origin=row.get('churchtools_origin') if row is not None else None
         origin=row_origin or source_origin
         if row_origin and source_origin and all(row_origin.get(k)==source_origin.get(k) for k in ('base','song_id','arrangement_id')):
             origin={**row_origin,**source_origin}
+        from song_save_dialog import ask_churchtools_song_save, confirm_library_save
+        if row is not None and not origin:
+            ttk.Checkbutton(foot,text='Auch in der lokalen Liedbibliothek auf diesem PC speichern',variable=save_library).pack(side='left')
         busy=[False]
-        def commit_local(result,remote=False):
-            if save_library.get() and not remote:
-                title=result['metadata']['Title']
-                existing=self.db.execute('SELECT 1 FROM songs WHERE title=?',(title,)).fetchone()
-                if existing and not mb.askyesno('Liedbibliothek','Bibliothekseintrag „'+title+'“ ersetzen?',parent=w):return
-                self.store(result,overwrite=True)
+        def commit_local(result,save_to_library=False,remote=False):
+            library_error=None
+            if save_to_library:
+                try:self.store(result,overwrite=True)
+                except Exception as exc:
+                    if not remote:raise
+                    library_error=exc
             if row is not None:
                 self.record_undo('Lied im Ablauf bearbeitet: '+row.get('title',''))
                 i=next(i for i,x in enumerate(self.rows) if x is row)
@@ -735,7 +738,13 @@ class EditingTools:
             if on_result:on_result(result)
             elif on_saved:on_saved()
             w.destroy()
-            if remote:mb.showinfo('ChurchTools','Lieddatei in ChurchTools aktualisiert und Änderungen lokal gespeichert.',parent=self.r)
+            if remote:
+                if library_error is not None:
+                    mb.showwarning('Lokal speichern','ChurchTools wurde aktualisiert, aber das Speichern in der lokalen Liedbibliothek ist fehlgeschlagen: '+str(library_error),parent=self.r)
+                else:
+                    message='Lieddatei in ChurchTools aktualisiert.'
+                    if save_to_library:message+=' Auch in der lokalen Liedbibliothek auf diesem PC gespeichert.'
+                    mb.showinfo('ChurchTools',message,parent=self.r)
         def save():
             if busy[0]:return
             flush()
@@ -749,9 +758,11 @@ class EditingTools:
                 if row is not None and not any(x is row for x in self.rows):raise ValueError('Ablauf wurde inzwischen geändert.')
                 if origin:
                     result['churchtools_origin']=dict(origin)
-                    answer=mb.askyesnocancel('Änderungen in ChurchTools speichern?', 'Soll die geänderte SNG-Datei auch in ChurchTools beim ursprünglichen Arrangement ersetzt werden?\n\nJa: auch ChurchTools aktualisieren (betrifft andere Nutzer).\nNein: nur lokal speichern.',default='no',parent=w)
-                    if answer is None:return
-                    if answer:
+                    choice=ask_churchtools_song_save(self,w,in_plan=row is not None)
+                    if choice is None:return
+                    remote,save_to_library=choice
+                    if save_to_library and not confirm_library_save(self,result,w):return
+                    if remote:
                         from churchtools_client import ChurchTools
                         from download_confirmation import approval_for
                         from churchtools_connection import load_connection
@@ -779,14 +790,18 @@ class EditingTools:
                             if not ok:
                                 from urllib.error import HTTPError
                                 detail=f'HTTP {value.code} – Schreibrechte oder Upload-Beschränkung prüfen.' if isinstance(value,HTTPError) else str(value)
-                                mb.showerror('ChurchTools-Upload nicht bestätigt',detail+'\n\nDie lokalen Änderungen sind noch im Editor. Du kannst sie mit Nein nur lokal speichern. Bitte den Zustand in ChurchTools prüfen, bevor du den Upload wiederholst.',parent=w)
+                                mb.showerror('ChurchTools-Upload nicht bestätigt',detail+'\n\nDie lokalen Änderungen sind noch im Editor. Du kannst sie mit „Nur temporär speichern“ lokal übernehmen. Bitte den Zustand in ChurchTools prüfen, bevor du den Upload wiederholst.',parent=w)
                                 return
                             result['churchtools_origin']=value;result.pop('churchtools_pending',None)
-                            try:commit_local(result,remote=True)
+                            try:commit_local(result,save_to_library=save_to_library,remote=True)
                             except Exception as exc:mb.showerror('Lokal speichern','ChurchTools wurde aktualisiert, aber das lokale Speichern ist fehlgeschlagen: '+str(exc),parent=w)
                         threading.Thread(target=worker,daemon=True,name='worship-ct-writeback').start();w.after(100,poll)
                         return
-                commit_local(result)
+                    commit_local(result) # temporary: never write to either library
+                    return
+                save_to_library=save_library.get()
+                if save_to_library and not confirm_library_save(self,result,w):return
+                commit_local(result,save_to_library=save_to_library)
             except Exception as e:mb.showerror('Lied bearbeiten',str(e),parent=w)
         progress=tk.StringVar(master=w)
         ttk.Label(root,textvariable=progress,style='DialogMuted.TLabel').pack(anchor='w')
