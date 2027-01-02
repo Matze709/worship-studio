@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
-from rich_notes import NoteSelection, format_selected_text, InlineNoteEditor, note_format_buttons
+from rich_notes import NoteSelection, format_selected_text, InlineNoteEditor, note_format_buttons, selected_bullet_lines, toggle_selected_bullets
 
 class NoteSelectionTests(unittest.TestCase):
     def test_selection_is_retained_across_toolbar_focus_but_not_after_caret_click(self):
@@ -57,6 +57,37 @@ class NoteSelectionTests(unittest.TestCase):
             selection.bounds.return_value=();sync()
             for control in controls.values():control.set_active.assert_called_with(False)
 
+    def test_bullets_require_nonempty_selection(self):
+        text=Mock();selection=Mock();selection.bounds.return_value=()
+        self.assertFalse(toggle_selected_bullets(text,selection,Mock(),Mock()))
+        text.insert.assert_not_called();text.delete.assert_not_called()
+
+    def test_bullets_only_edit_selected_paragraphs_and_toggle(self):
+        text=Mock();selection=Mock();selection.bounds.return_value=('2.3','4.0')
+        positions={'2.3 linestart':'2.0','4.0-1c linestart':'3.0',
+                   'note_bullet_start':'2.5','note_bullet_end':'4.0'}
+        text.index.side_effect=lambda idx:positions[idx]
+        text.get.side_effect=lambda a,b:'• ' if a=='2.0' else 'Te'
+        self.assertEqual(selected_bullet_lines(text,selection),[('2.0',True),('3.0',False)])
+        self.assertTrue(toggle_selected_bullets(text,selection,Mock(),lambda style:'tag'))
+        text.insert.assert_called_once_with('3.0','• ','tag')
+        text.delete.assert_not_called()
+        text.insert.reset_mock();text.get.side_effect=None;text.get.return_value='• '
+        self.assertTrue(toggle_selected_bullets(text,selection,Mock(),Mock()))
+        self.assertEqual([c.args for c in text.delete.call_args_list],[('3.0','3.0+2c'),('2.0','2.0+2c')])
+        text.insert.assert_not_called()
+        selection.restore.assert_called_with(('2.5','4.0'))
+
+    def test_bullet_tile_is_independent(self):
+        text=Mock();selection=Mock();selection.bounds.return_value=()
+        bullet=Mock()
+        with patch('rich_notes.FormatButton',side_effect=lambda *a,**kw:Mock()) as factory:
+            controls,sync=note_format_buttons(Mock(),text,{}, {},Mock(),selection,bullet=bullet)
+            self.assertEqual(list(controls),['bold','italic','underline','strike','bullet'])
+            self.assertEqual(factory.call_args.kwargs['icon'],'format_bullet')
+            factory.call_args.args[1]();bullet.assert_called_once_with()
+            controls['bullet'].set_active.assert_called_with(False)
+
     def test_resize_drag_direction_and_bounds(self):
         editor=SimpleNamespace(resize_start=(400,120),text_height_limit=lambda:260,fit_editor=Mock())
         for pointer,expected in [(340,180),(0,260),(600,50)]:
@@ -81,7 +112,7 @@ class NoteSelectionTests(unittest.TestCase):
             root.update()
             # Simulate the toolbar taking focus before formatting.
             editor.resize_grip.focus_set()
-            for control in editor.format_buttons.values():control.invoke()
+            for key in ('bold','italic','underline','strike'):editor.format_buttons[key].invoke()
             root.update()
             self.assertEqual(editor.style_at('1.0')['bold'],False)
             self.assertEqual(editor.style_at('1.6')['bold'],True)
@@ -90,9 +121,24 @@ class NoteSelectionTests(unittest.TestCase):
             self.assertTrue(editor.style_at('1.6')['underline'])
             editor.format_buttons['bold'].invoke();self.assertFalse(editor.style_at('1.6')['bold'])
             self.assertEqual(editor.style_at('1.11')['strike'],False)
+            editor.size.set('66');editor.apply_size()
+            self.assertEqual(editor.style_at('1.6')['size'],66)
+            self.assertEqual(editor.style_at('1.0')['size'],48)
+            self.assertEqual(editor.style_at('1.11')['size'],48)
             editor.text.tag_remove('sel','1.0','end');editor.selection.clear()
             editor.format('bold',True)
             self.assertFalse(editor.style_at('1.0')['bold'])
+            editor.size.set('90');editor.apply_size()
+            self.assertEqual(editor.style_at('1.0')['size'],48)
+            editor.format_buttons['bullet'].invoke()
+            self.assertEqual(editor.text.get('1.0','end-1c'),'Alpha Beta Gamma')
+            editor.text.tag_add('sel','1.6','1.10')
+            editor.format_buttons['bullet'].invoke()
+            self.assertEqual(editor.text.get('1.0','end-1c'),'• Alpha Beta Gamma')
+            self.assertTrue(editor.format_buttons['bullet'].active)
+            self.assertEqual(editor.style_at('1.8')['size'],66)
+            editor.format_buttons['bullet'].invoke()
+            self.assertEqual(editor.text.get('1.0','end-1c'),'Alpha Beta Gamma')
             before=editor.text_holder.winfo_height()
             editor.resize_by(80);root.update()
             self.assertGreater(editor.text_holder.winfo_height(),before)

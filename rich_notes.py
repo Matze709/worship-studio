@@ -81,13 +81,48 @@ def format_selected_text(text,selection,styles,style_at,tag_for,key,value=None):
     return True
 
 
-def note_format_buttons(parent,text,styles,p,apply,selection):
-    """Four independent selection-formatting tiles with synchronized states."""
+def selected_bullet_lines(text,selection):
+    """Only paragraphs intersecting a nonempty selection; exclude the next line."""
+    bounds=selection.bounds()
+    if not bounds or not text.compare(bounds[0],'<',bounds[1]):return []
+    first=int(text.index(bounds[0]+' linestart').split('.')[0])
+    last=int(text.index(bounds[1]+'-1c linestart').split('.')[0])
+    return [(f'{n}.0',text.get(f'{n}.0',f'{n}.0+2c')=='• ')
+            for n in range(first,last+1)]
+
+
+def toggle_selected_bullets(text,selection,style_at,tag_for):
+    """Add/remove list markers on selected paragraphs without changing their text styles."""
+    lines=selected_bullet_lines(text,selection)
+    if not lines:return False
+    a,b=selection.bounds()
+    remove=all(marked for _,marked in lines)
+    # Marks track the original selection across inserted or removed prefixes.
+    start,end='note_bullet_start','note_bullet_end'
+    text.mark_set(start,a);text.mark_gravity(start,'left')
+    text.mark_set(end,b);text.mark_gravity(end,'right')
+    try:
+        for idx,marked in reversed(lines):
+            if remove:text.delete(idx,idx+'+2c')
+            elif not marked:text.insert(idx,'• ',tag_for(style_at(idx)))
+        bounds=(text.index(start),text.index(end))
+    finally:text.mark_unset(start,end)
+    if text.compare(bounds[0],'<',bounds[1]):selection.restore(bounds)
+    else:
+        text.tag_remove('sel','1.0','end');selection.clear()
+    return True
+
+
+def note_format_buttons(parent,text,styles,p,apply,selection,bullet=None):
+    """Independent selection-formatting tiles with synchronized states."""
     controls={}
     def sync(*args):
         bounds=selection.bounds()
         for key,control in controls.items():
-            control.set_active(note_format_selection(text,styles,key,bounds)=='Fett')
+            if key=='bullet':
+                lines=selected_bullet_lines(text,selection)
+                control.set_active(bool(lines) and all(marked for _,marked in lines))
+            else:control.set_active(note_format_selection(text,styles,key,bounds)=='Fett')
     def choose(key):
         value=note_format_selection(text,styles,key,selection.bounds())!='Fett'
         apply(key,value);sync()
@@ -95,6 +130,11 @@ def note_format_buttons(parent,text,styles,p,apply,selection):
         control=FormatButton(parent,lambda key=key:choose(key),p,icon='format_'+key)
         control.pack(side='left',padx=(0,4))
         controls[key]=control
+    if bullet is not None:
+        def choose_bullet():
+            bullet();sync()
+        control=FormatButton(parent,choose_bullet,p,icon='format_bullet')
+        control.pack(side='left',padx=(5,4));controls['bullet']=control
     for event in ('<<Selection>>','<KeyRelease>','<ButtonRelease-1>','<FocusIn>'):
         text.bind(event,sync,add='+')
     sync()
@@ -209,11 +249,11 @@ class RichNoteTools:
                 from tkinter import messagebox
                 messagebox.showerror('Schriftgröße','Bitte 12 bis 120 eingeben.',parent=w);return
             format_text('size',n)
-        _,sync_weight=note_format_buttons(toolbar,text,styles,p,format_text,selection)
+        _,sync_weight=note_format_buttons(toolbar,text,styles,p,format_text,selection,
+            bullet=lambda:toggle_selected_bullets(text,selection,style_at,tag_for))
         ttk.Label(toolbar,text='Größe').pack(side='left',padx=(8,4))
         combo=font_size_dropdown(toolbar,size,12,120,width=5);combo.pack(side='left')
         combo.bind('<<ComboboxSelected>>',apply_size);combo.bind('<Return>',apply_size)
-        ttk.Button(toolbar,text='Anwenden',command=apply_size).pack(side='left',padx=5)
         ttk.Label(f,text='Text markieren, um die Auswahl zu formatieren. Ohne Markierung bleibt der Text unverändert.',style='DialogMuted.TLabel',wraplength=700).pack(anchor='w',pady=8)
         def save():
             body=text.get('1.0','end-1c')
@@ -258,8 +298,6 @@ class InlineNoteEditor(ttk.Frame):
         box=font_size_dropdown(sizes,self.size,12,120,width=5)
         box.pack(side='left')
         box.bind('<<ComboboxSelected>>',self.apply_size);box.bind('<Return>',self.apply_size)
-        ttk.Button(sizes,text='Anwenden',command=self.apply_size).pack(side='left',padx=3)
-        ttk.Button(sizes,text='Aufzählung',command=self.bullet).pack(side='left',padx=3)
         holder=ttk.Frame(self);holder.pack(fill='x')
         self.text_holder=holder
         self.text=tk.Text(holder,wrap='word',undo=True,height=6,padx=10,pady=8,exportselection=False,
@@ -273,7 +311,7 @@ class InlineNoteEditor(ttk.Frame):
         self.preferred_text_height=self.text.winfo_reqheight()
         self.text_holder.configure(height=self.preferred_text_height);self.text_holder.pack_propagate(False)
         self.master.bind('<Configure>',self.fit_editor,add='+')
-        self.format_buttons,self.sync_weight=note_format_buttons(toolbar,self.text,self.styles,p,self.format,self.selection)
+        self.format_buttons,self.sync_weight=note_format_buttons(toolbar,self.text,self.styles,p,self.format,self.selection,bullet=self.bullet)
         self.text.bind('<<Modified>>',self.modified)
         for key,style in [('b','bold'),('i','italic'),('u','underline')]:
             for modifier in ('Control','Command') if __import__('sys').platform=='darwin' else ('Control',):
@@ -390,14 +428,12 @@ class InlineNoteEditor(ttk.Frame):
         return self.format('size',size)
 
     def bullet(self):
-        text=self.text;bounds=self.selection.bounds()
-        start=text.index((str(bounds[0]) if bounds else 'insert')+' linestart')
-        end=text.index((str(bounds[1])+'-1c' if bounds else 'insert')+' linestart')
-        line=int(start.split('.')[0]);last=int(end.split('.')[0])
-        for n in range(last,line-1,-1):
-            idx=f'{n}.0'
-            if not text.get(idx,idx+'+2c').startswith('• '):text.insert(idx,'• ',self.tag_for(self.style_at(idx)))
-        self.set_dirty(True);text.focus_set();self.sync_weight()
+        if toggle_selected_bullets(self.text,self.selection,self.style_at,self.tag_for):
+            self.set_dirty(True)
+        else:
+            self.message.set(('Nicht übernommen · ' if self.dirty else '')+'Bitte zuerst Text markieren.')
+        self.sync_weight()
+        return 'break'
 
     def value(self):
         body=self.text.get('1.0','end-1c')

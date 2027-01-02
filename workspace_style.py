@@ -238,6 +238,9 @@ def draw_toolbar_icon(canvas,name,x,y,color,size=18):
         rect(7,4,10,20);rect(14,4,17,20)
     elif name=='stop':
         rect(5,5,19,19)
+    elif name=='format_bullet':
+        for y in (5,12,19):
+            oval(2.8,y-1.1,5.0,y+1.1,True);line(9,y,21,y)
     elif name in ('format_bold','format_italic','format_underline','format_strike'):
         glyph,style,factor={
             'format_bold':('F','bold',.95),
