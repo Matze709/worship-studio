@@ -59,6 +59,61 @@ class TemplateTests(unittest.TestCase):
                 widgets.clear();TemplateDialogs.template_dialog(a,row=row)
                 button('Speichern').options['command']()
                 self.assertEqual(row['template']['colors']['background'],'#123456')
+                # Factory reset is in the editor only; until saved it is a
+                # draft, with the previously customized template untouched.
+                widgets.clear();TemplateDialogs.template_dialog(a,kind=kind,manage=True)
+                previous=copy.deepcopy(a.cfg['templates'][kind])
+                button('Standard zurücksetzen').options['command']()
+                self.assertEqual(a.cfg['templates'][kind],previous)
+                self.assertEqual(row['template']['colors']['background'],'#123456')
+                swatch=next(x for x in widgets if x.options.get('bg')=='#654321')
+                factory=default_template(kind)
+                swatch.configure.assert_called_with(bg=factory['colors']['background'])
+                if kind=='weekly':
+                    font=next(x for x in widgets if x.options.get('width')==6 and 'textvariable' in x.options)
+                    self.assertEqual(int(font.options['textvariable'].get()),factory['font_sizes']['title'])
+                # Closing/cancel without save preserves the old default.
+                button('Abbrechen').options['command']()
+                self.assertEqual(a.cfg['templates'][kind],previous)
+                widgets.clear();TemplateDialogs.template_dialog(a,kind=kind,manage=True)
+                button('Standard zurücksetzen').options['command']()
+                button('Standard speichern').options['command']()
+                self.assertNotIn(kind,a.cfg['templates'])
+                self.assertEqual(row['template']['colors']['background'],'#123456')
+
+    def test_template_gallery_draws_current_first_page_and_reveals_edit_on_hover(self):
+        from template_dialogs import TemplateDialogs
+        from workspace_style import palette
+        from types import SimpleNamespace
+        a=Mock(cfg={'templates':{'birthday':self.new('birthday')}},ui_palette=palette('light'))
+        a.cfg['templates']['birthday']['colors']['background']='#123456'
+        widgets=[]
+        def widget(*args,**kw):
+            obj=Mock();obj.options=kw;obj.winfo_width.return_value=172;obj.winfo_height.return_value=100
+            obj.winfo_exists.return_value=True;obj.winfo_pointerxy.return_value=(-5,-5)
+            obj.winfo_rootx.return_value=0;obj.winfo_rooty.return_value=0;obj.focus_get.return_value=None
+            obj.after_idle.side_effect=lambda callback:callback()
+            widgets.append(obj);return obj
+        with patch.multiple('template_dialogs.tk',Frame=widget,Canvas=widget,Label=widget),\
+             patch.multiple('template_dialogs.ttk',Frame=widget,Button=widget),\
+             patch('template_dialogs.draw_template',return_value=[]) as draw:
+            TemplateDialogs.manage_templates(a)
+            previews=[x for x in widgets if x.options.get('takefocus') is True]
+            edits=[x for x in widgets if x.options.get('text')=='Bearbeiten']
+            self.assertEqual(len(previews),3);self.assertEqual(len(edits),3)
+            self.assertFalse(any(x.options.get('text') in ('Zurücksetzen','Standard zurücksetzen') for x in widgets))
+            for preview in previews:
+                handler=next(x.args[1] for x in preview.bind.call_args_list if x.args[0]=='<Configure>')
+                handler()
+            self.assertEqual([x.args[1]['type'] for x in draw.call_args_list],['birthday','prayer','weekly'])
+            self.assertEqual(draw.call_args_list[0].args[1]['colors']['background'],'#123456')
+            edits[0].place.assert_not_called()
+            hover=next(x.args[1] for x in previews[0].bind.call_args_list if x.args[0]=='<Enter>')
+            hover();edits[0].place.assert_called_once()
+            leave=next(x.args[1] for x in previews[0].bind.call_args_list if x.args[0]=='<Leave>')
+            leave();edits[0].place_forget.assert_called_once()
+            edits[0].options['command']()
+            a.template_dialog.assert_called_once_with(kind='birthday',manage=True,parent=a.dialog_window.return_value)
 
     def test_birthday_dates_sort_and_paginate(self):
         data=self.new('birthday')

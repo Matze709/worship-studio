@@ -13,17 +13,72 @@ class TemplateDialogs:
         self.template_dialog(kind=kind)
 
     def manage_templates(self,parent=None):
-        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(560,370),parent=parent)
-        body=ttk.Frame(w,padding=18);body.pack(fill='both',expand=True)
-        for kind,name in TEMPLATE_NAMES.items():
-            line=ttk.Frame(body);line.pack(fill='x',pady=8)
-            ttk.Label(line,text=name).pack(side='left',expand=True,anchor='w')
-            ttk.Button(line,text='Bearbeiten …',command=lambda k=kind:(w.destroy(),self.template_dialog(kind=k,manage=True,parent=parent))).pack(side='right')
-            def reset(k=kind):
-                if not mb.askyesno('Vorlage zurücksetzen','Gespeicherte Standardvorlage zurücksetzen? Bestehende Ablaufpositionen bleiben unverändert.',parent=w):return
-                self.cfg.setdefault('templates',{}).pop(k,None);self.prefs()
-            ttk.Button(line,text='Zurücksetzen',command=reset).pack(side='right',padx=6)
-        ttk.Button(body,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e')
+        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(660,350),parent=parent)
+        body=ttk.Frame(w,padding=16);body.pack(fill='both',expand=True)
+        footer=ttk.Frame(body);footer.pack(side='bottom',fill='x',pady=(12,0))
+        ttk.Button(footer,text='Schließen',command=w.destroy).pack(side='right')
+        tiles=ttk.Frame(body);tiles.pack(fill='x',anchor='n')
+        p=self.ui_palette;redraws=[];active=[None]
+        def refresh_all():
+            if w.winfo_exists():
+                for redraw in redraws:redraw()
+        def open_editor(kind):
+            if active[0] is not None and active[0].winfo_exists():
+                active[0].lift();return
+            editor=self.template_dialog(kind=kind,manage=True,parent=w)
+            if editor is None:return
+            active[0]=editor
+            def closed(event):
+                if event.widget is editor:
+                    active[0]=None
+                    if w.winfo_exists():w.after_idle(refresh_all)
+            editor.bind('<Destroy>',closed,add='+')
+        def make_tile(kind,name,col):
+            tiles.columnconfigure(col,weight=1,uniform='templates')
+            card=tk.Frame(tiles,bg=p['well'],highlightthickness=1,highlightbackground=p['edge'],padx=5,pady=5)
+            card.grid(row=0,column=col,sticky='nsew',padx=5,pady=5)
+            preview=tk.Canvas(card,width=172,height=100,bg='#07070b',highlightthickness=0,takefocus=True,cursor='hand2')
+            preview.pack(fill='x')
+            header=tk.Label(card,text=name,bg=p['well'],fg=p['ink'],font=('TkDefaultFont',11,'bold'),cursor='hand2')
+            header.pack(fill='x',pady=(8,3))
+            edit=ttk.Button(preview,text='Bearbeiten',style='Accent.TButton',command=lambda:open_editor(kind))
+            def redraw(event=None):
+                preview.delete('all');preview.refs=[]
+                width,height=preview.winfo_width(),preview.winfo_height()
+                if width<2 or height<2:return
+                try:
+                    saved=self.cfg.get('templates',{}).get(kind)
+                    data=validate_template(saved) if saved is not None else default_template(kind)
+                    page=template_pages({'template':data})[0]
+                    preview.refs=draw_template(preview,page,slide_rect(0,0,width,height))
+                except Exception:
+                    preview.create_text(width/2,height/2,text='Vorschau nicht verfügbar',fill='white',width=max(30,width-10))
+            redraws.append(redraw)
+            preview.bind('<Configure>',redraw)
+            def reveal(event=None):
+                card.configure(highlightbackground=p['accent'])
+                edit.place(relx=.5,rely=.5,anchor='center')
+                edit.lift()
+            def hide_if_outside():
+                if not card.winfo_exists():return
+                x,y=card.winfo_pointerxy()
+                left,top=card.winfo_rootx(),card.winfo_rooty()
+                if left<=x<left+card.winfo_width() and top<=y<top+card.winfo_height():return
+                focus=card.focus_get()
+                if focus in (preview,edit):return
+                edit.place_forget();card.configure(highlightbackground=p['edge'])
+            def check_leave(event=None):card.after_idle(hide_if_outside)
+            for widget in (card,preview,header,edit):
+                widget.bind('<Enter>',reveal,add='+')
+                widget.bind('<Leave>',check_leave,add='+')
+            for widget in (preview,edit):
+                widget.bind('<FocusIn>',reveal,add='+')
+                widget.bind('<FocusOut>',check_leave,add='+')
+            for widget in (card,preview,header):
+                widget.bind('<Button-1>',lambda e:open_editor(kind))
+            for key in ('<Return>','<space>'):
+                preview.bind(key,lambda e:(open_editor(kind),'break')[1])
+        for col,(kind,name) in enumerate(TEMPLATE_NAMES.items()):make_tile(kind,name,col)
 
     def template_dialog(self,row=None,kind=None,manage=False,parent=None):
         if row is not None:kind=row.get('template',{}).get('type')
@@ -51,6 +106,7 @@ class TemplateDialogs:
         single=tk.BooleanVar(master=w,value=initial['single']);entries=copy.deepcopy(initial['entries'])
         colors=dict(initial['colors']);images={k:initial[k] for k in ('logo','illustration')}
         error=tk.StringVar(master=w);page_label=tk.StringVar(master=w);page_index=0
+        resetting=False;factory_reset=None;swatches={};reset_generation=0
         ttk.Label(right,text='FOLIENVORSCHAU',style='DialogSection.TLabel').pack(anchor='w',pady=(4,6))
         preview=tk.Canvas(right,bg='#07070b',width=360,height=204,highlightthickness=0);preview.pack(fill='both',expand=True)
         nav=ttk.Frame(right);nav.pack(fill='x',pady=6)
@@ -65,6 +121,7 @@ class TemplateDialogs:
             return validate_template(data)
         def redraw(*args):
             nonlocal page_index
+            if resetting:return
             preview.delete('all');preview.refs=[]
             try:
                 pages=template_pages({'template':draft()})
@@ -187,7 +244,7 @@ class TemplateDialogs:
                 except Exception as exc:ct_status.set(str(exc));return
                 if entries and not mb.askyesno('Wochenplan aktualisieren',
                     'Die Termine der gewählten Woche werden durch ChurchTools-Termine ersetzt. Manuelle bevorstehende Termine bleiben erhalten.',parent=w):return
-                baseline=copy.deepcopy(entries);settings=copy.deepcopy(self.cfg.get(SETTINGS_KEY))
+                baseline=copy.deepcopy(entries);settings=copy.deepcopy(self.cfg.get(SETTINGS_KEY));generation=reset_generation
                 ct_button.configure(state='disabled');ct_status.set('Termine werden geladen …')
                 q=queue.Queue()
                 def work():
@@ -201,7 +258,7 @@ class TemplateDialogs:
                     if not ok:ct_status.set('ChurchTools: '+value);return
                     try:current_period=(int(vars['year'].get()),int(vars['week'].get()))
                     except ValueError:current_period=None
-                    if entries!=baseline or current_period!=(year,week):
+                    if generation!=reset_generation or entries!=baseline or current_period!=(year,week):
                         # Do not silently overwrite edits made while the request ran.
                         ct_status.set('Entwurf wurde geändert. Bitte erneut aktualisieren.');return
                     imported,warnings=value
@@ -243,7 +300,7 @@ class TemplateDialogs:
             for key,label in color_labels:
                 line=ttk.Frame(style);line.pack(fill='x',pady=2)
                 ttk.Label(line,text=label,width=15).pack(side='left')
-                swatch=tk.Label(line,bg=colors[key],width=4);swatch.pack(side='left',padx=6)
+                swatch=tk.Label(line,bg=colors[key],width=4);swatch.pack(side='left',padx=6);swatches[key]=swatch
                 def pick(k=key,sw=swatch):
                     chosen=colorchooser.askcolor(color=colors[k],parent=w)[1]
                     if chosen:colors[k]=chosen;sw.configure(bg=chosen);redraw()
@@ -259,12 +316,31 @@ class TemplateDialogs:
                 def image_clear(k=key):images[k]='';redraw()
                 ttk.Button(line,text='Auswählen …',command=image_pick).pack(side='left')
                 ttk.Button(line,text='Entfernen',command=image_clear).pack(side='left',padx=4)
+        def reset_default():
+            nonlocal initial,resetting,factory_reset,page_index,reset_generation
+            if not mb.askyesno('Standard zurücksetzen','Gestaltung, Schriftgrößen, Texte und Einträge auf die ursprüngliche Vorlage zurücksetzen? Die Änderung gilt erst nach „Standard speichern“. Bestehende Ablaufpositionen bleiben unverändert.',parent=w):return
+            initial=default_template(kind);reset_generation+=1
+            resetting=True
+            try:
+                for key,var in vars.items():var.set(initial.get(key,''))
+                single.set(initial['single']);filter_rhythm.set(initial.get('filter_rhythm',False))
+                entries[:]=copy.deepcopy(initial['entries'])
+                colors.clear();colors.update(initial['colors'])
+                for key,swatch in swatches.items():swatch.configure(bg=colors[key])
+                for key in images:images[key]=initial[key]
+                for key,var in font_vars.items():var.set(str(initial['font_sizes'][key]))
+                page_index=0
+            finally:resetting=False
+            factory_reset=draft();refresh()
         def save_default(event=None,close=False):
             try:value=draft()
             except Exception as exc:error.set(str(exc));return
             # Explicitly save the reusable data including entries, without modifying an existing plan row.
             if not mb.askyesno('Standardvorlage speichern','Gestaltung UND aktuelle Einträge für zukünftige Abläufe speichern?',parent=w):return
-            self.cfg.setdefault('templates',{})[kind]=value;self.prefs()
+            defaults=self.cfg.setdefault('templates',{})
+            if factory_reset is not None and value==factory_reset:defaults.pop(kind,None)
+            else:defaults[kind]=value
+            self.prefs()
             self.status.set('Standardvorlage gespeichert')
             if close:w.destroy()
         def save():
@@ -280,10 +356,13 @@ class TemplateDialogs:
                 self.status.set('Vorlage gespeichert · Live-Ausgabe unverändert')
             w.destroy()
         ttk.Button(footer,text='Abbrechen',command=w.destroy).pack(side='right',padx=4)
-        if manage:ttk.Button(footer,text='Standard speichern',style='Accent.TButton',command=lambda:save_default(close=True)).pack(side='right')
+        if manage:
+            ttk.Button(footer,text='Standard zurücksetzen',command=reset_default).pack(side='left',padx=(4,12))
+            ttk.Button(footer,text='Standard speichern',style='Accent.TButton',command=lambda:save_default(close=True)).pack(side='right')
         else:
             ttk.Button(footer,text='Speichern' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',command=save).pack(side='right')
         for var in (*vars.values(),*font_vars.values()):var.trace_add('write',redraw)
         single.trace_add('write',redraw);filter_rhythm.trace_add('write',redraw);preview.bind('<Configure>',redraw)
         refresh()
         if manage:left.select(style)
+        return w
