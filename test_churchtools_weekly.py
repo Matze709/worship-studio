@@ -21,6 +21,55 @@ def occurrence(calendar,title,start,**kwargs):
             'calculated':{'startDate':start}}
 
 class CalendarImportTests(unittest.TestCase):
+    def test_connection_token_placeholder_reuses_secret_and_accepts_replacement(self):
+        from app import App
+        from types import SimpleNamespace
+        widgets=[]
+        class Var:
+            def __init__(self,*args,value='',**kwargs):self.value=value
+            def get(self):return self.value
+            def set(self,value):self.value=value
+        def widget(*args,**kwargs):
+            item=Mock();item.options=kwargs;widgets.append(item);return item
+        a=Mock(cfg={'churchtools_url':BASE},churchtools_url='',churchtools_token='')
+        w=a.dialog_window.return_value
+        w.after.side_effect=lambda delay,fn:fn()
+        w.winfo_exists.return_value=True
+        secret='old-test-token-with-many-characters'
+        def client(address,token,**kwargs):
+            return SimpleNamespace(base=address+'/api',token=token,events=lambda:[])
+        def thread(*args,target,**kwargs):
+            return SimpleNamespace(start=target)
+        with patch.multiple('app.ttk',Frame=widget,Button=widget,Label=widget,Entry=widget),\
+             patch('app.tk.StringVar',side_effect=Var),\
+             patch('churchtools_connection.load_connection',return_value=(BASE,secret)),\
+             patch('churchtools_connection.save_connection') as persist,\
+             patch('churchtools_client.ChurchTools',side_effect=client) as connect,\
+             patch('download_confirmation.approval_for'),patch('threading.Thread',side_effect=thread):
+            App.churchtools_settings(a)
+            token_field=next(x for x in widgets if x.options.get('show')=='*')
+            token=token_field.options['textvariable']
+            url=next(x.options['textvariable'] for x in widgets if 'textvariable' in x.options and x.options['textvariable'].get()=='example')
+            save=next(x.options['command'] for x in widgets if x.options.get('text')=='Verbindung testen & speichern')
+            self.assertEqual(token.get(),'*')
+            focus=next(c.args[1] for c in token_field.bind.call_args_list if c.args[0]=='<FocusIn>')
+            blur=next(c.args[1] for c in token_field.bind.call_args_list if c.args[0]=='<FocusOut>')
+            focus();self.assertEqual(token.get(),'')
+            blur();self.assertEqual(token.get(),'*')
+            save()
+            self.assertEqual(connect.call_args.args,('https://example.church.tools',secret))
+            self.assertEqual(persist.call_args.args[1:],(BASE,secret))
+            self.assertEqual(token.get(),'*')
+            url.set('different')
+            save()
+            self.assertEqual(connect.call_count,1) # Never send the saved secret to a different tenant.
+            focus();token.set('replacement-secret');blur()
+            save()
+            self.assertEqual(connect.call_args.args,('https://different.church.tools','replacement-secret'))
+            self.assertEqual(persist.call_args.args[1:],('https://different.church.tools/api','replacement-secret'))
+            self.assertEqual(token.get(),'*')
+            save();self.assertEqual(connect.call_args.args[1],'replacement-secret')
+
     def test_exact_default_selection_and_birthdays_excluded_even_if_saved(self):
         catalog=calendar_catalog(catalog_data())
         self.assertNotIn('12',catalog);self.assertNotIn('13',catalog);self.assertNotIn('14',catalog)

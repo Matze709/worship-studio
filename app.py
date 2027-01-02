@@ -374,33 +374,52 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         saved_token='';storage_error=False
         try:saved_url,saved_token=load_connection(HOME,saved_url)
         except Exception:storage_error=True
-        url=tk.StringVar(master=w,value=(getattr(self,'churchtools_url','') or saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools'))
-        token=tk.StringVar(master=w,value=(getattr(self,'churchtools_token','') or saved_token))
+        retained_name=(getattr(self,'churchtools_url','') or saved_url).removeprefix('https://').removesuffix('/api').rstrip('/').removesuffix('.church.tools')
+        retained_token=getattr(self,'churchtools_token','') or saved_token
+        url=tk.StringVar(master=w,value=retained_name)
+        # Keep the actual credential out of the Tk entry. The single star
+        # only indicates that we already have a token for this instance.
+        token=tk.StringVar(master=w,value='*' if retained_token else '')
         ttk.Label(f,text='Gemeinde').pack(anchor='w')
         address=ttk.Frame(f);address.pack(fill='x')
         ttk.Label(address,text='https://').pack(side='left')
-        ttk.Entry(address,textvariable=url).pack(side='left',fill='x',expand=True)
+        url_entry=ttk.Entry(address,textvariable=url);url_entry.pack(side='left',fill='x',expand=True)
         ttk.Label(address,text='.church.tools').pack(side='left')
         ttk.Label(f,text='Login-Token').pack(anchor='w')
-        ttk.Entry(f,textvariable=token,show='*').pack(fill='x')
+        token_entry=ttk.Entry(f,textvariable=token,show='*');token_entry.pack(fill='x')
+        def begin_token_edit(event=None):
+            if retained_token and token.get()=='*':token.set('')
+        def finish_token_edit(event=None):
+            if retained_token and not token.get().strip():token.set('*')
+        token_entry.bind('<FocusIn>',begin_token_edit)
+        token_entry.bind('<FocusOut>',finish_token_edit)
+        ttk.Label(f,text='* = Token vorhanden. Zum Ändern einen neuen Token eingeben.',style='DialogMuted.TLabel',wraplength=550).pack(anchor='w',pady=(3,0))
         ttk.Label(f,text='Gemeinde und Token bleiben bei Programmupdates automatisch erhalten.',wraplength=550,style='DialogMuted.TLabel').pack(anchor='w',pady=6)
-        info=tk.StringVar(master=w,value='Bisheriger Token konnte nicht geladen werden. Bitte bei Bedarf einmal neu eingeben.' if storage_error else ('Verbindung gespeichert' if saved_token else 'Verbindung herstellen'))
+        info=tk.StringVar(master=w,value='Bisheriger Token konnte nicht geladen werden. Bitte bei Bedarf einmal neu eingeben.' if storage_error else ('Verbindung gespeichert' if retained_token else 'Verbindung herstellen'))
         ttk.Label(f,textvariable=info,wraplength=550).pack(anchor='w',pady=8)
         def save():
+            nonlocal retained_name,retained_token
             name=url.get().strip().lower()
             if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',name):
                 info.set('Bitte nur die Gemeinde-Subdomain eingeben.');return
-            try:client=ChurchTools('https://'+name+'.church.tools',token.get(),confirm_download=approval_for(self,w))
+            entered=token.get().strip()
+            if entered in ('','*'):
+                if not retained_token or name!=retained_name.strip().lower():
+                    info.set('Bitte einen Login-Token für diese Gemeinde eingeben.');return
+                entered=retained_token
+            try:client=ChurchTools('https://'+name+'.church.tools',entered,confirm_download=approval_for(self,w))
             except ValueError as exc:info.set(str(exc));return
-            button.configure(state='disabled');info.set('Verbindung wird geprüft …')
+            button.configure(state='disabled');url_entry.configure(state='disabled');token_entry.configure(state='disabled');info.set('Verbindung wird geprüft …')
             q=queue.Queue()
             def worker():
                 try:q.put((True,len(client.events())))
                 except Exception as exc:q.put((False,str(exc)))
             def poll():
+                nonlocal retained_name,retained_token
+                if not w.winfo_exists():return
                 try:ok,value=q.get_nowait()
                 except queue.Empty:w.after(100,poll);return
-                button.configure(state='normal')
+                button.configure(state='normal');url_entry.configure(state='normal');token_entry.configure(state='normal')
                 if not ok:info.set('Verbindung fehlgeschlagen: '+value);return
                 self.churchtools_url=client.base;self.churchtools_token=client.token
                 try:
@@ -410,6 +429,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                 except Exception as exc:
                     info.set(f'Verbunden · {value} Veranstaltungen · Speicherung fehlgeschlagen ({type(exc).__name__}).')
                     return
+                retained_name=name;retained_token=client.token;token.set('*')
                 info.set(f'Verbunden · {value} Veranstaltungen · dauerhaft gespeichert')
             threading.Thread(target=worker,daemon=True).start();w.after(100,poll)
         button=ttk.Button(f,text='Verbindung testen & speichern',command=save,style='Accent.TButton')
