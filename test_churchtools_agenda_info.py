@@ -14,11 +14,48 @@ class AgendaInfoTests(unittest.TestCase):
         agenda={'meta':{'modifiedDate':'2026-12-22T23:15:00Z'},
                 'items':[{'meta':{'modifiedDate':'2026-12-25T10:00:00Z'}}]}
         self.assertEqual(agenda_modified_label(agenda,tz),
-                         'Zuletzt geändert: 23.12.2026 · 00:15 Uhr')
+                         'Zuletzt geändert: 23.12.2026 · 00:15 Uhr · Bearbeiter nicht verfügbar')
         for data in ({},None,{'meta':None},{'meta':{'createdDate':'2026-12-22T10:00:00Z'}},
                      {'meta':{'modifiedDate':'invalid'}},{'meta':{'modifiedDate':'2026-12-22'}},
                      {'event':{'meta':{'modifiedDate':'2026-12-22T10:00:00Z'}}}):
             self.assertEqual(agenda_modified_label(data,tz),'Letzte Änderung: nicht verfügbar')
+
+    def test_editor_from_own_agenda_metadata_or_person_lookup(self):
+        tz=datetime.timezone.utc
+        base='Zuletzt geändert: 22.12.2026 · 23:15 Uhr'
+        agenda={'meta':{'modifiedDate':'2026-12-22T23:15:00Z',
+                        'modifiedPerson':{'id':42,'firstName':'Max','lastName':'Muster'}},
+                'items':[{'meta':{'modifiedPerson':{'name':'Falsche Person'}}}]}
+        resolve=Mock(return_value='Nicht verwenden')
+        self.assertEqual(agenda_modified_label(agenda,tz,resolve),base+' · von Max Muster')
+        resolve.assert_not_called()
+        agenda['meta']['modifiedPerson']={'id':42}
+        resolve.return_value='Max Muster'
+        self.assertEqual(agenda_modified_label(agenda,tz,resolve),base+' · von Max Muster')
+        resolve.assert_called_once_with(42)
+        del agenda['meta']['modifiedPerson']
+        agenda['meta']['modifiedPersonId']='42'
+        self.assertEqual(agenda_modified_label(agenda,tz,resolve),base+' · von Max Muster')
+        del agenda['meta']['modifiedPersonId']
+        self.assertEqual(agenda_modified_label(agenda,tz,resolve),base+' · Bearbeiter nicht verfügbar')
+
+    def test_person_denied_still_shows_agenda_date(self):
+        client=Mock()
+        client.agenda_preview.return_value={'meta':{'modifiedDate':'2026-12-22T10:00:00Z','modifiedPerson':{'id':42}}}
+        client.get.side_effect=HTTPError('https://example.invalid',403,'',{},None)
+        label=read_agenda_label(client,1)
+        self.assertIn('Zuletzt geändert:',label)
+        self.assertTrue(label.endswith(' · Bearbeiter nicht verfügbar'))
+        client.get.assert_called_once_with('/persons/42')
+
+    def test_shared_last_editor_is_only_looked_up_once_per_refresh(self):
+        client=Mock()
+        client.agenda_preview.return_value={'meta':{'modifiedDate':'2026-12-22T10:00:00Z','modifiedPerson':{'id':42}}}
+        client.get.return_value={'firstName':'Max','lastName':'Muster'}
+        loader=AgendaInfoLoader(client,[{'id':1},{'id':2},{'id':3}])
+        results=dict(loader.results.get(timeout=2) for _ in range(3))
+        self.assertTrue(all(label.endswith(' · von Max Muster') for label in results.values()))
+        client.get.assert_called_once_with('/persons/42')
 
     def test_missing_and_forbidden_distinguished(self):
         client=Mock()
@@ -98,7 +135,7 @@ class AgendaInfoTests(unittest.TestCase):
             client=Mock()
             client.events.return_value=[{'id':1,'name':'Gottesdienst','startDate':'2026-12-27T09:00:00Z'},
                                         {'id':2,'name':'Gebetsabend','startDate':'2026-12-30T18:00:00Z'}]
-            agenda={'meta':{'modifiedDate':'2026-12-22T13:30:00Z'}}
+            agenda={'meta':{'modifiedDate':'2026-12-22T13:30:00Z','modifiedPerson':{'firstName':'Max','lastName':'Muster'}}}
             client.agenda_preview.side_effect=lambda i: agenda if i==1 else {}
             with patch('churchtools_client.ChurchTools',return_value=client):
                 App.churchtools_dialog(owner)

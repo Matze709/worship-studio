@@ -173,7 +173,7 @@ class MediaLibraryTests(unittest.TestCase):
                 selector.set('Videos');root.update()
                 self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Audio · Musik' for x in walk(w)))
                 selector.set('Audio');root.update()
-                self.assertTrue(any(isinstance(x,ttk.Button) and x.cget('text')=='★ Favorit entfernen' for x in walk(w)))
+                self.assertTrue(any(isinstance(x,ttk.Button) and x.cget('text')=='★ Entfernen' for x in walk(w)))
                 from media_library import library_state
                 self.assertEqual(len(library_state(home)['favorites']),1)
                 manage=next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')=='★ Favoriten verwalten')
@@ -201,6 +201,66 @@ class MediaLibraryTests(unittest.TestCase):
                 self.assertEqual(len(library_state(home)['recent']),1)
                 self.assertEqual(app.append.call_args.args[0]['media_type'],'audio')
                 self.assertFalse(w.winfo_exists())
+        finally:root.destroy()
+
+    def test_compact_media_columns_and_preview_images(self):
+        from media_dialog import media_columns,media_thumbnail,compact_media_label,MEDIA_THUMB_SIZE
+        from workspace_style import palette
+        from PIL import Image,ImageColor
+        self.assertEqual(media_columns(840),6)
+        self.assertEqual(media_columns(510),3)
+        self.assertEqual(media_columns(2000),6)
+        self.assertEqual(media_columns(20),1)
+        title=compact_media_label('Bilder','Ein sehr langer Dateiname',len,12)
+        self.assertTrue(title.startswith('Bild\n'))
+        self.assertTrue(title.endswith('…'))
+        self.assertTrue(all(len(line)<=12 for line in title.splitlines()))
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'portrait.png'
+            Image.new('RGB',(100,200),'red').save(path)
+            colors=palette('light');thumb=media_thumbnail(path,colors)
+            self.assertEqual(thumb.size,MEDIA_THUMB_SIZE)
+            self.assertEqual(thumb.getpixel((0,0)),ImageColor.getrgb(colors['well']))
+            self.assertEqual(thumb.getpixel((52,29)),(255,0,0))
+            audio=media_thumbnail(Path(temp)/'song.wav',colors)
+            self.assertEqual(audio.size,MEDIA_THUMB_SIZE)
+            self.assertGreater(len(audio.getcolors()),1)
+
+    def test_six_recent_tiles_fit_above_favorites_and_resize(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from PIL import Image
+        from media_dialog import open_media_library
+        from media_library import update_library
+        from workspace_style import palette
+        from dialog_tools import DialogTools
+        try:root=tk.Tk()
+        except tk.TclError as exc:self.skipTest(str(exc))
+        try:
+            root.geometry('1000x800');root.update()
+            with tempfile.TemporaryDirectory() as temp:
+                home=Path(temp)
+                owner=DialogTools();owner.r=root;owner.data_home=home
+                owner.ui_palette=palette('light');owner.guarded=lambda fn:fn();owner.status=Mock()
+                paths=[]
+                for i in range(6):
+                    source=home/f'Testbild {i}.png';Image.new('RGB',(300,200),'red').save(source)
+                    paths.append(import_medium(source,home,lambda *a:source,Mock()))
+                # Supply the exact catalog names, independent of the import callback.
+                with patch('media_dialog.library_sections',return_value=(paths,paths[:2],[],{paths[0].name,paths[1].name})):
+                    open_media_library(owner)
+                    w=owner.media_library_window;w.geometry('880x660');root.update()
+                    def walk(parent):
+                        for child in parent.winfo_children():
+                            yield child;yield from walk(child)
+                    tiles=[x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('style')=='MediaTile.TButton']
+                    self.assertEqual(len(tiles),8)
+                    self.assertEqual({int(x.master.grid_info()['row']) for x in tiles[:6]},{0})
+                    self.assertEqual({int(x.master.grid_info()['column']) for x in tiles[:6]},set(range(6)))
+                    canvas=next(x for x in walk(w) if isinstance(x,tk.Canvas))
+                    self.assertLessEqual(tiles[6].master.winfo_rooty()+tiles[6].master.winfo_height(),canvas.winfo_rooty()+canvas.winfo_height())
+                    w.geometry('500x660');root.update()
+                    self.assertEqual({int(x.master.grid_info()['row']) for x in tiles[:6]},{0,1})
         finally:root.destroy()
 
     def test_real_decoder_silent_audio_and_video(self):

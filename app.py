@@ -483,6 +483,7 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
         edge=style.lookup('Treeview','bordercolor') or muted
         row_height=104;visible_rows=4
         name_font=tkfont.Font(root=w,font=('TkDefaultFont',17,'bold'))
+        modified_font=tkfont.Font(root=w,font=('TkDefaultFont',11))
         listing=tk.Canvas(table,height=row_height*visible_rows,background=bg,highlightthickness=1,highlightbackground=edge,takefocus=True,yscrollincrement=row_height)
         scroll=ttk.Scrollbar(table,orient='vertical',command=listing.yview)
         listing.configure(yscrollcommand=scroll.set)
@@ -512,8 +513,9 @@ class App(AudioPlaybackTools, NativePowerPointUI, OutputOwnership, StudioUI):
                     for yy in (42,48):listing.create_oval(xx, y+yy,xx+2,y+yy+2,fill=sub,outline='')
                 listing.create_text(68,y+23,text=ellipsis(name,name_font,max(40,width-125)),anchor='w',font=name_font,fill=fg)
                 listing.create_text(68,y+52,text=detail,anchor='w',font=('TkDefaultFont',13),fill=sub)
-                listing.create_text(68,y+79,text=agenda_labels.get(i,'Letzte Änderung wird geladen …'),
-                                    anchor='w',font=('TkDefaultFont',11),fill=sub)
+                modified=agenda_labels.get(i,'Letzte Änderung wird geladen …')
+                listing.create_text(68,y+79,text=ellipsis(modified,modified_font,max(40,width-84)),
+                                    anchor='w',font=modified_font,fill=sub)
                 if active:
                     listing.create_oval(width-43,y+33,width-21,y+55,fill=selected_ink,outline='')
                     listing.create_line(width-37,y+44,width-33,y+48,width-26,y+40,fill=accent,width=2)

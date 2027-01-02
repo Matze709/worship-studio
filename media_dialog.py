@@ -1,12 +1,59 @@
 """Media catalog browser with background batch import and category filters."""
 from temporary_storage import working_home
 import tkinter as tk
-from tkinter import ttk, filedialog as fd, messagebox as mb
+from tkinter import ttk, filedialog as fd, messagebox as mb, font as tkfont
 import queue
 import threading
-from PIL import Image,ImageTk,ImageOps
+from PIL import Image,ImageTk,ImageOps,ImageDraw
 from media_library import CATEGORIES,FILETYPES,LABELS,category,catalog,media_title,media_row,poster,import_batch,library_sections,library_state,update_library,RECENT_LIMIT
 from presentation_import import choose_file_modes,selected_presentation_importer
+
+MEDIA_TILE_WIDTH=128
+MEDIA_THUMB_SIZE=(104,58)
+
+
+def media_columns(width):
+    """Use up to six compact columns, falling back gracefully on small windows."""
+    return max(1,min(RECENT_LIMIT,int(width)//MEDIA_TILE_WIDTH))
+
+
+def compact_media_label(kind,title,measure,width,mode=''):
+    """Keep the media type visible and avoid wide cells for long filenames."""
+    prefix=('PPT' if kind=='PowerPoint' and mode else LABELS[kind])+(' · '+mode if mode else '')
+    full=prefix+' · '+title
+    if measure(full)<=width:return full
+    shortened=title
+    while shortened and measure(shortened+('…' if shortened!=title else ''))>width:
+        shortened=shortened[:-1]
+    return prefix+'\n'+shortened+('…' if shortened!=title else '')
+
+
+def media_thumbnail(path,p):
+    """Uniform, small, aspect-preserving previews; icon for media without a still."""
+    image=Image.new('RGB',MEDIA_THUMB_SIZE,p['well'])
+    try:
+        still=poster(path)
+        if still:
+            with Image.open(still) as source:
+                thumb=ImageOps.exif_transpose(source).convert('RGBA')
+                thumb.thumbnail(MEDIA_THUMB_SIZE)
+                image.paste(thumb,((image.width-thumb.width)//2,(image.height-thumb.height)//2),thumb)
+            return image
+    except Exception:pass
+    draw=ImageDraw.Draw(image);ink=p['muted'];x,y=image.width//2,image.height//2
+    kind=category(path)
+    if kind=='Audio':
+        draw.line((x-5,y+7,x-5,y-10,x+10,y-14,x+10,y+3),fill=ink,width=2)
+        draw.ellipse((x-13,y+3,x-4,y+11),fill=ink)
+        draw.ellipse((x+2,y-1,x+11,y+7),fill=ink)
+    elif kind=='Videos':
+        draw.rounded_rectangle((x-16,y-11,x+16,y+11),radius=3,outline=ink,width=2)
+        draw.polygon(((x-4,y-6),(x+6,y),(x-4,y+6)),fill=ink)
+    else:
+        draw.rectangle((x-13,y-10,x+13,y+10),outline=ink,width=2)
+        draw.line((x-9,y+6,x-3,y,x+1,y+3,x+7,y-4,x+10,y-1),fill=ink,width=2)
+    return image
+
 
 def open_media_library(app):
     previous=getattr(app,'media_library_window',None)
@@ -25,7 +72,6 @@ def open_media_library(app):
     scroll=ttk.Scrollbar(holder,command=canvas.yview);scroll.pack(side='right',fill='y')
     canvas.configure(yscrollcommand=scroll.set)
     grid=ttk.Frame(canvas);window=canvas.create_window(0,0,anchor='nw',window=grid)
-    canvas.bind('<Configure>',lambda e:canvas.itemconfigure(window,width=e.width))
     grid.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
     def wheel(event):
         direction=-1 if getattr(event,'num',0)==4 or getattr(event,'delta',0)>0 else 1
@@ -34,8 +80,27 @@ def open_media_library(app):
     for event in ('<MouseWheel>','<Button-4>','<Button-5>'):w.bind(event,wheel)
     footer=ttk.Frame(outer);footer.pack(fill='x',pady=(10,0))
     status=tk.StringVar(master=w,value='Medium anklicken, um es zum Ablauf hinzuzufügen.')
-    photos=[];busy=[False];manager=[None]
+    photos=[];busy=[False];manager=[None];sections=[]
     p=app.ui_palette
+    style=ttk.Style(w)
+    tile_font=tkfont.Font(root=w,family='TkDefaultFont',size=10)
+    style.configure('MediaTile.TButton',font=tile_font,padding=(3,3))
+    style.configure('MediaFavorite.TButton',font=('TkDefaultFont',9),padding=(3,3))
+    def reflow(width):
+        columns=media_columns(width)
+        available=max(74,width//columns-18)
+        for section,cards,empty in sections:
+            for col in range(RECENT_LIMIT):
+                section.columnconfigure(col,weight=1 if col<columns else 0,uniform='media' if col<columns else '')
+            if empty is not None:empty.grid_configure(columnspan=columns)
+            for i,(card,button,kind,title,mode) in enumerate(cards):
+                card.grid_configure(row=i//columns,column=i%columns)
+                button.configure(text=compact_media_label(kind,title,tile_font.measure,available,mode))
+    def resized(event):
+        canvas.itemconfigure(window,width=event.width)
+        reflow(event.width)
+    canvas.bind('<Configure>',resized)
+
     def add(path):
         def run():
             app.append(media_row(path))
@@ -52,7 +117,7 @@ def open_media_library(app):
         if manager[0] and manager[0].winfo_exists():manager[0].refresh_favorites()
     def refresh(*args):
         for child in grid.winfo_children():child.destroy()
-        photos.clear()
+        photos.clear();sections.clear()
         try:recent,pinned,_,starred=library_sections(working_home(app),filter_name.get(),query.get())
         except (OSError,ValueError) as exc:
             recent,pinned,starred=[],[],set()
@@ -61,33 +126,39 @@ def open_media_library(app):
                 ('Zuletzt verwendet / importiert · max. 6',recent,'Noch keine zuletzt verwendeten oder importierten Medien.'),
                 ('★ Favoriten',pinned,'Noch keine Favoriten – über den Stern oder „Favoriten verwalten“ hinzufügen.'))):
             heading=ttk.Label(grid,text=title,font=('TkDefaultFont',12,'bold'),foreground=p['accent'] if index==1 else p['ink'])
-            heading.pack(anchor='w',padx=6,pady=(12 if index else 3,5))
-            section=ttk.Frame(grid);section.pack(fill='x',pady=(0,8))
-            for col in range(3):section.columnconfigure(col,weight=1,uniform='media')
-            if not files:ttk.Label(section,text=empty,style='DialogMuted.TLabel',wraplength=730).grid(row=0,column=0,columnspan=3,sticky='w',padx=6,pady=(0,8))
+            heading.pack(anchor='w',padx=6,pady=(8 if index else 3,3))
+            section=ttk.Frame(grid);section.pack(fill='x',pady=(0,5))
+            cards=[];empty_label=None
+            if not files:
+                empty_label=ttk.Label(section,text=empty,style='DialogMuted.TLabel',wraplength=730)
+                empty_label.grid(row=0,column=0,sticky='w',padx=6,pady=(0,6))
             for i,path in enumerate(files):
-                kind=category(path);photo=None
-                try:
-                    image_path=poster(path)
-                    if image_path:
-                        with Image.open(image_path) as source:
-                            image=ImageOps.exif_transpose(source).convert('RGB');image.thumbnail((180,100))
-                        photo=ImageTk.PhotoImage(image,master=w);photos.append(photo)
-                except Exception:pass
-                label=f'{LABELS[kind]} · {media_title(path)[:32]}'
+                kind=category(path);title=media_title(path)
+                photo=ImageTk.PhotoImage(media_thumbnail(path,p),master=w);photos.append(photo)
+                mode=''
                 if kind=='PowerPoint':
                     from media_library import metadata
-                    mode=metadata(path).get('presentation',{}).get('kind')
-                    label+='\n'+('Original · live' if mode=='native_presentation' else 'Folienbilder')
+                    mode='Original' if metadata(path).get('presentation',{}).get('kind')=='native_presentation' else 'Bilder'
                 favorite=path.name in starred
                 card=tk.Frame(section,bg=p['selected'] if favorite else p['well'],highlightthickness=1,
                               highlightbackground=p['accent'] if favorite else p['edge'])
-                card.grid(row=i//3,column=i%3,sticky='nsew',padx=5,pady=5)
-                options={'image':photo,'compound':'top'} if photo is not None else {}
-                ttk.Button(card,text=label,command=lambda path=path:add(path),**options).pack(
-                    fill='both',expand=True,padx=3,pady=(3,0),ipady=12 if photo is None else 0)
-                ttk.Button(card,text='★ Favorit entfernen' if favorite else '☆ Als Favorit speichern',
-                           command=lambda path=path,favorite=favorite:change_favorites([path],'remove' if favorite else 'favorite')).pack(fill='x',padx=3,pady=(2,3))
+                card.grid(row=i,column=0,sticky='nsew',padx=3,pady=3)
+                button=ttk.Button(card,style='MediaTile.TButton',image=photo,compound='top',
+                                  command=lambda path=path:add(path))
+                button.pack(fill='both',expand=True,padx=2,pady=(2,0))
+                cards.append((card,button,kind,title,mode))
+                ttk.Button(card,text='★ Entfernen' if favorite else '☆ Merken',style='MediaFavorite.TButton',
+                           command=lambda path=path,favorite=favorite:change_favorites([path],'remove' if favorite else 'favorite')).pack(fill='x',padx=2,pady=(1,2))
+                # Show the full filename when the compact card truncates it.
+                def show_full(event,label=f'{LABELS[kind]} · {title}'):
+                    if not busy[0]:status.set(label)
+                def clear_full(event,label=f'{LABELS[kind]} · {title}'):
+                    if status.get()==label:status.set('Medium anklicken, um es zum Ablauf hinzuzufügen.')
+                button.bind('<Enter>',show_full);button.bind('<FocusIn>',show_full)
+                button.bind('<Leave>',clear_full);button.bind('<FocusOut>',clear_full)
+            sections.append((section,cards,empty_label))
+        width=canvas.winfo_width()
+        reflow(width if width>1 else 820)
     def manage():
         if manager[0] and manager[0].winfo_exists():manager[0].lift();return
         m=app.dialog_window('Favoriten verwalten','Medien für den regelmäßigen Einsatz ablegen. Entfernen löscht nur die Markierung, nicht die Datei.',(760,560),parent=w)
