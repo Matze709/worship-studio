@@ -12,20 +12,20 @@ class TemplateDialogs:
     def add_template(self,kind):
         self.template_dialog(kind=kind)
 
-    def manage_templates(self):
-        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(560,370))
+    def manage_templates(self,parent=None):
+        w=self.dialog_window('Vorlagen verwalten','Gestaltung und wiederverwendbare Inhalte je Vorlagentyp speichern.',(560,370),parent=parent)
         body=ttk.Frame(w,padding=18);body.pack(fill='both',expand=True)
         for kind,name in TEMPLATE_NAMES.items():
             line=ttk.Frame(body);line.pack(fill='x',pady=8)
             ttk.Label(line,text=name).pack(side='left',expand=True,anchor='w')
-            ttk.Button(line,text='Bearbeiten …',command=lambda k=kind:(w.destroy(),self.template_dialog(kind=k,manage=True))).pack(side='right')
+            ttk.Button(line,text='Bearbeiten …',command=lambda k=kind:(w.destroy(),self.template_dialog(kind=k,manage=True,parent=parent))).pack(side='right')
             def reset(k=kind):
                 if not mb.askyesno('Vorlage zurücksetzen','Gespeicherte Standardvorlage zurücksetzen? Bestehende Ablaufpositionen bleiben unverändert.',parent=w):return
                 self.cfg.setdefault('templates',{}).pop(k,None);self.prefs()
             ttk.Button(line,text='Zurücksetzen',command=reset).pack(side='right',padx=6)
         ttk.Button(body,text='Schließen',command=w.destroy).pack(side='bottom',anchor='e')
 
-    def template_dialog(self,row=None,kind=None,manage=False):
+    def template_dialog(self,row=None,kind=None,manage=False,parent=None):
         if row is not None:kind=row.get('template',{}).get('type')
         try:
             if row is not None:initial=validate_template(row['template'])
@@ -33,14 +33,17 @@ class TemplateDialogs:
             else:initial=default_template(kind,saved=self.cfg.get('templates',{}).get(kind))
         except Exception as exc:mb.showerror('Vorlage',str(exc),parent=self.r);return
         w=self.dialog_window(TEMPLATE_NAMES[kind]+' – '+('Standardvorlage' if manage else 'Vorlage bearbeiten'),
-                             'Einträge, Gestaltung und Vorschau direkt bearbeiten.',(1060,730))
+                             'Gestaltung und wiederverwendbare Inhalte für zukünftige Abläufe festlegen.' if manage else 'Einträge bearbeiten und Folienvorschau prüfen.',(1060,730),parent=parent)
         body=ttk.Frame(w,padding=12);body.pack(fill='both',expand=True)
         footer=ttk.Frame(body);footer.pack(side='bottom',fill='x',pady=(8,0))
         panes=ttk.Panedwindow(body,orient='horizontal');panes.pack(fill='both',expand=True)
-        left=ttk.Notebook(panes,style='Workspace.TNotebook');right=ttk.Frame(panes,padding=(10,0,0,0))
+        left=ttk.Notebook(panes,style='Workspace.TNotebook') if manage else ttk.Frame(panes,padding=9)
+        right=ttk.Frame(panes,padding=(10,0,0,0))
         panes.add(left,weight=3);panes.add(right,weight=2)
-        content=ttk.Frame(left,padding=9);style=ttk.Frame(left,padding=9)
-        left.add(content,text='Inhalte');left.add(style,text='Gestaltung')
+        if manage:
+            content=ttk.Frame(left,padding=9);style=ttk.Frame(left,padding=9)
+            left.add(content,text='Inhalte');left.add(style,text='Gestaltung')
+        else:content=left
         keys=('heading','subtitle','intro','month','week','verse','reference')+ (('year','upcoming_heading') if kind=='weekly' else ())
         vars={key:tk.StringVar(master=w,value=initial.get(key,'')) for key in keys}
         filter_rhythm=tk.BooleanVar(master=w,value=initial.get('filter_rhythm',False))
@@ -91,6 +94,9 @@ class TemplateDialogs:
         else:
             field(content,'Untertitel','subtitle')
             ttk.Checkbutton(content,text='Jedes Anliegen auf einer eigenen Folie',variable=single).pack(anchor='w',pady=5)
+        if kind!='weekly':
+            # Bible verse/reference are content and remain editable in an individual plan.
+            field(content,'Bibelvers','verse',width=28);field(content,'Bibelstelle','reference')
         ttk.Label(content,text='EINTRÄGE',style='DialogSection.TLabel').pack(anchor='w',pady=(8,4))
         table_frame=ttk.Frame(content);table_frame.pack(fill='both',expand=True)
         columns=('date','text') if kind=='birthday' else ('day','time','text') if kind=='weekly' else ('text',)
@@ -218,7 +224,7 @@ class TemplateDialogs:
             ttk.Button(order,text='↑',width=4,command=lambda:move(-1)).pack(side='left')
             ttk.Button(order,text='↓',width=4,command=lambda:move(1)).pack(side='left',padx=3)
         table.bind('<Double-Button-1>',lambda e:entry_dialog(True))
-        if kind=='weekly':
+        if kind=='weekly' and manage:
             fonts=ttk.Frame(left,padding=12);left.add(fonts,text='Schriftgrößen')
             for key,label in (('title','Wochenüberschrift'),('date','Datumsbereich'),('day','Wochentage'),
                               ('appointment','Termine / Uhrzeiten'),('rhythm','Rhythmus-Hinweis'),('upcoming','Weitere Termine – Titel')):
@@ -231,30 +237,28 @@ class TemplateDialogs:
             def reset_fonts():
                 for key,value in WEEKLY_FONT_SIZES.items():font_vars[key].set(str(value))
             ttk.Button(fonts,text='Schriftgrößen zurücksetzen',command=reset_fonts).pack(anchor='w')
-        # Style settings remain separate from weekly content.
-        if kind!='weekly':
-            field(style,'Bibelvers','verse',width=28);field(style,'Bibelstelle','reference')
-        color_labels=[('background','Hintergrund'),('sidebar','Heute-Spalte'),('accent','Terminbereich'),('highlight','Termintext'),('foreground','Überschriften')] if kind=='weekly' else [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]
-        if kind=='birthday':color_labels.extend([('muted','Glückwunschtext'),('separator','Trennlinien')])
-        for key,label in color_labels:
-            line=ttk.Frame(style);line.pack(fill='x',pady=2)
-            ttk.Label(line,text=label,width=15).pack(side='left')
-            swatch=tk.Label(line,bg=colors[key],width=4);swatch.pack(side='left',padx=6)
-            def pick(k=key,sw=swatch):
-                chosen=colorchooser.askcolor(color=colors[k],parent=w)[1]
-                if chosen:colors[k]=chosen;sw.configure(bg=chosen);redraw()
-            ttk.Button(line,text='Farbe …',command=pick).pack(side='left')
-        for key,label in ([('logo','Logo-Wasserzeichen')] if kind=='weekly' else [('logo','Gemeindelogo'),('illustration','Motiv')]):
-            line=ttk.Frame(style);line.pack(fill='x',pady=3)
-            ttk.Label(line,text=label,width=15).pack(side='left')
-            def image_pick(k=key):
-                path=fd.askopenfilename(parent=w,filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp *.gif')])
-                if not path:return
-                try:images[k]=image_data(path);redraw()
-                except Exception as exc:mb.showerror('Bild',str(exc),parent=w)
-            def image_clear(k=key):images[k]='';redraw()
-            ttk.Button(line,text='Auswählen …',command=image_pick).pack(side='left')
-            ttk.Button(line,text='Entfernen',command=image_clear).pack(side='left',padx=4)
+        if manage:
+            color_labels=[('background','Hintergrund'),('sidebar','Heute-Spalte'),('accent','Terminbereich'),('highlight','Termintext'),('foreground','Überschriften')] if kind=='weekly' else [('background','Hintergrund'),('sidebar','Seitenfläche'),('accent','Akzent'),('highlight','Hervorhebung'),('foreground','Textfarbe')]
+            if kind=='birthday':color_labels.extend([('muted','Glückwunschtext'),('separator','Trennlinien')])
+            for key,label in color_labels:
+                line=ttk.Frame(style);line.pack(fill='x',pady=2)
+                ttk.Label(line,text=label,width=15).pack(side='left')
+                swatch=tk.Label(line,bg=colors[key],width=4);swatch.pack(side='left',padx=6)
+                def pick(k=key,sw=swatch):
+                    chosen=colorchooser.askcolor(color=colors[k],parent=w)[1]
+                    if chosen:colors[k]=chosen;sw.configure(bg=chosen);redraw()
+                ttk.Button(line,text='Farbe …',command=pick).pack(side='left')
+            for key,label in ([('logo','Logo-Wasserzeichen')] if kind=='weekly' else [('logo','Gemeindelogo'),('illustration','Motiv')]):
+                line=ttk.Frame(style);line.pack(fill='x',pady=3)
+                ttk.Label(line,text=label,width=15).pack(side='left')
+                def image_pick(k=key):
+                    path=fd.askopenfilename(parent=w,filetypes=[('Bilder','*.png *.jpg *.jpeg *.webp *.bmp *.gif')])
+                    if not path:return
+                    try:images[k]=image_data(path);redraw()
+                    except Exception as exc:mb.showerror('Bild',str(exc),parent=w)
+                def image_clear(k=key):images[k]='';redraw()
+                ttk.Button(line,text='Auswählen …',command=image_pick).pack(side='left')
+                ttk.Button(line,text='Entfernen',command=image_clear).pack(side='left',padx=4)
         def save_default(event=None,close=False):
             try:value=draft()
             except Exception as exc:error.set(str(exc));return
@@ -279,7 +283,7 @@ class TemplateDialogs:
         if manage:ttk.Button(footer,text='Standard speichern',style='Accent.TButton',command=lambda:save_default(close=True)).pack(side='right')
         else:
             ttk.Button(footer,text='Speichern' if row else 'Zum Ablauf hinzufügen',style='Accent.TButton',command=save).pack(side='right')
-            ttk.Button(footer,text='Als Standardvorlage speichern …',command=save_default).pack(side='left')
         for var in (*vars.values(),*font_vars.values()):var.trace_add('write',redraw)
         single.trace_add('write',redraw);filter_rhythm.trace_add('write',redraw);preview.bind('<Configure>',redraw)
         refresh()
+        if manage:left.select(style)

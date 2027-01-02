@@ -11,6 +11,55 @@ class TemplateTests(unittest.TestCase):
     def new(self,kind):
         return default_template(kind,dt.date(2026,12,18))
 
+    def test_style_and_font_controls_only_in_settings_and_saved_defaults_used(self):
+        from template_dialogs import TemplateDialogs
+        from workspace_style import palette
+        widgets=[]
+        class Var:
+            def __init__(self,*args,value='',**kw):self.value=value;self.traces=[]
+            def get(self):return self.value
+            def set(self,value):
+                self.value=value
+                for trace in self.traces:trace()
+            def trace_add(self,mode,fn):self.traces.append(fn)
+        def widget(*args,**kw):
+            obj=Mock();obj.options=kw;obj.get_children.return_value=[]
+            obj.winfo_width.return_value=480;obj.winfo_height.return_value=270
+            widgets.append(obj);return obj
+        def button(label):return next(x for x in widgets if x.options.get('text')==label and 'command' in x.options)
+        a=Mock(cfg={},rows=[],ui_palette=palette('light'))
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(patch.multiple('template_dialogs.ttk',**{name:widget for name in ('Frame','Panedwindow','Notebook','Label','Button','Entry','Combobox','Treeview','Scrollbar','Checkbutton')}))
+            stack.enter_context(patch.multiple('template_dialogs.tk',StringVar=Var,BooleanVar=Var,Canvas=widget,Label=widget))
+            stack.enter_context(patch('template_dialogs.draw_template',return_value=[]))
+            stack.enter_context(patch('template_dialogs.mb.askyesno',return_value=True))
+            stack.enter_context(patch('template_dialogs.colorchooser.askcolor',return_value=((18,52,86),'#123456')))
+            for kind in ('weekly','birthday','prayer'):
+                widgets.clear();TemplateDialogs.template_dialog(a,kind=kind,manage=True)
+                notebook=next(x for x in widgets if x.options.get('style')=='Workspace.TNotebook')
+                self.assertEqual([call.kwargs['text'] for call in notebook.add.call_args_list],['Inhalte','Gestaltung']+(['Schriftgrößen'] if kind=='weekly' else []))
+                button('Farbe …').options['command']()
+                if kind=='weekly':
+                    title=next(x for x in widgets if x.options.get('width')==6 and 'textvariable' in x.options)
+                    title.options['textvariable'].set('40')
+                button('Standard speichern').options['command']()
+                saved=copy.deepcopy(a.cfg['templates'][kind]);self.assertEqual(saved['colors']['background'],'#123456')
+                if kind=='weekly':self.assertEqual(saved['font_sizes']['title'],40)
+                widgets.clear();TemplateDialogs.template_dialog(a,kind=kind)
+                self.assertFalse(any(x.options.get('style')=='Workspace.TNotebook' for x in widgets))
+                self.assertFalse(any(x.options.get('text') in ('Farbe …','Als Standardvorlage speichern …','Schriftgrößen zurücksetzen') for x in widgets))
+                if kind!='weekly':self.assertTrue(any(x.options.get('text')=='Bibelvers' for x in widgets))
+                button('Zum Ablauf hinzufügen').options['command']()
+                row=a.append.call_args.args[0];self.assertEqual(row['template']['colors'],saved['colors'])
+                self.assertEqual(a.cfg['templates'][kind],saved)
+                if kind=='weekly':self.assertEqual(row['template']['font_sizes']['title'],40)
+                # Existing rows retain their stored design even after defaults change.
+                a.cfg['templates'][kind]['colors']['background']='#654321';a.rows=[row]
+                widgets.clear();TemplateDialogs.template_dialog(a,row=row)
+                button('Speichern').options['command']()
+                self.assertEqual(row['template']['colors']['background'],'#123456')
+
     def test_birthday_dates_sort_and_paginate(self):
         data=self.new('birthday')
         self.assertEqual((data['month'],data['week']),('Dezember',51))
@@ -173,13 +222,17 @@ class TemplateTests(unittest.TestCase):
             def enter(w,values):
                 fields=[x for x in walk(w) if isinstance(x,ttk.Entry)]
                 for field,value in zip(fields,values):field.delete(0,'end');field.insert(0,value)
-            TemplateDialogs.template_dialog(a,kind='birthday');w=dialogs[-1];root.update()
+            TemplateDialogs.template_dialog(a,kind='birthday',manage=True);w=dialogs[-1];root.update()
+            notebook=next(x for x in walk(w) if isinstance(x,ttk.Notebook));notebook.select(notebook.tabs()[0]);root.update()
             button(w,'Hinzufügen …').invoke();child=dialogs[-1]
             enter(child,['9.12.','Beispielperson']);button(child,'Übernehmen').invoke()
             tree=next(x for x in walk(w) if isinstance(x,ttk.Treeview))
             self.assertEqual(tree.item(tree.get_children()[0],'values'),('09.12.','Beispielperson'))
-            with patch('template_dialogs.mb.askyesno',return_value=True):button(w,'Als Standardvorlage speichern …').invoke()
+            with patch('template_dialogs.mb.askyesno',return_value=True):button(w,'Standard speichern').invoke()
             self.assertEqual(a.cfg['templates']['birthday']['entries'][0]['text'],'Beispielperson');a.prefs.assert_called_once()
+            TemplateDialogs.template_dialog(a,kind='birthday');w=dialogs[-1];root.update()
+            self.assertFalse(any(isinstance(x,ttk.Notebook) for x in walk(w)))
+            self.assertFalse(any(isinstance(x,ttk.Button) and x.cget('text')=='Als Standardvorlage speichern …' for x in walk(w)))
             button(w,'Zum Ablauf hinzufügen').invoke()
             row=a.append.call_args.args[0];self.assertEqual(row['template']['entries'][0]['text'],'Beispielperson')
             a.rows=[row];original=copy.deepcopy(row)

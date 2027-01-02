@@ -62,7 +62,7 @@ def add_menu_groups(app):
         ('Bild',app.add_image),('PowerPoint-Import …',app.add_presentation),('Audio / Video …',app.media_library),
     ]),('WEITERE FUNKTIONEN',[
         ('Vorlagen',[(name,lambda k=kind:app.add_template(k))
-            for kind,name in TEMPLATE_NAMES.items()]+[('Vorlagen verwalten …',app.manage_templates)]),
+            for kind,name in TEMPLATE_NAMES.items()]),
         ('Countdown',app.add_countdown),('Live-Kamera',app.add_camera),
     ])]
     enabled=developer_features(app.cfg)

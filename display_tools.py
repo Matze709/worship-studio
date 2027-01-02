@@ -389,7 +389,8 @@ class DisplayTools:
             ('Präsentation',[
                 ('▣','Bildschirme / Beamer','Displays erkennen und Ausgaben zuordnen.',self.settings),
                 ('screen_layout','Bildschirmlayout','Uhrzeit je Ausgabe konfigurieren.',self.output_layout_settings),
-                ('Aa','Präsentationsdesign','Schriften, Farben und Präsentationsvorlagen.',self.design),
+                ('Aa','Präsentationsdesign','Schriften und Farben der Präsentation.',self.design),
+                ('palette','Vorlagen verwalten','Gestaltung, Schriftgrößen und wiederverwendbare Inhalte für Vorlagen festlegen.',lambda:self.manage_templates(parent=w)),
                 ('▣','Folienschaltung','Ein-Klick- oder Doppelklick-Liveschaltung festlegen.',lambda:self.slide_switch_settings(w)),
                 ('keyboard','Tastenkürzel','Weiter, zurück, live anzeigen und Ausgaben ausblenden.',self.shortcut_settings)]),
             ('Lieder',[

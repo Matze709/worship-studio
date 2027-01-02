@@ -202,7 +202,16 @@ class WeeklyTemplateTests(unittest.TestCase):
                     yield child;yield from walk(child)
             def button(w,label):
                 return next(x for x in walk(w) if isinstance(x,ttk.Button) and x.cget('text')==label)
+            from font_size_controls import font_size_options
+            TemplateDialogs.template_dialog(a,kind='weekly',manage=True);w=dialogs[-1];root.update()
+            notebook=next(x for x in walk(w) if isinstance(x,ttk.Notebook))
+            self.assertEqual([notebook.tab(t,'text') for t in notebook.tabs()],['Inhalte','Gestaltung','Schriftgrößen'])
+            notebook.select(notebook.tabs()[2]);root.update()
+            size_selector=next(x for x in walk(w) if isinstance(x,ttk.Combobox) and tuple(map(str,x.cget('values')))==tuple(map(str,font_size_options(8,48))))
+            size_selector.set('40');root.update()
+            with patch('template_dialogs.mb.askyesno',return_value=True):button(w,'Standard speichern').invoke()
             TemplateDialogs.template_dialog(a,kind='weekly');w=dialogs[-1];root.update()
+            self.assertFalse(any(isinstance(x,ttk.Notebook) for x in walk(w)))
             tree=next(x for x in walk(w) if isinstance(x,ttk.Treeview))
             self.assertEqual(len(tree.get_children()),len([e for e in sample_weekly_entries() if e['day']!=UPCOMING]))
             with patch('template_dialogs.mb.askyesno',return_value=True):button(w,'Termine aus Muster übernehmen …').invoke()
@@ -214,8 +223,6 @@ class WeeklyTemplateTests(unittest.TestCase):
                 field.delete(0,'end');field.insert(0,value)
             button(child,'Übernehmen').invoke()
             self.assertEqual(len(tree.get_children()),16)
-            size_selector=next(x for x in walk(w) if isinstance(x,ttk.Combobox) and tuple(map(str,x.cget('values')))==tuple(map(str,range(8,49))))
-            size_selector.set('40');root.update()
             button(w,'Zum Ablauf hinzufügen').invoke()
             row=a.append.call_args.args[0]
             self.assertEqual(row['template']['type'],'weekly')

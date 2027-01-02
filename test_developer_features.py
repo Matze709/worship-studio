@@ -77,7 +77,7 @@ class DeveloperModeTests(unittest.TestCase):
         templates={label:fn for _,label,fn in a.modern_menu.call_args.args[2]}
         for kind,name in TEMPLATE_NAMES.items():
             templates[name]();a.add_template.assert_called_with(kind)
-        templates['Vorlagen verwalten …']();a.manage_templates.assert_called_once_with()
+        self.assertNotIn('Vorlagen verwalten …',templates);a.manage_templates.assert_not_called()
         a.go.assert_not_called();a.black.assert_not_called()
 
     def test_disabling_current_module_closes_only_that_module(self):
